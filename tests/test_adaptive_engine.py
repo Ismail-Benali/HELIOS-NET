@@ -25,7 +25,7 @@ from core.async_engine import (
 )
 from core.daemon import AutonomousDaemon
 from core.input_guard import MAX_BANNER_BYTES
-from core.scope import ScopeEnforcer
+from core.scope import ScopeEnforcer, ScopeError
 
 
 class FakeReader:
@@ -166,6 +166,62 @@ def test_backoff_is_capped(monkeypatch):
 # --------------------------------------------------------------------------- #
 # adaptive_banner_probe
 # --------------------------------------------------------------------------- #
+
+
+def test_adaptive_banner_probe_requires_scope():
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        asyncio.run(adaptive_banner_probe("10.0.0.1", 80))
+
+
+def test_adaptive_banner_probe_rejects_hostnames_at_the_dial_boundary(monkeypatch):
+    calls: list[str] = []
+
+    async def fake_open_connection(host, port, **kwargs):
+        calls.append(host)
+        return FakeReader(), FakeWriter()
+
+    monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
+    scope = ScopeEnforcer(
+        allowed_cidrs=["10.0.0.0/8"],
+        allowed_domains=["app.example.test"],
+    )
+    with pytest.raises(ScopeError, match="pre-resolved IP literals"):
+        asyncio.run(
+            adaptive_banner_probe("app.example.test", 80, scope=scope)
+        )
+    assert calls == []
+
+
+def test_enterprise_recon_scans_only_in_scope_dns_answers(monkeypatch):
+    import socket
+
+    scope = ScopeEnforcer(
+        allowed_cidrs=["10.0.0.0/8"],
+        allowed_domains=["app.example.test"],
+    )
+
+    def fake_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+        assert host == "app.example.test"
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.7", 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("203.0.113.8", 0)),
+        ]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    connected: list[str] = []
+
+    async def fake_probe(host, port, timeout=2.0, scope=None):
+        connected.append(host)
+        return {"host": host, "port": port, "open": True, "banner": "", "rtt": 0.001}
+
+    monkeypatch.setattr(async_engine, "adaptive_banner_probe", fake_probe)
+    results = asyncio.run(
+        enterprise_adaptive_recon("app.example.test", [80], scope=scope)
+    )
+
+    assert connected == ["10.0.0.7"]
+    assert results[0]["host"] == "app.example.test"
+    assert results[0]["ip"] == "10.0.0.7"
 
 
 def test_an_open_port_is_probed_with_a_head_request(monkeypatch):
