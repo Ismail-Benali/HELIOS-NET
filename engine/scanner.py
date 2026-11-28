@@ -14,12 +14,15 @@ Implementation note:
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from typing import Any
+
+from core.scope import ScopeEnforcer, ScopeError
 
 log = logging.getLogger(__name__)
 
@@ -145,13 +148,24 @@ class Scanner:
 
     # -- helper utilities --------------------------------------------------------
     @staticmethod
-    def tcp_probe(host: str, port: int, timeout: float = 3.0) -> dict[str, Any]:
-        """Tests a TCP connection and decides whether the port is open - with no external library.
-
-        This method only probes and requires no additional authorization beyond
-        the user's granted scope. It is used as an experimental lab component.
-        """
+    def tcp_probe(
+        host: str,
+        port: int,
+        timeout: float = 3.0,
+        *,
+        scope: ScopeEnforcer | None = None,
+    ) -> dict[str, Any]:
+        """Probe one pre-resolved IP and port inside an explicit authorization scope."""
         import socket
+
+        if scope is None:
+            raise ScopeError("Scanner.tcp_probe requires an explicit ScopeEnforcer")
+        try:
+            ipaddress.ip_address(host)
+        except ValueError as exc:
+            raise ScopeError("Scanner.tcp_probe accepts only pre-resolved IP literals") from exc
+        scope.check(host)
+        scope.check_ports([port])
 
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.settimeout(timeout)
