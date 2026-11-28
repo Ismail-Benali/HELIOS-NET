@@ -130,9 +130,7 @@ async def enterprise_adaptive_recon(
     async def worker() -> None:
         while not queue.empty():
             address, port = await queue.get()
-            res = await adaptive_banner_probe(
-                address, port, timeout=1.5, scope=scope
-            )
+            res = await adaptive_banner_probe(address, port, timeout=1.5, scope=scope)
             res["host"] = host
             res["ip"] = address
             # Only an open port is a success. The old test also accepted
