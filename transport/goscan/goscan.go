@@ -739,9 +739,7 @@ func runServe() int {
 
 func usage() {
 	_, _ = fmt.Fprintln(os.Stderr, "usage:")
-	_, _ = fmt.Fprintln(os.Stderr, "  goscan <target> <ports> [--timeout-ms N] [--retries N] [--rate N]")
-	_, _ = fmt.Fprintln(os.Stderr, "                                scan (80, 1-1000, 80,443, 'common' or 'all')")
-	_, _ = fmt.Fprintln(os.Stderr, "  goscan serve                  persistent NDJSON worker (stdin/stdout)")
+	_, _ = fmt.Fprintln(os.Stderr, "  goscan serve                  internal NDJSON worker (Python scope bridge only)")
 	_, _ = fmt.Fprintln(os.Stderr, "  goscan selftest               run offline internal checks")
 	_, _ = fmt.Fprintln(os.Stderr, "  goscan version                print the version string")
 }
