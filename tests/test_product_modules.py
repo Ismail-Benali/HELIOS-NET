@@ -192,9 +192,7 @@ def test_discovery_runner_rejects_hostname_in_pinned_ip_context(monkeypatch):
         allowed_domains=["app.example.test"],
         ports=[80],
     )
-    monkeypatch.setattr(
-        scope, "resolve_authorized_ips", lambda target: ["10.2.3.4"]
-    )
+    monkeypatch.setattr(scope, "resolve_authorized_ips", lambda target: ["10.2.3.4"])
     ctx = {
         "scope": scope,
         "authorized_ips": ["app.example.test"],
