@@ -461,14 +461,18 @@ def test_a_failing_cycle_does_not_propagate(tmp_path, monkeypatch, services):
 
 
 def test_the_pacer_is_built_from_the_interval(tmp_path, services):
-    daemon = AutonomousDaemon("10.0.0.1", tmp_path, scope=_daemon_scope(), interval_seconds=5.0)
+    daemon = AutonomousDaemon(
+        "10.0.0.1", tmp_path, scope=_daemon_scope(), interval_seconds=5.0
+    )
     assert daemon.pacer.mean_dwell == 5.0
     assert daemon.pacer.jitter == pytest.approx(1.75)
 
 
 def test_stop_ends_the_loop(tmp_path, services, monkeypatch):
     cycles: list[int] = []
-    daemon = AutonomousDaemon("10.0.0.1", tmp_path, scope=_daemon_scope(), interval_seconds=0.001)
+    daemon = AutonomousDaemon(
+        "10.0.0.1", tmp_path, scope=_daemon_scope(), interval_seconds=0.001
+    )
 
     async def counting_cycle() -> None:
         cycles.append(1)
@@ -488,7 +492,9 @@ def test_stop_ends_the_loop(tmp_path, services, monkeypatch):
 def test_start_really_keeps_going(tmp_path, services, monkeypatch):
     """The counterpart to the stop test: without a stop, the loop must not
     exit after one cycle, which is the whole point of a daemon."""
-    daemon = AutonomousDaemon("10.0.0.1", tmp_path, scope=_daemon_scope(), interval_seconds=0.001)
+    daemon = AutonomousDaemon(
+        "10.0.0.1", tmp_path, scope=_daemon_scope(), interval_seconds=0.001
+    )
     cycles: list[int] = []
 
     async def counting_cycle() -> None:
