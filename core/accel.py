@@ -32,6 +32,7 @@ rather than quietly being left out of the table.
 
 from __future__ import annotations
 
+import ipaddress
 import tempfile
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -39,6 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from core.native_contract import SUPPORTED_CAPABILITIES
+from core.scope import ScopeEnforcer, ScopeError
 
 __all__ = [
     "BackendInfo",
@@ -918,17 +920,30 @@ def scan_ports(
     ports: Sequence[int],
     timeout: float = 2.0,
     prefer: str | None = None,
+    *,
+    scope: ScopeEnforcer | None = None,
 ) -> PortScanOutcome:
-    """Probes `ports` on `host` with the best backend that can reach the network.
+    """Probe ports on one pre-resolved IP inside an explicit authorization scope.
 
-    The Go core is preferred because it distinguishes `closed` from `filtered`;
-    the socket probe cannot tell a refused connection from a dropped one without
-    reading the error, so it reports `filtered` on timeout. Both report only open
-    ports in `rows`, which is what makes them comparable at all.
+    This is a low-level dialer: hostnames are deliberately rejected. Resolve a
+    hostname with `scope.resolve_authorized_ips()` first, then pass each pinned
+    IP to this function. The Go and Python backends therefore cannot perform a
+    second DNS lookup after authorization.
     """
     port_list = [int(p) for p in ports]
     if not host or not port_list:
         return PortScanOutcome((), (), "none", "nothing to probe: no host or no ports")
+    if scope is None:
+        raise ScopeError("scan_ports requires an explicit ScopeEnforcer")
+    try:
+        ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError as exc:
+        raise ScopeError(
+            "scan_ports accepts only pre-resolved IP literals; resolve hostnames "
+            "with scope.resolve_authorized_ips() first"
+        ) from exc
+    scope.check(host)
+    scope.check_ports(port_list)
 
     order = ["go", "python"]
     if prefer:
