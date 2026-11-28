@@ -164,14 +164,9 @@ class ScopeEnforcer:
         """
         normalized: set[int] = set()
         for raw_port in ports:
-            if isinstance(raw_port, bool):
+            if not isinstance(raw_port, int) or isinstance(raw_port, bool):
                 raise ScopeError("TCP port must be an integer from 1 to 65535")
-            try:
-                port = int(raw_port)
-            except (TypeError, ValueError) as exc:
-                raise ScopeError(
-                    "TCP port must be an integer from 1 to 65535"
-                ) from exc
+            port = raw_port
             if not 1 <= port <= 65535:
                 raise ScopeError(
                     f"TCP port {port} is outside the valid range 1..65535"
