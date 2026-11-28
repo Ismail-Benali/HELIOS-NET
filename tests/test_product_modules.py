@@ -505,12 +505,28 @@ def test_pacer_clamps_nonsensical_settings():
 
 def test_collector_deduplicates_by_natural_id():
     col = Collector(campaign_id="c1")
-    first = {"module": "discovery", "host": "h", "port": 22, "service": "ssh"}
+    first = {
+        "module": "discovery",
+        "host": "h",
+        "ip": "10.0.0.1",
+        "port": 22,
+        "service": "ssh",
+    }
     assert col.add(first) is True
     assert col.add(dict(first)) is False, (
         "an identical finding must not be stored twice"
     )
     assert len(col.all()) == 1
+
+
+def test_collector_keeps_same_hostname_and_port_for_distinct_ips():
+    col = Collector(campaign_id="c1")
+    base = {"module": "discovery", "host": "app.test", "port": 80, "service": "http"}
+
+    assert col.add({**base, "ip": "10.0.0.1"}) is True
+    assert col.add({**base, "ip": "10.0.0.2"}) is True
+    assert col.add({**base, "ip": "10.0.0.1"}) is False
+    assert len(col.all()) == 2
 
 
 def test_different_services_on_one_port_are_kept_apart():
