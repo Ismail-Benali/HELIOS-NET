@@ -45,8 +45,16 @@ import pytest
 
 from core.envelope import REQUIRED_KEYS
 from modules.discovery import goscan_bridge
+from core.scope import ScopeEnforcer
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+
+def _scope() -> ScopeEnforcer:
+    return ScopeEnforcer(allowed_cidrs=["10.0.0.0/8"])
+
+
 GO_DIR = ROOT / "transport" / "goscan"
 BRIDGE_SRC = ROOT / "modules" / "discovery" / "goscan_bridge.py"
 
@@ -324,13 +332,32 @@ def test_a_minimal_go_record_still_produces_a_complete_result(monkeypatch):
         async def readline(self):
             return self.lines.pop(0) if self.lines else b""
 
+        async def read(self):
+            return b"".join(self.lines)
+
+    class Stdin:
+        def write(self, data):
+            self.payload = data
+
+        async def drain(self):
+            return None
+
+        def close(self):
+            return None
+
     class Proc:
         def __init__(self, out):
+            self.stdin = Stdin()
             self.stdout = Stream(out)
             self.stderr = Stream([])
+            self.returncode = None
 
         async def wait(self):
+            self.returncode = 0
             return 0
+
+        def kill(self):
+            self.returncode = -9
 
     # Exactly the fields with no omitempty in goscan.go's PortResult.
     minimal = {
@@ -341,12 +368,24 @@ def test_a_minimal_go_record_still_produces_a_complete_result(monkeypatch):
     }
 
     async def fake_exec(*args, **kwargs):
-        return Proc([(json.dumps(minimal) + "\n").encode()])
+        response = {
+            "id": 1,
+            "results": [minimal],
+            "summary": {
+                "attempted": 1,
+                "open": 1,
+                "refused": 0,
+                "timeout": 0,
+                "unreachable": 0,
+                "errors": 0,
+            },
+        }
+        return Proc([(json.dumps(response) + "\n").encode()])
 
     monkeypatch.setattr(goscan_bridge.GOSCAN_BIN.__class__, "exists", lambda self: True)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_scope()))
     assert len(results) == 1
     row = results[0]
     assert row["port"] == 8080
@@ -390,7 +429,19 @@ def test_a_record_missing_the_filter_key_is_a_provable_defect():
     }
 
     async def fake_exec(*args, **kwargs):
-        return Proc([(json.dumps(drifted) + "\n").encode()])
+        response = {
+            "id": 1,
+            "results": [drifted],
+            "summary": {
+                "attempted": 1,
+                "open": 1,
+                "refused": 0,
+                "timeout": 0,
+                "unreachable": 0,
+                "errors": 0,
+            },
+        }
+        return Proc([(json.dumps(response) + "\n").encode()])
 
     monkey = pytest.MonkeyPatch()
     try:
