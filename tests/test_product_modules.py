@@ -273,7 +273,7 @@ def test_recon_runner_matches_banners_through_the_signature_core(tmp_path, monke
                 "port": 22,
                 "open": True,
             }
-        ]
+        ],
     }
     result = recon_runner(
         PlanStep(step_id=1, module="recon", action="fingerprint", target="10.0.0.1"),
@@ -310,7 +310,7 @@ def test_recon_runner_uses_the_discovery_ip_not_the_hostname(monkeypatch):
                 "port": 80,
                 "open": True,
             }
-        ]
+        ],
     }
     recon_runner(
         PlanStep(
@@ -345,7 +345,7 @@ def test_recon_runner_reuses_a_banner_discovery_already_collected(monkeypatch):
                 "open": True,
                 "banner": "HTTP/1.1 200 OK\r\nServer: nginx/1.27",
             }
-        ]
+        ],
     }
     result = recon_runner(
         PlanStep(step_id=1, module="recon", action="fingerprint", target="10.0.0.1"),
@@ -406,7 +406,7 @@ def test_recon_runner_skips_error_banners(monkeypatch):
                 "port": 22,
                 "open": True,
             }
-        ]
+        ],
     }
     result = recon_runner(
         PlanStep(step_id=1, module="recon", action="fingerprint", target="10.0.0.1"),
