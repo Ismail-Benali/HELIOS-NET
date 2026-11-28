@@ -340,7 +340,11 @@ def test_recon_returns_only_the_open_ports(monkeypatch):
         }
 
     monkeypatch.setattr(async_engine, "adaptive_banner_probe", fake_probe)
-    results = asyncio.run(enterprise_adaptive_recon("10.0.0.1", [22, 80, 443], scope=_probe_scope()))
+    results = asyncio.run(
+        enterprise_adaptive_recon(
+            "10.0.0.1", [22, 80, 443], scope=_probe_scope()
+        )
+    )
     assert {r["port"] for r in results} == {22, 443}
 
 
@@ -383,7 +387,11 @@ def test_a_closed_port_makes_the_controller_back_off(monkeypatch):
     monkeypatch.setattr(async_engine, "AIMDController", Recording)
     monkeypatch.setattr(async_engine, "jittered_backoff", _no_backoff)
 
-    asyncio.run(enterprise_adaptive_recon("10.0.0.1", [1, 2, 3, 4], scope=_probe_scope()))
+    asyncio.run(
+        enterprise_adaptive_recon(
+            "10.0.0.1", [1, 2, 3, 4], scope=_probe_scope()
+        )
+    )
     assert seen, "the controller must be consulted at all"
     assert seen == sorted(seen, reverse=True), f"must decrease on failure: {seen}"
 
@@ -420,7 +428,10 @@ def test_no_ports_means_no_results(monkeypatch):
         raise AssertionError("nothing to probe")
 
     monkeypatch.setattr(async_engine, "adaptive_banner_probe", fake_probe)
-    assert asyncio.run(enterprise_adaptive_recon("10.0.0.1", [], scope=_probe_scope())) == []
+    assert (
+        asyncio.run(enterprise_adaptive_recon("10.0.0.1", [], scope=_probe_scope()))
+        == []
+    )
 
 
 # --------------------------------------------------------------------------- #
