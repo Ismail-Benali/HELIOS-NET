@@ -162,9 +162,25 @@ class ScopeEnforcer:
         An empty port allowlist means "any port", which is the common case; the
         target allowlist is still the gate.
         """
+        normalized: set[int] = set()
+        for raw_port in ports:
+            if isinstance(raw_port, bool):
+                raise ScopeError("TCP port must be an integer from 1 to 65535")
+            try:
+                port = int(raw_port)
+            except (TypeError, ValueError) as exc:
+                raise ScopeError(
+                    "TCP port must be an integer from 1 to 65535"
+                ) from exc
+            if not 1 <= port <= 65535:
+                raise ScopeError(
+                    f"TCP port {port} is outside the valid range 1..65535"
+                )
+            normalized.add(port)
+
         if not self.ports:
             return
-        offending = sorted({int(p) for p in ports} - set(self.ports))
+        offending = sorted(normalized - set(self.ports))
         if offending:
             raise ScopeError(
                 f"ports {offending} are outside the authorized scope "
