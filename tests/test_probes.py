@@ -507,7 +507,7 @@ def test_the_default_probe_is_sent_before_reading(monkeypatch):
 
 def test_a_custom_probe_is_sent_when_asked(monkeypatch):
     made = _patch_socket(monkeypatch, "open", reply=b"220 ready")
-    fingerprint.banner_grab("10.0.0.1", 25, probe=b"HELO test\r\n")
+    fingerprint.banner_grab("10.0.0.1", 25, probe=b"HELO test\r\n", scope=_scope())
     assert made[0].sent == b"HELO test\r\n"
 
 
