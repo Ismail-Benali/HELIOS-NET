@@ -176,10 +176,19 @@ class ScopeEnforcer:
             network = ipaddress.ip_network(cidr, strict=False)
         except ValueError as exc:
             raise ScopeError(f"invalid network {cidr!r}: {exc}") from exc
-        if not any(
-            network.version == allowed.version and network.subnet_of(allowed)
-            for allowed in self.networks
-        ):
+        if isinstance(network, ipaddress.IPv4Network):
+            covered = any(
+                isinstance(allowed, ipaddress.IPv4Network)
+                and network.subnet_of(allowed)
+                for allowed in self.networks
+            )
+        else:
+            covered = any(
+                isinstance(allowed, ipaddress.IPv6Network)
+                and network.subnet_of(allowed)
+                for allowed in self.networks
+            )
+        if not covered:
             raise ScopeError(
                 f"network {network} is outside the authorized CIDR scope "
                 f"(source: {self.source}; allowed: "
