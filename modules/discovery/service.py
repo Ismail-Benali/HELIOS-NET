@@ -9,9 +9,12 @@ Contract:
 
 from __future__ import annotations
 
+import ipaddress
 import socket
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
+
+from core.scope import ScopeEnforcer, ScopeError
 
 # Common ports for a quick observation pass - extensible from outside.
 COMMON_PORTS = {
@@ -109,7 +112,13 @@ def _go_close_state(host: str) -> tuple[str, str | None]:
     return "closed", None
 
 
-def native_connect_probe(host: str, port: int, timeout: float = 5.0) -> dict[str, Any]:
+def native_connect_probe(
+    host: str,
+    port: int,
+    timeout: float = 5.0,
+    *,
+    scope: ScopeEnforcer | None = None,
+) -> dict[str, Any]:
     """Probes a single port through the Go core's concurrent scanner.
 
     Truth about the method: the Go core performs a full TCP connect, not a raw
@@ -129,7 +138,17 @@ def native_connect_probe(host: str, port: int, timeout: float = 5.0) -> dict[str
     """
     from core.accel import scan_ports
 
-    outcome = scan_ports(host, [int(port)], timeout=timeout)
+    if scope is None:
+        raise ScopeError("native_connect_probe requires an explicit ScopeEnforcer")
+    try:
+        ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError as exc:
+        raise ScopeError(
+            "native_connect_probe accepts only pre-resolved IP literals"
+        ) from exc
+    scope.check(host)
+    scope.check_ports([int(port)])
+    outcome = scan_ports(host, [int(port)], timeout=timeout, scope=scope)
     native = outcome.engine == "go-native"
 
     if not outcome.rows:
@@ -138,6 +157,7 @@ def native_connect_probe(host: str, port: int, timeout: float = 5.0) -> dict[str
             return {
                 "module": "discovery",
                 "host": host,
+        "ip": host,
                 "port": port,
                 "open": False,
                 "state": "unknown",
@@ -154,6 +174,7 @@ def native_connect_probe(host: str, port: int, timeout: float = 5.0) -> dict[str
         return {
             "module": "discovery",
             "host": host,
+        "ip": host,
             "port": port,
             "open": False,
             "state": state if native else "unknown",
@@ -168,6 +189,7 @@ def native_connect_probe(host: str, port: int, timeout: float = 5.0) -> dict[str
     return {
         "module": "discovery",
         "host": host,
+        "ip": host,
         "port": port,
         "open": True,
         # `open` is the factual claim and holds whichever core observed it. The
@@ -185,11 +207,17 @@ def native_connect_probe(host: str, port: int, timeout: float = 5.0) -> dict[str
     }
 
 
-def native_syn_probe(host: str, port: int, timeout: float = 5.0) -> dict[str, Any]:
+def native_syn_probe(
+    host: str,
+    port: int,
+    timeout: float = 5.0,
+    *,
+    scope: ScopeEnforcer | None = None,
+) -> dict[str, Any]:
     """Deprecated alias for :func:`native_connect_probe`.
 
     The old name promised a raw SYN probe, which this project does not
     implement. Callers that switch to the new name stop advertising a method
     they were never getting.
     """
-    return native_connect_probe(host, port, timeout)
+    return native_connect_probe(host, port, timeout, scope=scope)
