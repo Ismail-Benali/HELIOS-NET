@@ -86,7 +86,9 @@ class AutonomousDaemon:
             # 2. Async recon probe
             active_services: list[dict[str, Any]] = []
             for address in authorized_ips:
-                services = await enterprise_adaptive_recon(address, list(self.ports))
+                services = await enterprise_adaptive_recon(
+                    address, list(self.ports), scope=self.scope
+                )
                 for service in services:
                     service["ip"] = address
                     service["host"] = self.target

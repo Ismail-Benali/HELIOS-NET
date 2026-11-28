@@ -281,7 +281,7 @@ def cmd_probe(args: Any) -> int:
     async def _probe_authorized_ips() -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
         for address in authorized_ips:
-            for result in await enterprise_adaptive_recon(address, ports):
+            for result in await enterprise_adaptive_recon(address, ports, scope=scope):
                 result["ip"] = address
                 result["host"] = args.target
                 rows.append(result)

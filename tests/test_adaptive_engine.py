@@ -25,7 +25,7 @@ from core.async_engine import (
 )
 from core.daemon import AutonomousDaemon
 from core.input_guard import MAX_BANNER_BYTES
-from core.scope import ScopeEnforcer
+from core.scope import ScopeEnforcer, ScopeError
 
 
 class FakeReader:
@@ -168,9 +168,85 @@ def test_backoff_is_capped(monkeypatch):
 # --------------------------------------------------------------------------- #
 
 
+def test_enterprise_recon_requires_scope():
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        asyncio.run(enterprise_adaptive_recon("10.0.0.1", [80]))
+
+
+def test_enterprise_recon_rejects_out_of_scope_ports_before_probing(monkeypatch):
+    calls: list[tuple[str, int]] = []
+
+    async def fake_probe(host, port, timeout=2.0, scope=None):
+        calls.append((host, port))
+        return {"host": host, "port": port, "open": True, "banner": "", "rtt": 0.001}
+
+    monkeypatch.setattr(async_engine, "adaptive_banner_probe", fake_probe)
+    scope = ScopeEnforcer(
+        allowed_cidrs=["10.0.0.1/32"],
+        ports=[80],
+    )
+    with pytest.raises(ScopeError):
+        asyncio.run(enterprise_adaptive_recon("10.0.0.1", [22], scope=scope))
+    assert calls == []
+
+
+def test_adaptive_banner_probe_requires_scope():
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        asyncio.run(adaptive_banner_probe("10.0.0.1", 80))
+
+
+def test_adaptive_banner_probe_rejects_hostnames_at_the_dial_boundary(monkeypatch):
+    calls: list[str] = []
+
+    async def fake_open_connection(host, port, **kwargs):
+        calls.append(host)
+        return FakeReader(), FakeWriter()
+
+    monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
+    scope = ScopeEnforcer(
+        allowed_cidrs=["10.0.0.0/8"],
+        allowed_domains=["app.example.test"],
+    )
+    with pytest.raises(ScopeError, match="pre-resolved IP literals"):
+        asyncio.run(adaptive_banner_probe("app.example.test", 80, scope=scope))
+    assert calls == []
+
+
+def test_enterprise_recon_scans_only_in_scope_dns_answers(monkeypatch):
+    import socket
+
+    scope = ScopeEnforcer(
+        allowed_cidrs=["10.0.0.0/8"],
+        allowed_domains=["app.example.test"],
+    )
+
+    def fake_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+        assert host == "app.example.test"
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.7", 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("203.0.113.8", 0)),
+        ]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    connected: list[str] = []
+
+    async def fake_probe(host, port, timeout=2.0, scope=None):
+        connected.append(host)
+        return {"host": host, "port": port, "open": True, "banner": "", "rtt": 0.001}
+
+    monkeypatch.setattr(async_engine, "adaptive_banner_probe", fake_probe)
+    results = asyncio.run(
+        enterprise_adaptive_recon("app.example.test", [80], scope=scope)
+    )
+
+    assert connected == ["10.0.0.7"]
+    assert results[0]["host"] == "app.example.test"
+    assert results[0]["ip"] == "10.0.0.7"
+
+
 def test_an_open_port_is_probed_with_a_head_request(monkeypatch):
     made = _patch_connection(monkeypatch, b"HTTP/1.1 200 OK\r\n")
-    result = asyncio.run(adaptive_banner_probe("10.0.0.1", 80))
+    result = asyncio.run(adaptive_banner_probe("10.0.0.1", 80, scope=_probe_scope()))
 
     assert result["open"] is True
     assert result["banner"] == "HTTP/1.1 200 OK"
@@ -181,7 +257,7 @@ def test_an_open_port_is_probed_with_a_head_request(monkeypatch):
 def test_a_silent_service_is_still_open(monkeypatch):
     """A connection that answers with nothing is open, just uninformative."""
     _patch_connection(monkeypatch, b"")
-    result = asyncio.run(adaptive_banner_probe("10.0.0.1", 8080))
+    result = asyncio.run(adaptive_banner_probe("10.0.0.1", 8080, scope=_probe_scope()))
     assert result["open"] is True
     assert result["banner"] == ""
 
@@ -189,14 +265,14 @@ def test_a_silent_service_is_still_open(monkeypatch):
 def test_control_characters_are_removed_at_the_network_boundary(monkeypatch):
     """A target must not be able to steer downstream parsers with NULs/escapes."""
     _patch_connection(monkeypatch, b"SSH-2.0\x00 OpenSSH\x01\x1b\r\n")
-    result = asyncio.run(adaptive_banner_probe("10.0.0.1", 22))
+    result = asyncio.run(adaptive_banner_probe("10.0.0.1", 22, scope=_probe_scope()))
     assert result["banner"] == "SSH-2.0 OpenSSH"
 
 
 def test_an_oversized_banner_is_capped_before_it_leaves_the_probe(monkeypatch):
     """A service that dumps megabytes must not hand them to a core."""
     _patch_connection(monkeypatch, b"A" * (MAX_BANNER_BYTES * 4))
-    result = asyncio.run(adaptive_banner_probe("10.0.0.1", 80))
+    result = asyncio.run(adaptive_banner_probe("10.0.0.1", 80, scope=_probe_scope()))
     assert len(result["banner"]) == MAX_BANNER_BYTES
 
 
@@ -216,21 +292,21 @@ def test_a_read_failure_does_not_downgrade_an_open_port(monkeypatch):
         return ExplodingReader(), FakeWriter()
 
     monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
-    result = asyncio.run(adaptive_banner_probe("10.0.0.1", 80))
+    result = asyncio.run(adaptive_banner_probe("10.0.0.1", 80, scope=_probe_scope()))
     assert result["open"] is True
     assert result["banner"] == ""
 
 
 def test_a_refused_connection_is_closed(monkeypatch):
     _patch_connection(monkeypatch, exception=ConnectionRefusedError("refused"))
-    result = asyncio.run(adaptive_banner_probe("10.0.0.1", 22))
+    result = asyncio.run(adaptive_banner_probe("10.0.0.1", 22, scope=_probe_scope()))
     assert result["open"] is False
     assert result["banner"] == ""
 
 
 def test_a_timed_out_connection_is_closed(monkeypatch):
     _patch_connection(monkeypatch, exception=TimeoutError())
-    result = asyncio.run(adaptive_banner_probe("10.0.0.1", 22))
+    result = asyncio.run(adaptive_banner_probe("10.0.0.1", 22, scope=_probe_scope()))
     assert result["open"] is False
 
 
@@ -242,7 +318,7 @@ def test_the_reported_rtt_is_elapsed_time_and_may_round_to_zero(monkeypatch):
     `res["rtt"] > 0` check was true for essentially every probe.
     """
     _patch_connection(monkeypatch, b"ok")
-    instant = asyncio.run(adaptive_banner_probe("10.0.0.1", 80))
+    instant = asyncio.run(adaptive_banner_probe("10.0.0.1", 80, scope=_probe_scope()))
     assert instant["rtt"] >= 0.0, "a sub-50us probe rounds to zero"
 
 
@@ -252,7 +328,7 @@ def test_the_reported_rtt_is_elapsed_time_and_may_round_to_zero(monkeypatch):
 
 
 def test_recon_returns_only_the_open_ports(monkeypatch):
-    async def fake_probe(host, port, timeout=2.0):
+    async def fake_probe(host, port, timeout=2.0, scope=None):
         return {
             "host": host,
             "port": port,
@@ -262,20 +338,22 @@ def test_recon_returns_only_the_open_ports(monkeypatch):
         }
 
     monkeypatch.setattr(async_engine, "adaptive_banner_probe", fake_probe)
-    results = asyncio.run(enterprise_adaptive_recon("10.0.0.1", [22, 80, 443]))
+    results = asyncio.run(
+        enterprise_adaptive_recon("10.0.0.1", [22, 80, 443], scope=_probe_scope())
+    )
     assert {r["port"] for r in results} == {22, 443}
 
 
 def test_every_port_is_probed_exactly_once(monkeypatch):
     seen: list[int] = []
 
-    async def fake_probe(host, port, timeout=2.0):
+    async def fake_probe(host, port, timeout=2.0, scope=None):
         seen.append(port)
         return {"host": host, "port": port, "open": False, "banner": "", "rtt": 0.0}
 
     monkeypatch.setattr(async_engine, "adaptive_banner_probe", fake_probe)
     ports = list(range(1, 25))
-    asyncio.run(enterprise_adaptive_recon("10.0.0.1", ports))
+    asyncio.run(enterprise_adaptive_recon("10.0.0.1", ports, scope=_probe_scope()))
     assert sorted(seen) == ports, "a port must not be skipped or double-visited"
 
 
@@ -298,14 +376,16 @@ def test_a_closed_port_makes_the_controller_back_off(monkeypatch):
             seen.append(self.concurrency)
             await super().onError()
 
-    async def fake_probe(host, port, timeout=2.0):
+    async def fake_probe(host, port, timeout=2.0, scope=None):
         return {"host": host, "port": port, "open": False, "banner": "", "rtt": 0.002}
 
     monkeypatch.setattr(async_engine, "adaptive_banner_probe", fake_probe)
     monkeypatch.setattr(async_engine, "AIMDController", Recording)
     monkeypatch.setattr(async_engine, "jittered_backoff", _no_backoff)
 
-    asyncio.run(enterprise_adaptive_recon("10.0.0.1", [1, 2, 3, 4]))
+    asyncio.run(
+        enterprise_adaptive_recon("10.0.0.1", [1, 2, 3, 4], scope=_probe_scope())
+    )
     assert seen, "the controller must be consulted at all"
     assert seen == sorted(seen, reverse=True), f"must decrease on failure: {seen}"
 
@@ -322,14 +402,16 @@ def test_an_open_port_makes_the_controller_grow(monkeypatch):
             seen.append(self.concurrency)
             await super().onError()
 
-    async def fake_probe(host, port, timeout=2.0):
+    async def fake_probe(host, port, timeout=2.0, scope=None):
         return {"host": host, "port": port, "open": True, "banner": "", "rtt": 0.002}
 
     monkeypatch.setattr(async_engine, "adaptive_banner_probe", fake_probe)
     monkeypatch.setattr(async_engine, "AIMDController", Recording)
     monkeypatch.setattr(async_engine, "jittered_backoff", _no_backoff)
 
-    asyncio.run(enterprise_adaptive_recon("10.0.0.1", [1, 2, 3, 4]))
+    asyncio.run(
+        enterprise_adaptive_recon("10.0.0.1", [1, 2, 3, 4], scope=_probe_scope())
+    )
     assert seen == sorted(seen), f"must increase on success: {seen}"
 
 
@@ -338,11 +420,14 @@ async def _no_backoff(*args, **kwargs) -> None:
 
 
 def test_no_ports_means_no_results(monkeypatch):
-    async def fake_probe(host, port, timeout=2.0):
+    async def fake_probe(host, port, timeout=2.0, scope=None):
         raise AssertionError("nothing to probe")
 
     monkeypatch.setattr(async_engine, "adaptive_banner_probe", fake_probe)
-    assert asyncio.run(enterprise_adaptive_recon("10.0.0.1", [])) == []
+    assert (
+        asyncio.run(enterprise_adaptive_recon("10.0.0.1", [], scope=_probe_scope()))
+        == []
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -357,11 +442,15 @@ def services(monkeypatch):
 
     box: dict = {"active": []}
 
-    async def fake_recon(target, ports):
+    async def fake_recon(target, ports, scope=None):
         return box["active"]
 
     monkeypatch.setattr(daemon_module, "enterprise_adaptive_recon", fake_recon)
     return box
+
+
+def _probe_scope() -> ScopeEnforcer:
+    return ScopeEnforcer(allowed_cidrs=["10.0.0.0/8"])
 
 
 def _daemon_scope() -> ScopeEnforcer:

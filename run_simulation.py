@@ -17,6 +17,7 @@ from pathlib import Path
 
 from core.async_engine import enterprise_adaptive_recon
 from core.reporter_html import generate_html_report
+from core.scope import ScopeEnforcer
 from core.state import CampaignState
 from core.wal import TransactionalWAL
 from engine.graph.core import AssetGraph
@@ -50,7 +51,11 @@ async def simulate_engagement() -> None:
         print(
             f"[+] [Step 2] Executing asynchronous AIMD-paced recon against {target}..."
         )
-        active_services = await enterprise_adaptive_recon(target, ports)
+        scope = ScopeEnforcer(
+            allowed_cidrs=["127.0.0.1/32"],
+            ports=ports,
+        )
+        active_services = await enterprise_adaptive_recon(target, ports, scope=scope)
         print(f"    -> Discovered active services: {active_services}")
 
         # 3. Verdict & Rule Evaluation
@@ -60,6 +65,7 @@ async def simulate_engagement() -> None:
             {
                 "module": "discovery",
                 "host": target,
+                "ip": s["ip"],
                 "port": s["port"],
                 "service": "tcp-service",
                 "open": True,

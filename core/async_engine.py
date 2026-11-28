@@ -10,11 +10,13 @@ Features:
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import random
 import time
 from typing import Any
 
 from core.input_guard import sanitize_banner
+from core.scope import ScopeEnforcer, ScopeError
 
 
 async def jittered_backoff(
@@ -51,8 +53,23 @@ class AIMDController:
 
 
 async def adaptive_banner_probe(
-    host: str, port: int, timeout: float = 2.0
+    host: str,
+    port: int,
+    timeout: float = 2.0,
+    *,
+    scope: ScopeEnforcer | None = None,
 ) -> dict[str, Any]:
+    if scope is None:
+        raise ScopeError("adaptive_banner_probe requires an explicit ScopeEnforcer")
+    try:
+        ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError as exc:
+        raise ScopeError(
+            "adaptive_banner_probe accepts only pre-resolved IP literals"
+        ) from exc
+    scope.check(host)
+    scope.check_ports([port])
+
     start = time.time()
     try:
         reader, writer = await asyncio.wait_for(
@@ -72,6 +89,7 @@ async def adaptive_banner_probe(
         await writer.wait_closed()
         return {
             "host": host,
+            "ip": host,
             "port": port,
             "open": True,
             "banner": banner,
@@ -80,6 +98,7 @@ async def adaptive_banner_probe(
     except (TimeoutError, OSError):
         return {
             "host": host,
+            "ip": host,
             "port": port,
             "open": False,
             "banner": "",
@@ -88,19 +107,32 @@ async def adaptive_banner_probe(
 
 
 async def enterprise_adaptive_recon(
-    host: str, ports: list[int]
+    host: str,
+    ports: list[int],
+    *,
+    scope: ScopeEnforcer | None = None,
 ) -> list[dict[str, Any]]:
-    """Executes an adaptive recon scan using a dynamic worker queue."""
+    """Resolve an authorized target and scan only its pinned, in-scope IPs."""
+    if not ports:
+        return []
+    if scope is None:
+        raise ScopeError("enterprise_adaptive_recon requires an explicit ScopeEnforcer")
+    scope.check_ports(ports)
+    authorized_ips = scope.resolve_authorized_ips(host)
+
     controller = AIMDController(initial_concurrency=15, max_c=50)
     results = []
-    queue: asyncio.Queue[int] = asyncio.Queue()
-    for p in ports:
-        await queue.put(p)
+    queue: asyncio.Queue[tuple[str, int]] = asyncio.Queue()
+    for address in authorized_ips:
+        for port in ports:
+            await queue.put((address, port))
 
     async def worker() -> None:
         while not queue.empty():
-            port = await queue.get()
-            res = await adaptive_banner_probe(host, port, timeout=1.5)
+            address, port = await queue.get()
+            res = await adaptive_banner_probe(address, port, timeout=1.5, scope=scope)
+            res["host"] = host
+            res["ip"] = address
             # Only an open port is a success. The old test also accepted
             # res["rtt"] > 0, but rtt is elapsed wall-clock time and is
             # therefore positive on every returned probe, so onError was

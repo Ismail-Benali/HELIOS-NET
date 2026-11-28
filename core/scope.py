@@ -22,7 +22,7 @@ import json
 import math
 import os
 import socket
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -64,7 +64,18 @@ class ScopeEnforcer:
             ipaddress.ip_network(cidr, strict=False) for cidr in (allowed_cidrs or [])
         ]
         self.domains = [d.strip().lower().rstrip(".") for d in (allowed_domains or [])]
-        self.ports = tuple(int(p) for p in (ports or []))
+        normalized_ports: list[int] = []
+        for raw_port in ports or []:
+            if not isinstance(raw_port, int) or isinstance(raw_port, bool):
+                raise ScopeError(
+                    "authorized TCP ports must be integers from 1 to 65535"
+                )
+            if not 1 <= raw_port <= 65535:
+                raise ScopeError(
+                    f"authorized TCP port {raw_port} is outside the valid range 1..65535"
+                )
+            normalized_ports.append(raw_port)
+        self.ports = tuple(normalized_ports)
         self.source = source
 
     def is_target_allowed(self, target: str) -> bool:
@@ -156,15 +167,24 @@ class ScopeEnforcer:
             )
         return sorted(allowed)
 
-    def check_ports(self, ports: list[int] | tuple[int, ...]) -> None:
+    def check_ports(self, ports: Sequence[int]) -> None:
         """Raises `ScopeError` if any requested port is outside the allowlist.
 
         An empty port allowlist means "any port", which is the common case; the
         target allowlist is still the gate.
         """
+        normalized: set[int] = set()
+        for raw_port in ports:
+            if not isinstance(raw_port, int) or isinstance(raw_port, bool):
+                raise ScopeError("TCP port must be an integer from 1 to 65535")
+            port = raw_port
+            if not 1 <= port <= 65535:
+                raise ScopeError(f"TCP port {port} is outside the valid range 1..65535")
+            normalized.add(port)
+
         if not self.ports:
             return
-        offending = sorted({int(p) for p in ports} - set(self.ports))
+        offending = sorted(normalized - set(self.ports))
         if offending:
             raise ScopeError(
                 f"ports {offending} are outside the authorized scope "

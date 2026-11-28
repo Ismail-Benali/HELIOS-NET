@@ -103,7 +103,7 @@ def test_discovery_runner_routes_every_port_through_the_accelerator(monkeypatch)
             {"port": 80, "state": "open", "service": "http"},
         ]
 
-    def fake_scan(host, ports):
+    def fake_scan(host, ports, scope=None):
         calls.append((host, list(ports)))
         return Outcome()
 
@@ -146,7 +146,7 @@ def test_discovery_runner_dials_the_pinned_ip_not_the_hostname(monkeypatch):
     monkeypatch.setattr(
         registry.accel,
         "scan_ports",
-        lambda host, ports: (calls.append(host), Outcome())[1],
+        lambda host, ports, scope=None: (calls.append(host), Outcome())[1],
     )
     scope = ScopeEnforcer(
         allowed_cidrs=["10.0.0.0/8"],
@@ -185,7 +185,7 @@ def test_discovery_runner_rejects_hostname_in_pinned_ip_context(monkeypatch):
     monkeypatch.setattr(
         registry.accel,
         "scan_ports",
-        lambda host, ports: (calls.append(host), Outcome())[1],
+        lambda host, ports, scope=None: (calls.append(host), Outcome())[1],
     )
     scope = ScopeEnforcer(
         allowed_cidrs=["10.0.0.0/8"],
@@ -219,7 +219,7 @@ def test_discovery_runner_fails_closed_without_scope(monkeypatch):
     monkeypatch.setattr(
         registry.accel,
         "scan_ports",
-        lambda host, ports: calls.append(host),
+        lambda host, ports, scope=None: calls.append(host),
     )
     result = registry.discovery_runner(
         PlanStep(step_id=1, module="discovery", action="scan", target="10.0.0.1"),
@@ -243,7 +243,7 @@ def test_discovery_runner_prefers_the_scope_ports_from_context(monkeypatch):
     monkeypatch.setattr(
         registry.accel,
         "scan_ports",
-        lambda host, ports: (seen.append(list(ports)), Outcome())[1],
+        lambda host, ports, scope=None: (seen.append(list(ports)), Outcome())[1],
     )
 
     step = PlanStep(step_id=1, module="discovery", action="scan", target="10.0.0.1")
@@ -270,7 +270,11 @@ def test_a_successful_scan_records_only_rows_it_received(monkeypatch):
         reason = "ok"
         rows: list[dict] = []
 
-    monkeypatch.setattr(registry.accel, "scan_ports", lambda host, ports: Outcome())
+    monkeypatch.setattr(
+        registry.accel,
+        "scan_ports",
+        lambda host, ports, scope=None: Outcome(),
+    )
 
     ctx: dict = {
         "scope": ScopeEnforcer(allowed_cidrs=["10.0.0.0/8"], ports=[22]),

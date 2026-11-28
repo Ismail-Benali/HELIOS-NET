@@ -316,7 +316,7 @@ def test_probe_dials_only_authorized_dns_addresses(capsys, monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
     calls: list[tuple[str, list[int]]] = []
 
-    async def fake_recon(host, ports):
+    async def fake_recon(host, ports, scope=None):
         calls.append((host, list(ports)))
         return [{"host": host, "port": 80, "open": True, "banner": "HTTP"}]
 

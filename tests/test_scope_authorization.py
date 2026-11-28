@@ -172,7 +172,7 @@ def test_daemon_scans_only_ports_permitted_by_scope(tmp_path, monkeypatch):
     )
     calls: list[tuple[str, list[int]]] = []
 
-    async def fake_recon(host, ports):
+    async def fake_recon(host, ports, scope=None):
         calls.append((host, list(ports)))
         return []
 

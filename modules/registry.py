@@ -77,9 +77,9 @@ def discovery_runner(step: PlanStep, ctx: dict[str, Any]) -> dict[str, Any]:
         }
 
     ports = step.params.get("ports") or ctx.get("scope_ports") or sorted(COMMON_PORTS)
-    port_list = [int(port) for port in ports]
     try:
-        scope.check_ports(port_list)
+        scope.check_ports(ports)
+        port_list = [int(port) for port in ports]
     except ScopeError as exc:
         return {
             "module": "discovery",
@@ -115,7 +115,7 @@ def discovery_runner(step: PlanStep, ctx: dict[str, Any]) -> dict[str, Any]:
             }
 
     outcomes = [
-        (address, accel.scan_ports(address, port_list))
+        (address, accel.scan_ports(address, port_list, scope=scope))
         for address in sorted(set(authorized_ips))
     ]
     engines = sorted({outcome.engine for _, outcome in outcomes})
