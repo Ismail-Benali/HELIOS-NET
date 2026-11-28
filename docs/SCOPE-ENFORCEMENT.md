@@ -32,11 +32,13 @@ engagement.
    command.
 2. Every primary network entry point checks the requested target before
    resolution. A domain must match the domain allowlist.
-3. The target is resolved once through
-   `ScopeEnforcer.resolve_authorized_ips()`. Only addresses inside the
-   configured IPv4/IPv6 CIDRs are returned. A domain allowlist entry alone
+3. For `probe`, `judge`, `recon`, and `daemon`, the target is resolved
+   through `ScopeEnforcer.resolve_authorized_ips()`. Only addresses inside
+   the configured IPv4/IPv6 CIDRs are returned. A domain allowlist entry alone
    does not authorize connecting to arbitrary DNS answers; a domain-only
-   scope with no authorized CIDRs cannot initiate an IP connection.
+   scope with no authorized CIDRs cannot initiate an IP connection. Asset
+   discovery uses its own resolver and applies the same CIDR filter before
+   connecting.
 4. The returned IP addresses are passed to the network engine and used as the
    actual dial destinations. The hostname must not be resolved again between
    authorization and connection, preventing DNS rebinding from changing the
