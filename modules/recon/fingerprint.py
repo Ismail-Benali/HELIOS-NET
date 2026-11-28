@@ -135,11 +135,7 @@ def banner_grab(
     s = socket.socket(family, socket.SOCK_STREAM)
     s.settimeout(timeout)
     try:
-        destination = (
-            (host, port, 0, 0)
-            if family == socket.AF_INET6
-            else (host, port)
-        )
+        destination = (host, port, 0, 0) if family == socket.AF_INET6 else (host, port)
         s.connect(destination)
         s.sendall(probe)
         data = s.recv(512)
