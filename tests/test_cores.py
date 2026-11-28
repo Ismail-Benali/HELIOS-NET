@@ -17,8 +17,16 @@ import sys
 import pytest
 
 from core import cores
+from core.scope import ScopeEnforcer
 from core.cores import BLOCKED, FAILED, FALLBACK, OK, CoreStatus
 from modules.discovery import goscan_bridge
+
+
+
+def _scope() -> ScopeEnforcer:
+    return ScopeEnforcer(allowed_cidrs=["10.0.0.0/8", "127.0.0.0/8"])
+
+
 
 # --------------------------------------------------------------------------
 # core/cores.py
@@ -172,7 +180,7 @@ def test_format_report_mentions_a_non_usable_core():
 
 def test_missing_binary_is_recorded_not_swallowed(monkeypatch):
     monkeypatch.setattr(goscan_bridge, "GOSCAN_BIN", goscan_bridge.ROOT / "nope.exe")
-    assert goscan_bridge.run_go_scan("127.0.0.1") == []
+    assert goscan_bridge.run_go_scan("127.0.0.1", scope=_scope()) == []
     assert goscan_bridge.LAST_ERROR is not None
     assert "not found" in goscan_bridge.LAST_ERROR
 
@@ -180,7 +188,7 @@ def test_missing_binary_is_recorded_not_swallowed(monkeypatch):
 def test_missing_binary_raises_in_strict_mode(monkeypatch):
     monkeypatch.setattr(goscan_bridge, "GOSCAN_BIN", goscan_bridge.ROOT / "nope.exe")
     with pytest.raises(goscan_bridge.GoscanError):
-        goscan_bridge.run_go_scan("127.0.0.1", strict=True)
+        goscan_bridge.run_go_scan("127.0.0.1", strict=True, scope=_scope())
 
 
 def test_nonzero_exit_is_reported(monkeypatch, tmp_path):
@@ -189,7 +197,7 @@ def test_nonzero_exit_is_reported(monkeypatch, tmp_path):
     fake.write_text("not a real binary", encoding="utf-8")
     monkeypatch.setattr(goscan_bridge, "GOSCAN_BIN", fake)
 
-    results = goscan_bridge.run_go_scan("127.0.0.1")
+    results = goscan_bridge.run_go_scan("127.0.0.1", scope=_scope())
     assert results == []
     assert goscan_bridge.LAST_ERROR is not None
 
@@ -213,7 +221,7 @@ def test_last_error_is_cleared_on_success():
     """A previous failure must not contaminate a later good run."""
     _skip_unless_go_runnable()
     goscan_bridge.LAST_ERROR = "stale error from an earlier run"
-    goscan_bridge.run_go_scan("127.0.0.1", "1")
+    goscan_bridge.run_go_scan("127.0.0.1", "1", scope=_scope())
     assert goscan_bridge.LAST_ERROR is None
 
 
@@ -224,6 +232,9 @@ def _stream_of(*lines: str):
     class Stream:
         async def readline(self) -> bytes:
             return pending.pop(0) if pending else b""
+
+        async def read(self) -> bytes:
+            return b"".join(pending)
 
     return Stream()
 
@@ -243,13 +254,41 @@ def test_fields_from_the_core_survive_the_bridge(monkeypatch, tmp_path):
         "time": "2026-01-01T00:00:00Z",
     }
 
+    class FakeStdin:
+        def write(self, data):
+            self.payload = data
+
+        async def drain(self):
+            return None
+
+        def close(self):
+            return None
+
     class FakeProc:
         def __init__(self):
-            self.stdout = _stream_of(json.dumps(payload))
-            self.stderr = None
+            self.stdin = FakeStdin()
+            response = {
+                "id": 1,
+                "results": [payload],
+                "summary": {
+                    "attempted": 1,
+                    "open": 1,
+                    "refused": 0,
+                    "timeout": 0,
+                    "unreachable": 0,
+                    "errors": 0,
+                },
+            }
+            self.stdout = _stream_of(json.dumps(response))
+            self.stderr = _stream_of()
+            self.returncode = None
 
         async def wait(self):
+            self.returncode = 0
             return 0
+
+        def kill(self):
+            self.returncode = -9
 
     async def fake_create(*args, **kwargs):
         return FakeProc()
@@ -263,7 +302,7 @@ def test_fields_from_the_core_survive_the_bridge(monkeypatch, tmp_path):
     monkeypatch.setattr(goscan_bridge, "core_available", lambda: True)
     monkeypatch.setattr(goscan_bridge.asyncio, "create_subprocess_exec", fake_create)
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.5", "22"))
+    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.5", "22", scope=_scope()))
     assert len(results) == 1
     row = results[0]
     assert row["port"] == 22
@@ -284,13 +323,41 @@ def test_unidentified_service_is_not_given_an_invented_name(monkeypatch, tmp_pat
     """
     payload = {"port": 4444, "open": True, "banner": "", "latency_ms": 7}
 
+    class FakeStdin:
+        def write(self, data):
+            self.payload = data
+
+        async def drain(self):
+            return None
+
+        def close(self):
+            return None
+
     class FakeProc:
         def __init__(self):
-            self.stdout = _stream_of(json.dumps(payload))
-            self.stderr = None
+            self.stdin = FakeStdin()
+            response = {
+                "id": 1,
+                "results": [payload],
+                "summary": {
+                    "attempted": 1,
+                    "open": 1,
+                    "refused": 0,
+                    "timeout": 0,
+                    "unreachable": 0,
+                    "errors": 0,
+                },
+            }
+            self.stdout = _stream_of(json.dumps(response))
+            self.stderr = _stream_of()
+            self.returncode = None
 
         async def wait(self):
+            self.returncode = 0
             return 0
+
+        def kill(self):
+            self.returncode = -9
 
     async def fake_create(*args, **kwargs):
         return FakeProc()
@@ -301,7 +368,7 @@ def test_unidentified_service_is_not_given_an_invented_name(monkeypatch, tmp_pat
     monkeypatch.setattr(goscan_bridge, "core_available", lambda: True)
     monkeypatch.setattr(goscan_bridge.asyncio, "create_subprocess_exec", fake_create)
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.9", "4444"))
+    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.9", "4444", scope=_scope()))
     assert len(results) == 1
     row = results[0]
     assert not row["service"], (
@@ -315,13 +382,41 @@ def test_unidentified_service_is_not_given_an_invented_name(monkeypatch, tmp_pat
 def test_closed_ports_are_not_reported_as_open(monkeypatch, tmp_path):
     """`open: false` lines are results of their own and must not leak through."""
 
+    class FakeStdin:
+        def write(self, data):
+            self.payload = data
+
+        async def drain(self):
+            return None
+
+        def close(self):
+            return None
+
     class FakeProc:
         def __init__(self):
-            self.stdout = _stream_of(json.dumps({"port": 1, "open": False}))
-            self.stderr = None
+            self.stdin = FakeStdin()
+            response = {
+                "id": 1,
+                "results": [{"port": 1, "open": False}],
+                "summary": {
+                    "attempted": 1,
+                    "open": 0,
+                    "refused": 1,
+                    "timeout": 0,
+                    "unreachable": 0,
+                    "errors": 0,
+                },
+            }
+            self.stdout = _stream_of(json.dumps(response))
+            self.stderr = _stream_of()
+            self.returncode = None
 
         async def wait(self):
+            self.returncode = 0
             return 0
+
+        def kill(self):
+            self.returncode = -9
 
     async def fake_create(*args, **kwargs):
         return FakeProc()
@@ -332,7 +427,7 @@ def test_closed_ports_are_not_reported_as_open(monkeypatch, tmp_path):
     monkeypatch.setattr(goscan_bridge, "core_available", lambda: True)
     monkeypatch.setattr(goscan_bridge.asyncio, "create_subprocess_exec", fake_create)
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("127.0.0.1", "1"))
+    results = asyncio.run(goscan_bridge.run_go_scan_async("127.0.0.1", "1", scope=_scope()))
     assert results == []
     assert goscan_bridge.LAST_ERROR is None, "an all-closed sweep is a valid answer"
 
