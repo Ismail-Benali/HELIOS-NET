@@ -19,6 +19,7 @@ import argparse
 import statistics
 import sys
 import time
+from typing import Any
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -102,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
     engine = "unknown"
     for run in range(args.repeat):
         started = time.perf_counter()
-        rows: list[dict] = []
+        rows: list[dict[str, Any]] = []
         engines: set[str] = set()
         for address in authorized_ips:
             outcome = accel.scan_ports(address, ports, scope=scope)
