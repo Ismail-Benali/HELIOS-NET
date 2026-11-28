@@ -494,7 +494,7 @@ def run_go_scan_persistent(
         return []
 
 
-async def run_go_scan_async(
+async def _run_go_scan_async_ip(
     target: str, port_arg: str = "common", strict: bool = False
 ) -> list[dict[str, Any]]:
     """Executes the native Go scanner binary asynchronously using NDJSON line streaming.
@@ -502,6 +502,7 @@ async def run_go_scan_async(
     Returns one dict per open port. An empty list means "the core ran and found
     nothing open" only when `LAST_ERROR` is None.
     """
+    _validate_worker_request(target, port_arg)
     global LAST_ERROR
     LAST_ERROR = None
 
@@ -602,6 +603,45 @@ async def run_go_scan_async(
             raise GoscanError(LAST_ERROR) from exc
 
     return results
+
+
+
+async def run_go_scan_async(
+    target: str,
+    port_arg: str = "common",
+    strict: bool = False,
+    *,
+    scope: ScopeEnforcer | None = None,
+) -> list[dict[str, Any]]:
+    """Run Go scans only against IPs authorized and pinned by the supplied scope."""
+    global LAST_ERROR, LAST_SUMMARY
+    LAST_ERROR = None
+    LAST_SUMMARY = None
+    if scope is None:
+        raise ScopeError("Go scan bridge requires an explicit ScopeEnforcer")
+    if not GOSCAN_BIN.exists():
+        LAST_ERROR = f"Go core binary not found at {GOSCAN_BIN}"
+        if strict:
+            raise GoscanError(LAST_ERROR)
+        return []
+
+    authorized_ips, _ports, normalized_spec = _authorize_scan_request(
+        target, port_arg, scope
+    )
+    results: list[dict[str, Any]] = []
+    errors: list[str] = []
+    for address in authorized_ips:
+        rows = await _run_go_scan_async_ip(address, normalized_spec, strict=strict)
+        if LAST_ERROR:
+            errors.append(LAST_ERROR)
+        for row in rows:
+            row["host"] = target
+            row["ip"] = address
+            results.append(row)
+
+    LAST_ERROR = "; ".join(errors) if errors else None
+    return results
+
 
 
 def run_go_scan(
