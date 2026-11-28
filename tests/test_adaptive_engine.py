@@ -404,7 +404,11 @@ def test_a_committed_cycle_is_recoverable_after_a_restart(tmp_path, services):
     services["active"] = [
         {"host": "10.0.0.1", "port": 22, "open": True, "banner": "", "rtt": 0.0}
     ]
-    asyncio.run(AutonomousDaemon("10.0.0.1", tmp_path, scope=_daemon_scope()).run_mission_cycle())
+    asyncio.run(
+        AutonomousDaemon(
+            "10.0.0.1", tmp_path, scope=_daemon_scope()
+        ).run_mission_cycle()
+    )
 
     records = TransactionalWAL(tmp_path / "daemon_missions.wal").replay()
     assert records, "an encrypted WAL must still replay its own records"
@@ -432,7 +436,11 @@ def test_a_failing_cycle_rolls_back_instead_of_committing(
         raise RuntimeError("recon exploded")
 
     monkeypatch.setattr(daemon_module, "enterprise_adaptive_recon", boom)
-    asyncio.run(AutonomousDaemon("10.0.0.1", tmp_path, scope=_daemon_scope()).run_mission_cycle())
+    asyncio.run(
+        AutonomousDaemon(
+            "10.0.0.1", tmp_path, scope=_daemon_scope()
+        ).run_mission_cycle()
+    )
 
     ops = _replayed_ops(tmp_path)
     assert "MISSION_SUCCESS" not in ops
