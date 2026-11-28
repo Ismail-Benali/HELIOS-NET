@@ -167,6 +167,25 @@ class ScopeEnforcer:
             )
         return sorted(allowed)
 
+    def check_network(
+        self,
+        cidr: str | ipaddress.IPv4Network | ipaddress.IPv6Network,
+    ) -> None:
+        """Require the complete requested network to fit inside one allowlisted CIDR."""
+        try:
+            network = ipaddress.ip_network(cidr, strict=False)
+        except ValueError as exc:
+            raise ScopeError(f"invalid network {cidr!r}: {exc}") from exc
+        if not any(
+            network.version == allowed.version and network.subnet_of(allowed)
+            for allowed in self.networks
+        ):
+            raise ScopeError(
+                f"network {network} is outside the authorized CIDR scope "
+                f"(source: {self.source}; allowed: "
+                f"{[str(allowed) for allowed in self.networks]})"
+            )
+
     def check_ports(self, ports: Sequence[int]) -> None:
         """Raises `ScopeError` if any requested port is outside the allowlist.
 
