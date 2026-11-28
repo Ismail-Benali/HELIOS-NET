@@ -495,9 +495,9 @@ def test_go_bridge_pins_only_authorized_dns_answers(monkeypatch):
 
 def test_go_worker_rejects_hostname_and_unbounded_port_specs():
     with pytest.raises(ScopeError, match="IP literals"):
-        goscan_bridge._validate_worker_request("scanner.lab.test", "22")
+        goscan_bridge._validate_worker_request("scanner.lab.test", "22", _scope())
     with pytest.raises(ScopeError, match="4096"):
-        goscan_bridge._validate_worker_request("10.0.0.1", "all")
+        goscan_bridge._validate_worker_request("10.0.0.1", "all", _scope())
 
 
 # --------------------------------------------------------------------------- #
@@ -1027,7 +1027,7 @@ def test_a_healthy_worker_answers_without_the_one_shot_path(monkeypatch):
     monkeypatch.setattr(goscan_bridge.GOSCAN_BIN.__class__, "exists", lambda self: True)
     calls: list[tuple[str, str, float]] = []
 
-    def fake_scan(target, port_arg, timeout):
+    def fake_scan(target, port_arg, timeout, *, scope=None, **kwargs):
         goscan_bridge._WORKER.last_summary = {
             "attempted": 1,
             "open": 1,
@@ -1058,7 +1058,7 @@ def test_a_worker_failure_falls_back_and_clears_the_error(monkeypatch):
     async def fake_async(target, port_arg="common", strict=False, *, scope=None):
         return [{"port": 80, "open": True}]
 
-    def broken_worker(target, port_arg, timeout):
+    def broken_worker(target, port_arg, timeout, *, scope=None, **kwargs):
         raise goscan_bridge.GoscanError("worker died")
 
     monkeypatch.setattr(goscan_bridge._WORKER, "scan", broken_worker)
@@ -1279,7 +1279,7 @@ def test_scan_options_are_forwarded_as_keywords(monkeypatch):
 def test_default_scan_keeps_the_three_argument_worker_contract(monkeypatch):
     seen: list[tuple[object, ...]] = []
 
-    def fake_scan(*args):
+    def fake_scan(*args, **kwargs):
         seen.append(args)
         return []
 
