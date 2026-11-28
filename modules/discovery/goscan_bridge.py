@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import atexit
+import ipaddress
 import json
 import os
 import subprocess  # nosec B404 - the native core is a project-built binary at a fixed path
@@ -30,6 +31,7 @@ from typing import Any
 
 from core.envelope import parse_envelope
 from core.input_guard import sanitize_banner
+from core.scope import ScopeEnforcer, ScopeError
 
 ROOT = Path(__file__).resolve().parents[2]
 _EXE = ".exe" if os.name == "nt" else ""
@@ -54,6 +56,76 @@ LAST_ERROR: str | None = None
 LAST_SUMMARY: dict[str, Any] | None = None
 
 _SUMMARY_KEYS = ("attempted", "open", "refused", "timeout", "unreachable", "errors")
+_COMMON_PORTS = (21, 22, 23, 25, 53, 80, 110, 443, 445, 3306, 3389, 5432, 8080)
+_MAX_BRIDGE_PORTS = 4096
+
+
+def _parse_port_spec(port_arg: str) -> tuple[list[int], str]:
+    """Parse a Go port specification strictly before it reaches the worker."""
+    spec = (port_arg or "common").strip().lower()
+    if spec in {"", "common", "default"}:
+        ports = list(_COMMON_PORTS)
+    elif spec in {"all", "full", "1-65535"}:
+        raise ScopeError(
+            f"Go bridge scans are limited to {_MAX_BRIDGE_PORTS} ports per request"
+        )
+    else:
+        ports = []
+        for token in spec.split(","):
+            token = token.strip()
+            if not token:
+                raise ScopeError("port specification contains an empty token")
+            if "-" in token:
+                parts = token.split("-", 1)
+                if len(parts) != 2 or not all(part.isdecimal() for part in parts):
+                    raise ScopeError(f"invalid port range {token!r}")
+                start, end = (int(part) for part in parts)
+                if not 1 <= start <= end <= 65535:
+                    raise ScopeError(f"invalid port range {token!r}")
+                ports.extend(range(start, end + 1))
+            else:
+                if not token.isdecimal():
+                    raise ScopeError(f"invalid TCP port {token!r}")
+                port = int(token)
+                if not 1 <= port <= 65535:
+                    raise ScopeError(f"TCP port {port} is outside 1..65535")
+                ports.append(port)
+
+    unique = list(dict.fromkeys(ports))
+    if not unique:
+        raise ScopeError("port specification contains no valid ports")
+    if len(unique) > _MAX_BRIDGE_PORTS:
+        raise ScopeError(
+            f"Go bridge scans are limited to {_MAX_BRIDGE_PORTS} ports per request"
+        )
+    return unique, ",".join(str(port) for port in unique)
+
+
+def _authorize_scan_request(
+    target: str,
+    port_arg: str,
+    scope: ScopeEnforcer | None,
+) -> tuple[list[str], list[int], str]:
+    """Resolve and authorize every destination before starting the Go worker."""
+    if scope is None:
+        raise ScopeError("Go scan bridge requires an explicit ScopeEnforcer")
+    ports, normalized_spec = _parse_port_spec(port_arg)
+    scope.check_ports(ports)
+    authorized_ips = scope.resolve_authorized_ips(target)
+    if not authorized_ips:
+        raise ScopeError(f"target {target!r} has no authorized IP addresses")
+    return authorized_ips, ports, normalized_spec
+
+
+def _validate_worker_request(target: str, port_arg: str) -> None:
+    """Defence in depth for the private bridge-to-worker boundary."""
+    if "%" in target:
+        raise ScopeError("Go worker does not accept scoped IPv6 zone identifiers")
+    try:
+        ipaddress.ip_address(target)
+    except ValueError as exc:
+        raise ScopeError("Go worker accepts only pre-resolved IP literals") from exc
+    _parse_port_spec(port_arg)
 
 
 def _validated_summary(raw: Any) -> dict[str, int] | None:
