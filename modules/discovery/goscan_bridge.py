@@ -117,15 +117,25 @@ def _authorize_scan_request(
     return authorized_ips, ports, normalized_spec
 
 
-def _validate_worker_request(target: str, port_arg: str) -> None:
+def _validate_worker_request(
+    target: str,
+    port_arg: str,
+    scope: ScopeEnforcer | None,
+) -> None:
     """Defence in depth for the private bridge-to-worker boundary."""
+    if scope is None:
+        raise ScopeError("Go worker requests require an explicit ScopeEnforcer")
     if "%" in target:
         raise ScopeError("Go worker does not accept scoped IPv6 zone identifiers")
     try:
         ipaddress.ip_address(target)
     except ValueError as exc:
         raise ScopeError("Go worker accepts only pre-resolved IP literals") from exc
-    _parse_port_spec(port_arg)
+    ports, _ = _parse_port_spec(port_arg)
+    scope.check(target)
+    scope.check_ports(ports)
+    if not scope.networks:
+        raise ScopeError("Go worker requires at least one authorized CIDR")
 
 
 def _validated_summary(raw: Any) -> dict[str, int] | None:
@@ -284,8 +294,9 @@ class _ServeWorker:
         dial_timeout_ms: int = 0,
         retries: int = 0,
         rate_per_sec: int = 0,
+        scope: ScopeEnforcer | None = None,
     ) -> list[dict[str, Any]]:
-        _validate_worker_request(target, port_arg)
+        _validate_worker_request(target, port_arg, scope)
         with self._lock:
             self.last_summary = None
             if (
@@ -305,6 +316,8 @@ class _ServeWorker:
                 "id": self._seq,
                 "target": target,
                 "ports": port_arg,
+                "scope_cidrs": [str(network) for network in scope.networks],
+                "scope_ports": list(scope.ports),
             }
             if dial_timeout_ms > 0:
                 payload["timeout_ms"] = dial_timeout_ms
@@ -401,26 +414,21 @@ def _scan_with_options(
     port_arg: str,
     timeout: float,
     *,
+    scope: ScopeEnforcer,
     dial_timeout_ms: int,
     retries: int,
     rate_per_sec: int,
 ) -> list[dict[str, Any]]:
-    """Calls the worker with only the options the caller set.
-
-    The three-argument call is kept for the common case so the documented worker
-    contract and test doubles that implement it do not have to grow parameters
-    they never use.
-    """
-    if dial_timeout_ms or retries or rate_per_sec:
-        return _WORKER.scan(
-            target,
-            port_arg,
-            timeout,
-            dial_timeout_ms=dial_timeout_ms,
-            retries=retries,
-            rate_per_sec=rate_per_sec,
-        )
-    return _WORKER.scan(target, port_arg, timeout)
+    """Pass the pinned target and explicit scope envelope to the Go worker."""
+    return _WORKER.scan(
+        target,
+        port_arg,
+        timeout,
+        scope=scope,
+        dial_timeout_ms=dial_timeout_ms,
+        retries=retries,
+        rate_per_sec=rate_per_sec,
+    )
 
 
 def _record_summary(target: str, port_arg: str) -> None:
@@ -466,6 +474,7 @@ def run_go_scan_persistent(
                 dial_timeout_ms=dial_timeout_ms,
                 retries=retries,
                 rate_per_sec=rate_per_sec,
+                scope=scope,
             )
             summary = _validated_summary(getattr(_WORKER, "last_summary", None))
             if summary is None:
@@ -495,13 +504,17 @@ def run_go_scan_persistent(
 
 
 async def _run_go_scan_async_ip(
-    target: str, port_arg: str = "common", strict: bool = False
+    target: str,
+    port_arg: str = "common",
+    strict: bool = False,
+    *,
+    scope: ScopeEnforcer,
 ) -> list[dict[str, Any]]:
     """One-shot invocation of the same internal NDJSON worker protocol."""
     global LAST_ERROR, LAST_SUMMARY
     LAST_ERROR = None
     LAST_SUMMARY = None
-    _validate_worker_request(target, port_arg)
+    _validate_worker_request(target, port_arg, scope)
     if not GOSCAN_BIN.exists():
         LAST_ERROR = f"Go core binary not found at {GOSCAN_BIN}"
         if strict:
@@ -524,6 +537,8 @@ async def _run_go_scan_async_ip(
             "id": 1,
             "target": target,
             "ports": port_arg,
+            "scope_cidrs": [str(network) for network in scope.networks],
+            "scope_ports": list(scope.ports),
         }
         proc.stdin.write((json.dumps(payload) + "\n").encode(_IO_ENCODING))
         await proc.stdin.drain()
@@ -635,7 +650,9 @@ async def run_go_scan_async(
     errors: list[str] = []
     summaries: list[dict[str, int]] = []
     for address in authorized_ips:
-        rows = await _run_go_scan_async_ip(address, normalized_spec, strict=strict)
+        rows = await _run_go_scan_async_ip(
+            address, normalized_spec, strict=strict, scope=scope
+        )
         if LAST_ERROR:
             errors.append(LAST_ERROR)
         summary = _validated_summary(LAST_SUMMARY)
