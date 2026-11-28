@@ -176,8 +176,12 @@ def test_async_engine():
     import asyncio
 
     from core.async_engine import enterprise_adaptive_recon
+    from core.scope import ScopeEnforcer
 
-    res = asyncio.run(enterprise_adaptive_recon("127.0.0.1", [80]))
+    scope = ScopeEnforcer(allowed_cidrs=["127.0.0.1/32"], ports=[80])
+    res = asyncio.run(
+        enterprise_adaptive_recon("127.0.0.1", [80], scope=scope)
+    )
     assert isinstance(res, list)
     print("async_engine: OK")
 
@@ -188,6 +192,7 @@ def test_custom_arsenal():
     from pathlib import Path
 
     from core.async_engine import enterprise_adaptive_recon
+    from core.scope import ScopeEnforcer
     from core.wal import TransactionalWAL
     from engine.pattern_matcher import AhoCorasickMatcher
     from modules.discovery.dns_resolver import EliteDNSResolver
@@ -214,7 +219,10 @@ def test_custom_arsenal():
     assert isinstance(ips, list)
 
     # 4. test the Adaptive Recon Engine
-    recon_res = asyncio.run(enterprise_adaptive_recon("127.0.0.1", [80]))
+    scope = ScopeEnforcer(allowed_cidrs=["127.0.0.1/32"], ports=[80])
+    recon_res = asyncio.run(
+        enterprise_adaptive_recon("127.0.0.1", [80], scope=scope)
+    )
     assert isinstance(recon_res, list)
 
     print(
