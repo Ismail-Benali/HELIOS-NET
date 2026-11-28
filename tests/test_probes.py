@@ -495,7 +495,9 @@ def test_banner_grab_requires_scope_before_socket_creation(monkeypatch):
 
 def test_banner_grab_rejects_hostnames_at_the_dial_boundary(monkeypatch):
     calls = []
-    monkeypatch.setattr(fingerprint.socket, "socket", lambda *args, **kwargs: calls.append(args))
+    monkeypatch.setattr(
+        fingerprint.socket, "socket", lambda *args, **kwargs: calls.append(args)
+    )
     scope = ScopeEnforcer(
         allowed_domains=["app.example.test"],
         allowed_cidrs=["10.0.0.0/8"],
