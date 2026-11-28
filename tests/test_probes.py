@@ -331,7 +331,8 @@ def test_the_deprecated_syn_alias_delegates_and_does_not_claim_a_syn_probe(monke
     )
 
     result = service.native_syn_probe("10.0.0.1", 22, 1.5, scope=_scope())
-    assert calls == [("10.0.0.1", 22, 1.5, calls[0][3])]
+    assert calls[0][:3] == ("10.0.0.1", 22, 1.5)
+    assert isinstance(calls[0][3], ScopeEnforcer)
     assert result["state"] == "open"
 
 
