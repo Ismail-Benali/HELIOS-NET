@@ -85,6 +85,14 @@ def test_resolve_authorized_ips_rejects_unresolvable_target():
         )
 
 
+@pytest.mark.parametrize("port", [0, -1, 65536, True, "invalid"])
+def test_check_ports_rejects_invalid_tcp_port_values(port):
+    scope = ScopeEnforcer(allowed_cidrs=["10.0.0.0/8"])
+
+    with pytest.raises(ScopeError):
+        scope.check_ports([port])
+
+
 def test_resolve_authorized_ips_supports_ipv6_literals_and_answers():
     enforcer = ScopeEnforcer(allowed_cidrs=["2001:db8::/32"])
 
