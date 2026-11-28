@@ -265,7 +265,6 @@ def test_scan_ports_rejects_out_of_scope_ip_and_port_before_backend_calls(monkey
     assert calls == []
 
 
-
 @pytest.mark.parametrize("port", [True, 80.5, "80", 0, 65536])
 def test_scan_ports_rejects_invalid_raw_port_values_before_backend_calls(
     monkeypatch, port
