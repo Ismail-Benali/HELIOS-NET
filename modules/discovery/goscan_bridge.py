@@ -633,16 +633,26 @@ async def run_go_scan_async(
     )
     results: list[dict[str, Any]] = []
     errors: list[str] = []
+    summaries: list[dict[str, int]] = []
     for address in authorized_ips:
         rows = await _run_go_scan_async_ip(address, normalized_spec, strict=strict)
         if LAST_ERROR:
             errors.append(LAST_ERROR)
+        summary = _validated_summary(LAST_SUMMARY)
+        if summary is not None:
+            summaries.append(summary)
         for row in rows:
             row["host"] = target
             row["ip"] = address
             results.append(row)
 
     LAST_ERROR = "; ".join(errors) if errors else None
+    if summaries:
+        LAST_SUMMARY = {
+            key: sum(summary[key] for summary in summaries)
+            for key in _SUMMARY_KEYS
+        }
+        LAST_SUMMARY.update({"target": target, "ips": authorized_ips, "ports": port_arg})
     return results
 
 
