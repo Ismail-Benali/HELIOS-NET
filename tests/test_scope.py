@@ -85,6 +85,16 @@ def test_resolve_authorized_ips_rejects_unresolvable_target():
         )
 
 
+def test_resolve_authorized_ips_supports_ipv6_literals_and_answers():
+    enforcer = ScopeEnforcer(allowed_cidrs=["2001:db8::/32"])
+
+    assert enforcer.resolve_authorized_ips("2001:db8::1") == ["2001:db8::1"]
+    assert enforcer.resolve_authorized_ips(
+        "2001:db8::2",
+        resolver=lambda _name: ["2001:db8::2", "2001:db9::2"],
+    ) == ["2001:db8::2"]
+
+
 def test_resolve_authorized_ips_checks_literal_addresses_without_dns():
     enforcer = ScopeEnforcer(allowed_cidrs=["10.0.0.0/8"])
 
