@@ -238,3 +238,30 @@ def test_scan_ports_rejects_hostname_even_when_domain_is_allowlisted():
     )
     with pytest.raises(ScopeError, match="pre-resolved IP literals"):
         accel.scan_ports("app.example.test", [22], scope=scope)
+
+
+
+def test_scan_ports_rejects_out_of_scope_ip_and_port_before_backend_calls(monkeypatch):
+    scope = ScopeEnforcer(
+        allowed_cidrs=["10.0.0.1/32"],
+        ports=[80],
+    )
+    calls: list[tuple[str, list[int]]] = []
+
+    def fake_go(host, ports, timeout):
+        calls.append((host, list(ports)))
+        return []
+
+    def fake_python(host, ports, timeout):
+        calls.append((host, list(ports)))
+        return []
+
+    monkeypatch.setattr(accel, "_go_scan", fake_go)
+    monkeypatch.setattr(accel, "_python_scan_ports", fake_python)
+
+    with pytest.raises(ScopeError):
+        accel.scan_ports("10.0.0.2", [80], scope=scope)
+    with pytest.raises(ScopeError):
+        accel.scan_ports("10.0.0.1", [22], scope=scope)
+
+    assert calls == []
