@@ -118,6 +118,7 @@ class ScopeEnforcer:
             return [name]
 
         if resolver is None:
+
             def resolve_name(host: str) -> list[str]:
                 records = socket.getaddrinfo(
                     host,
