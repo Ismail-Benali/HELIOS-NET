@@ -29,8 +29,8 @@ import time
 
 import pytest
 
+from core.scope import ScopeEnforcer, ScopeError
 from modules.discovery import goscan_bridge
-from core.scope import ScopeEnforcer
 
 
 def _scope() -> ScopeEnforcer:
@@ -410,6 +410,96 @@ def _reset_bridge_globals():
     goscan_bridge.mutation_engine = None
 
 
+def test_go_bridge_requires_scope_before_worker_or_process(monkeypatch):
+    worker_calls = []
+    process_calls = []
+
+    monkeypatch.setattr(
+        goscan_bridge._WORKER,
+        "scan",
+        lambda *args, **kwargs: worker_calls.append(args),
+    )
+
+    async def fake_exec(*args, **kwargs):
+        process_calls.append(args)
+        raise AssertionError("unscoped request must not spawn the worker")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        goscan_bridge.run_go_scan("10.0.0.1")
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+
+    assert worker_calls == []
+    assert process_calls == []
+
+
+def test_go_bridge_rejects_out_of_scope_ip_and_port_before_worker(monkeypatch):
+    calls = []
+    scope = ScopeEnforcer(
+        allowed_cidrs=["10.0.0.1/32"],
+        ports=[22],
+    )
+    monkeypatch.setattr(
+        goscan_bridge._WORKER,
+        "scan",
+        lambda *args, **kwargs: calls.append(args),
+    )
+
+    with pytest.raises(ScopeError):
+        goscan_bridge.run_go_scan("10.0.0.2", "22", scope=scope)
+    with pytest.raises(ScopeError):
+        goscan_bridge.run_go_scan("10.0.0.1", "80", scope=scope)
+
+    assert calls == []
+
+
+def test_go_bridge_pins_only_authorized_dns_answers(monkeypatch):
+    scope = ScopeEnforcer(
+        allowed_domains=["scan.lab.test"],
+        allowed_cidrs=["10.0.0.7/32"],
+        ports=[22],
+    )
+    calls = []
+
+    def fake_getaddrinfo(host, port, **kwargs):
+        assert host == "scan.lab.test"
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.7", 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("203.0.113.9", 0)),
+        ]
+
+    def fake_scan(target, port_arg, timeout, **kwargs):
+        calls.append(target)
+        goscan_bridge._WORKER.last_summary = {
+            "attempted": 1,
+            "open": 1,
+            "refused": 0,
+            "timeout": 0,
+            "unreachable": 0,
+            "errors": 0,
+        }
+        return [{"port": 22, "open": True}]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(goscan_bridge.GOSCAN_BIN.__class__, "exists", lambda self: True)
+    monkeypatch.setattr(goscan_bridge._WORKER, "scan", fake_scan)
+
+    rows = goscan_bridge.run_go_scan("scan.lab.test", "22", scope=scope)
+
+    assert calls == ["10.0.0.7"]
+    assert rows[0]["host"] == "scan.lab.test"
+    assert rows[0]["ip"] == "10.0.0.7"
+
+
+def test_go_worker_rejects_hostname_and_unbounded_port_specs():
+    with pytest.raises(ScopeError, match="IP literals"):
+        goscan_bridge._validate_worker_request("scanner.lab.test", "22")
+    with pytest.raises(ScopeError, match="4096"):
+        goscan_bridge._validate_worker_request("10.0.0.1", "all")
+
+
 # --------------------------------------------------------------------------- #
 # availability and version
 # --------------------------------------------------------------------------- #
@@ -773,8 +863,8 @@ def test_a_process_with_no_stdout_pipe_yields_no_results(monkeypatch):
 
     results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_scope()))
     assert results == []
-    assert goscan_bridge.LAST_ERROR is None, (
-        "a core that ran cleanly and said nothing is still a clean run"
+    assert goscan_bridge.LAST_ERROR is not None, (
+        "a worker without an stdout response pipe is not a valid NDJSON scan"
     )
 
 
@@ -957,7 +1047,9 @@ def test_a_healthy_worker_answers_without_the_one_shot_path(monkeypatch):
 
     rows = goscan_bridge.run_go_scan("10.0.0.1", "22", timeout=7.0, scope=_scope())
 
-    assert rows == [{"port": 22, "open": True}]
+    assert rows == [
+        {"port": 22, "open": True, "host": "10.0.0.1", "ip": "10.0.0.1"}
+    ]
     assert calls == [("10.0.0.1", "22", 7.0)]
     assert goscan_bridge.LAST_ERROR is None
 
