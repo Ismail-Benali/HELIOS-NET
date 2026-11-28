@@ -81,7 +81,7 @@ async def scan_cidr(
     except ValueError as exc:
         return [{"error": f"Invalid CIDR: {exc}"}]
 
-    scope.check_network(network)
+    scope.check_network(cidr_str)
     scope.check_ports(ports)
     if not 1 <= concurrency <= 256:
         raise ValueError("concurrency must be between 1 and 256")
