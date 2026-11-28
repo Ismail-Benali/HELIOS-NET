@@ -497,113 +497,116 @@ def run_go_scan_persistent(
 async def _run_go_scan_async_ip(
     target: str, port_arg: str = "common", strict: bool = False
 ) -> list[dict[str, Any]]:
-    """Executes the native Go scanner binary asynchronously using NDJSON line streaming.
-
-    Returns one dict per open port. An empty list means "the core ran and found
-    nothing open" only when `LAST_ERROR` is None.
-    """
-    _validate_worker_request(target, port_arg)
-    global LAST_ERROR
+    """One-shot invocation of the same internal NDJSON worker protocol."""
+    global LAST_ERROR, LAST_SUMMARY
     LAST_ERROR = None
-
+    LAST_SUMMARY = None
+    _validate_worker_request(target, port_arg)
     if not GOSCAN_BIN.exists():
         LAST_ERROR = f"Go core binary not found at {GOSCAN_BIN}"
         if strict:
             raise GoscanError(LAST_ERROR)
         return []
 
-    results: list[dict[str, Any]] = []
-    envelopes: list[dict[str, Any]] = []
-
+    proc: asyncio.subprocess.Process | None = None
     try:
         proc = await asyncio.create_subprocess_exec(
             str(GOSCAN_BIN),
-            target,
-            port_arg,
+            "serve",
+            stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
+        if proc.stdin is None or proc.stdout is None:
+            raise GoscanError("Go serve worker did not expose its NDJSON pipes")
 
-        # Capture stderr line-by-line and parse standardized error envelopes.
-        async def _drain_errors() -> None:
-            if not proc.stderr:
-                return
-            while True:
-                line = await proc.stderr.readline()
-                if not line:
-                    break
-                text = line.decode(_IO_ENCODING, errors="replace").strip()
-                env = parse_envelope(text)
-                if env:
-                    envelopes.append(env)
-                    if mutation_engine:
-                        # Let the engine adapt tactics automatically (e.g. EDR_BLOCKED).
-                        mutation_engine.adapt_to_envelope(env)
+        payload = {
+            "id": 1,
+            "target": target,
+            "ports": port_arg,
+        }
+        proc.stdin.write((json.dumps(payload) + "\n").encode(_IO_ENCODING))
+        await proc.stdin.drain()
+        proc.stdin.close()
 
-        err_task = asyncio.create_task(_drain_errors()) if proc.stderr else None
+        line = await asyncio.wait_for(proc.stdout.readline(), timeout=300.0)
+        returncode = await asyncio.wait_for(proc.wait(), timeout=5.0)
+        stderr_text = ""
+        if proc.stderr is not None:
+            stderr_text = (await proc.stderr.read()).decode(
+                _IO_ENCODING, errors="replace"
+            ).strip()
 
-        if proc.stdout:
-            while True:
-                line = await proc.stdout.readline()
-                if not line:
-                    break
-                text = line.decode(_IO_ENCODING, errors="replace").strip()
-                if not text:
-                    continue
-                try:
-                    data = json.loads(text)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(data, dict) and data.get("open"):
-                    banner = data.get("banner", "")
-                    if not isinstance(banner, str):
-                        banner = ""
-                    # Preserve everything the core reported. The previous bridge
-                    # discarded the banner, the detected service and the latency,
-                    # and hardcoded a generic "tcp-native" service, throwing away
-                    # the entire point of running the Go core.
-                    results.append(
-                        {
-                            "module": "discovery",
-                            "host": target,
-                            "port": data.get("port"),
-                            # Empty when the core did not identify the service.
-                            # This used to substitute "tcp-native", which reads like
-                            # a detection but is a label the bridge invented. A
-                            # caller checking truthiness already treats an absent
-                            # service as no service, and modules/core.py keys its
-                            # service graph node off exactly that check.
-                            "service": data.get("service") or "",
-                            "banner": sanitize_banner(banner),
-                            "latency_ms": data.get("latency_ms"),
-                            "time": data.get("time", ""),
-                            "open": True,
-                            "source": "native(Go-Goroutines-NDJSON)",
-                        }
-                    )
-
-        if err_task:
-            await err_task
-        returncode = await proc.wait()
-
+        if not line:
+            raise GoscanError(
+                f"Go serve worker exited without a response (code {returncode})"
+            )
+        try:
+            reply = json.loads(line.decode(_IO_ENCODING, errors="replace"))
+        except json.JSONDecodeError as exc:
+            raise GoscanError(f"Go serve worker sent invalid JSON: {exc}") from exc
+        if not isinstance(reply, dict):
+            raise GoscanError("Go serve worker sent a non-object response")
+        if reply.get("id") != 1:
+            raise GoscanError("Go serve worker answered a different request")
+        if reply.get("error"):
+            raise GoscanError(f"Go serve worker failed: {reply['error']}")
         if returncode != 0:
-            reason = envelopes[0].get("message", "") if envelopes else ""
-            LAST_ERROR = f"Go core exited {returncode}: {reason}".strip()
-            if strict:
-                raise GoscanError(LAST_ERROR)
-    except GoscanError:
-        raise
-    except (OSError, asyncio.CancelledError) as exc:
+            raise GoscanError(
+                f"Go serve worker exited {returncode}: {stderr_text}"
+            )
+        raw_results = reply.get("results")
+        if not isinstance(raw_results, list):
+            raise GoscanError("Go serve worker sent a non-list results field")
+        summary = _validated_summary(reply.get("summary"))
+        if summary is None:
+            raise GoscanError("Go serve worker sent a missing or invalid summary")
+        LAST_SUMMARY = {**summary, "target": target, "ports": port_arg}
+
+        results: list[dict[str, Any]] = []
+        for data in raw_results:
+            if not isinstance(data, dict) or not data.get("open"):
+                continue
+            port = data.get("port")
+            if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
+                continue
+            banner = data.get("banner", "")
+            if not isinstance(banner, str):
+                banner = ""
+            results.append(
+                {
+                    "module": "discovery",
+                    "host": target,
+                    "ip": target,
+                    "port": port,
+                    "service": data.get("service") or "",
+                    "banner": sanitize_banner(banner),
+                    "latency_ms": data.get("latency_ms"),
+                    "time": data.get("time", ""),
+                    "open": True,
+                    "source": "native(Go-Goroutines-NDJSON)",
+                }
+            )
+        return results
+    except GoscanError as exc:
+        LAST_ERROR = str(exc)
+        if strict:
+            raise
+        return []
+    except (OSError, asyncio.TimeoutError, asyncio.CancelledError) as exc:
         LAST_ERROR = f"Go core could not be executed: {exc}"
         if strict:
             raise GoscanError(LAST_ERROR) from exc
+        return []
     except Exception as exc:  # noqa: BLE001 - surfaced through LAST_ERROR
         LAST_ERROR = f"Go core failed: {type(exc).__name__}: {exc}"
         if strict:
             raise GoscanError(LAST_ERROR) from exc
-
-    return results
-
+        return []
+    finally:
+        if proc is not None and proc.returncode is None:
+            proc.kill()
+            await proc.wait()
 
 
 async def run_go_scan_async(
