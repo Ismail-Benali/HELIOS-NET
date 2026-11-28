@@ -111,6 +111,19 @@ func TestHTTPHostIncludesNonDefaultPortAndBracketsIPv6(t *testing.T) {
 	}
 }
 
+func TestSafeTargetIPRejectsHostnamesAndMalformedTargets(t *testing.T) {
+	for _, bad := range []string{"", "example.test", "localhost", "127.0.0.1:80", "a\r\nb", "fe80::1%eth0"} {
+		if safeTargetIP(bad) {
+			t.Errorf("safeTargetIP(%q) accepted a non-IP target", bad)
+		}
+	}
+	for _, good := range []string{"127.0.0.1", "10.0.0.1", "2001:db8::1"} {
+		if !safeTargetIP(good) {
+			t.Errorf("safeTargetIP(%q) rejected an IP literal", good)
+		}
+	}
+}
+
 func TestSafeHostValueRejectsHeaderInjection(t *testing.T) {
 	for _, bad := range []string{"", "a\r\nX: y", "a\nb", "a b", "a/b", "a\x00b"} {
 		if safeHostValue(bad) {
