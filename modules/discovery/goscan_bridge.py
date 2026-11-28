@@ -677,6 +677,8 @@ def run_go_scan(
     except ScopeError:
         raise
     except GoscanError as persistent_error:
+        LAST_ERROR = None
+        LAST_SUMMARY = None
         try:
             rows = asyncio.run(
                 run_go_scan_async(
