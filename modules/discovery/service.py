@@ -161,7 +161,7 @@ def native_connect_probe(
             return {
                 "module": "discovery",
                 "host": host,
-        "ip": host,
+                "ip": host,
                 "port": port,
                 "open": False,
                 "state": "unknown",
@@ -178,7 +178,7 @@ def native_connect_probe(
         return {
             "module": "discovery",
             "host": host,
-        "ip": host,
+            "ip": host,
             "port": port,
             "open": False,
             "state": state if native else "unknown",
