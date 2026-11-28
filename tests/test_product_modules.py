@@ -270,7 +270,11 @@ def test_a_successful_scan_records_only_rows_it_received(monkeypatch):
         reason = "ok"
         rows: list[dict] = []
 
-    monkeypatch.setattr(registry.accel, "scan_ports", lambda host, ports, scope=None: Outcome())
+    monkeypatch.setattr(
+        registry.accel,
+        "scan_ports",
+        lambda host, ports, scope=None: Outcome(),
+    )
 
     ctx: dict = {
         "scope": ScopeEnforcer(allowed_cidrs=["10.0.0.0/8"], ports=[22]),
