@@ -17,7 +17,6 @@ import pytest
 import cli.main as cli
 from core import accel
 from core import native_contract as contract
-from core.scope import ScopeEnforcer
 from core.accel import (
     BackendInfo,
     FingerprintOutcome,
@@ -26,6 +25,7 @@ from core.accel import (
     MatchOutcome,
     PortScanOutcome,
 )
+from core.scope import ScopeEnforcer
 
 ALL_CAPABILITIES = set().union(*contract.SUPPORTED_CAPABILITIES.values())
 
