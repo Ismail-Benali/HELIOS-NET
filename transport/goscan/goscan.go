@@ -444,6 +444,35 @@ func dedupePorts(ports []int) []int {
 // falls back to the common sweep. The previous implementation tested for a bare
 // "-" before checking the numbers, so any argument containing a hyphen
 // ("not-a-port") silently scanned zero ports and reported success.
+const maxWorkerPorts = 4096
+
+func parsePortsStrict(arg string) ([]int, error) {
+	trimmed := strings.TrimSpace(arg)
+	if trimmed == "" || strings.EqualFold(trimmed, "common") || strings.EqualFold(trimmed, "default") {
+		return defaultPorts(), nil
+	}
+	if strings.EqualFold(trimmed, "all") || strings.EqualFold(trimmed, "full") || trimmed == "1-65535" {
+		return nil, fmt.Errorf("worker port limit is %d", maxWorkerPorts)
+	}
+
+	var ports []int
+	for _, token := range strings.Split(trimmed, ",") {
+		expanded, recognized := parsePortToken(strings.TrimSpace(token))
+		if !recognized || len(expanded) == 0 {
+			return nil, fmt.Errorf("invalid port token %q", token)
+		}
+		ports = append(ports, expanded...)
+		if len(dedupePorts(ports)) > maxWorkerPorts {
+			return nil, fmt.Errorf("worker port limit is %d", maxWorkerPorts)
+		}
+	}
+	ports = dedupePorts(ports)
+	if len(ports) == 0 {
+		return nil, fmt.Errorf("port specification contains no valid ports")
+	}
+	return ports, nil
+}
+
 func parsePorts(arg string) []int {
 	trimmed := strings.TrimSpace(arg)
 	if trimmed == "" {
@@ -687,9 +716,9 @@ func runServe() int {
 			_ = encoder.Encode(scanResponse{ID: req.ID, Error: "target must be a pre-resolved IP literal authorized by the Python scope"})
 			continue
 		}
-		ports := parsePorts(req.Ports)
-		if len(ports) == 0 {
-			_ = encoder.Encode(scanResponse{ID: req.ID, Error: "no valid ports: " + req.Ports})
+		ports, portErr := parsePortsStrict(req.Ports)
+		if portErr != nil {
+			_ = encoder.Encode(scanResponse{ID: req.ID, Error: portErr.Error()})
 			continue
 		}
 		opts := defaultScanOptions()
