@@ -67,7 +67,9 @@ class ScopeEnforcer:
         normalized_ports: list[int] = []
         for raw_port in ports or []:
             if not isinstance(raw_port, int) or isinstance(raw_port, bool):
-                raise ScopeError("authorized TCP ports must be integers from 1 to 65535")
+                raise ScopeError(
+                    "authorized TCP ports must be integers from 1 to 65535"
+                )
             if not 1 <= raw_port <= 65535:
                 raise ScopeError(
                     f"authorized TCP port {raw_port} is outside the valid range 1..65535"
@@ -177,9 +179,7 @@ class ScopeEnforcer:
                 raise ScopeError("TCP port must be an integer from 1 to 65535")
             port = raw_port
             if not 1 <= port <= 65535:
-                raise ScopeError(
-                    f"TCP port {port} is outside the valid range 1..65535"
-                )
+                raise ScopeError(f"TCP port {port} is outside the valid range 1..65535")
             normalized.add(port)
 
         if not self.ports:
