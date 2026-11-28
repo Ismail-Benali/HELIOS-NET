@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import pytest
 
+from core.scope import ScopeEnforcer
 from modules.discovery import goscan_bridge, service
 from modules.recon import fingerprint
 
@@ -145,6 +146,10 @@ def test_the_timeout_is_passed_to_the_socket(monkeypatch):
 # --------------------------------------------------------------------------- #
 
 
+def _scope() -> ScopeEnforcer:
+    return ScopeEnforcer(allowed_cidrs=["10.0.0.0/8"])
+
+
 def _go_available(monkeypatch) -> None:
     """Marks the Go backend usable.
 
@@ -176,7 +181,7 @@ def test_a_go_hit_is_reported_as_open_with_its_own_source(monkeypatch):
         ],
     )
 
-    result = service.native_connect_probe("10.0.0.1", 22)
+    result = service.native_connect_probe("10.0.0.1", 22, scope=_scope())
     assert result["open"] is True
     assert result["state"] == "open"
     assert result["service"] == "ssh"
@@ -192,7 +197,7 @@ def test_a_go_miss_with_no_error_is_reported_as_closed_by_the_go_core(monkeypatc
     _go_available(monkeypatch)
     monkeypatch.setattr(goscan_bridge, "run_go_scan", lambda *a, **k: [])
 
-    result = service.native_connect_probe("10.0.0.1", 22)
+    result = service.native_connect_probe("10.0.0.1", 22, scope=_scope())
     assert result["open"] is False
     assert result["state"] == "closed"
     assert result["source"] == "native(Go)", "an empty answer is still an answer"
@@ -217,7 +222,7 @@ def test_a_go_timeout_is_reported_as_filtered(monkeypatch):
         },
     )
 
-    result = service.native_connect_probe("10.0.0.1", 22)
+    result = service.native_connect_probe("10.0.0.1", 22, scope=_scope())
     assert result["state"] == "filtered"
     assert result["close_reason"] == "timeout"
     assert result["source"] == "native(Go)"
@@ -241,7 +246,7 @@ def test_a_go_refusal_is_reported_as_closed_with_its_reason(monkeypatch):
         },
     )
 
-    result = service.native_connect_probe("10.0.0.1", 22)
+    result = service.native_connect_probe("10.0.0.1", 22, scope=_scope())
     assert result["state"] == "closed"
     assert result["close_reason"] == "refused"
 
@@ -264,7 +269,7 @@ def test_a_summary_for_another_target_is_not_used(monkeypatch):
         },
     )
 
-    result = service.native_connect_probe("10.0.0.1", 22)
+    result = service.native_connect_probe("10.0.0.1", 22, scope=_scope())
     assert result["state"] == "closed", "a stale summary must not colour this probe"
     assert "close_reason" not in result
 
@@ -282,7 +287,7 @@ def test_a_failed_go_core_falls_back_and_says_so(monkeypatch):
     )
     made = _patch_socket(monkeypatch, "open")
 
-    result = service.native_connect_probe("10.0.0.1", 22)
+    result = service.native_connect_probe("10.0.0.1", 22, scope=_scope())
     assert result["source"] == "fallback(socket)"
     assert result["state"] == "unknown", "a socket connect proves less than a Go scan"
     assert "no go core" in result["note"]
@@ -304,7 +309,7 @@ def test_a_go_core_that_could_not_run_is_not_reported_as_closed(monkeypatch):
     monkeypatch.setattr(goscan_bridge, "LAST_ERROR", "go core blocked by policy")
     _patch_socket(monkeypatch, "refused")
 
-    result = service.native_connect_probe("10.0.0.1", 22)
+    result = service.native_connect_probe("10.0.0.1", 22, scope=_scope())
     assert result["state"] == "unknown"
     assert result["open"] is False
     # The recorded failure survives into the note, so the empty answer is never
@@ -320,13 +325,13 @@ def test_the_deprecated_syn_alias_delegates_and_does_not_claim_a_syn_probe(monke
     monkeypatch.setattr(
         service,
         "native_connect_probe",
-        lambda host, port, timeout: (
-            calls.append((host, port, timeout)) or {"state": "open"}
+        lambda host, port, timeout, scope=None: (
+            calls.append((host, port, timeout, scope)) or {"state": "open"}
         ),
     )
 
-    result = service.native_syn_probe("10.0.0.1", 22, 1.5)
-    assert calls == [("10.0.0.1", 22, 1.5)]
+    result = service.native_syn_probe("10.0.0.1", 22, 1.5, scope=_scope())
+    assert calls == [("10.0.0.1", 22, 1.5, calls[0][3])]
     assert result["state"] == "open"
 
 
