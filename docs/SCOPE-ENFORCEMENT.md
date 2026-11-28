@@ -30,21 +30,43 @@ engagement.
 
 1. The CLI loads the configured scope. A load or validation error refuses the
    command.
-2. The orchestrator checks the campaign target before planning execution.
-3. The orchestrator checks every planned step target and validates explicit
+2. Every primary network entry point checks the requested target before
+   resolution. A domain must match the domain allowlist.
+3. For `probe`, `judge`, `recon`, and `daemon`, the target is resolved
+   through `ScopeEnforcer.resolve_authorized_ips()`. Only addresses inside
+   the configured IPv4/IPv6 CIDRs are returned. A domain allowlist entry alone
+   does not authorize connecting to arbitrary DNS answers; a domain-only
+   scope with no authorized CIDRs cannot initiate an IP connection. Asset
+   discovery uses its own resolver and applies the same CIDR filter before
+   connecting.
+4. The returned IP addresses are passed to the network engine and used as the
+   actual dial destinations. The hostname must not be resolved again between
+   authorization and connection, preventing DNS rebinding from changing the
+   destination after the scope check.
+5. The orchestrator stores the pinned addresses in the current campaign
+   context, checks every planned step target, and validates explicit
    `ports`, `web_ports`, and `port` parameters before any step runs.
-4. Discovery runners receive the campaign scope and its port allowlist.
-5. Asset discovery checks a candidate name before resolution, checks every
+   Mutable findings, reports, and metadata are reset for each campaign so
+   results from an earlier scope cannot be reused by a later campaign.
+6. Discovery runners recheck the scope and port allowlist before scanning.
+   Findings retain both the logical hostname and the actual authorized IP.
+   Recon banner probes recheck the finding's IP and port and connect only to
+   that pinned IP.
+7. The autonomous daemon resolves and filters addresses on each mission
+   cycle. Its default port set is intersected with the configured port
+   allowlist; it never attempts a port excluded by the scope.
+8. Asset discovery checks a candidate name before resolution, checks every
    resolved address before connecting, and keeps redirects inside the same
    authorized boundary. Every redirect destination port is checked against
    the same TCP port allowlist before the next request is made.
-6. Out-of-scope requests are rejected; they must not be converted into a
+9. Out-of-scope requests are rejected; they must not be converted into a
    permissive fallback.
 
-The CLI's direct `probe` and `assets` paths validate their requested targets
-and explicit ports before invoking the runner. The in-process
-`discover_assets()` API repeats the port check itself; it does not rely on the
-CLI as its only caller. Redirects are subject to the same port policy.
+The CLI's direct `probe` and `judge` paths validate the target, resolve only
+authorized IPs, and pass those IPs to the scanner. The `recon` path uses the
+orchestrator's pinned campaign addresses. The in-process `discover_assets()`
+API repeats its address and port checks itself; it does not rely on the CLI as
+its only caller. Redirects are subject to the same port policy.
 
 A non-empty `web_ports` argument containing any unauthorized port is rejected
 before DNS resolution or probing. A redirect to a disallowed port is recorded

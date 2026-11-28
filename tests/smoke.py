@@ -97,9 +97,9 @@ def test_orchestrator_runs():
                 "asset": fake_asset,
                 "collector": fake_collector,
             },
-            scope=ScopeEnforcer(allowed_domains=["lab.test"]),
+            scope=ScopeEnforcer(allowed_cidrs=["127.0.0.1/32"]),
         )
-        state = orch.run_campaign("lab.test")
+        state = orch.run_campaign("127.0.0.1")
         assert state.status == "done"
         assert calls["discovery"] >= 1
         rep = orch.report(state)

@@ -56,10 +56,27 @@ class Orchestrator:
     ) -> CampaignState:
         """Executes a full campaign against the specified target."""
         self.scope.check(target)
+        authorized_ips = self.scope.resolve_authorized_ips(target)
+        # Mutable findings and reports must never survive into another campaign.
+        # A stale finding could otherwise be consumed by recon_runner under a
+        # different campaign scope and become an unauthorized dial target.
+        self._context = {
+            "timestamps": {},
+            "findings": [],
+            "reports": [],
+            "meta": {},
+            "scope": self.scope,
+            "scope_ports": list(self.scope.ports),
+            "authorized_ips": authorized_ips,
+        }
+
         state = CampaignState(target=target)
+        state.meta["authorized_ips"] = authorized_ips
         state.transition("planning")
         self.store.save(state)
-        self.store.log_event(state, "campaign_start", target=target)
+        self.store.log_event(
+            state, "campaign_start", target=target, authorized_ips=authorized_ips
+        )
 
         steps = self.planner.plan(list(intelligence or []), target)
         self._authorize_steps(steps)

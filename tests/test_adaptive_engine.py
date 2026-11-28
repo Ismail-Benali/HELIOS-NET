@@ -25,6 +25,7 @@ from core.async_engine import (
 )
 from core.daemon import AutonomousDaemon
 from core.input_guard import MAX_BANNER_BYTES
+from core.scope import ScopeEnforcer
 
 
 class FakeReader:
@@ -363,6 +364,13 @@ def services(monkeypatch):
     return box
 
 
+def _daemon_scope() -> ScopeEnforcer:
+    return ScopeEnforcer(
+        allowed_cidrs=["10.0.0.0/8"],
+        ports=[80, 443, 22, 3306],
+    )
+
+
 def _replayed_ops(tmp_path) -> list[str]:
     """Reads the WAL back through its own decrypting interface.
 
@@ -381,7 +389,7 @@ def test_a_cycle_with_findings_is_committed(tmp_path, services):
     services["active"] = [
         {"host": "10.0.0.1", "port": 22, "open": True, "banner": "", "rtt": 0.0}
     ]
-    daemon = AutonomousDaemon("10.0.0.1", tmp_path)
+    daemon = AutonomousDaemon("10.0.0.1", tmp_path, scope=_daemon_scope())
     asyncio.run(daemon.run_mission_cycle())
 
     ops = _replayed_ops(tmp_path)
@@ -396,7 +404,11 @@ def test_a_committed_cycle_is_recoverable_after_a_restart(tmp_path, services):
     services["active"] = [
         {"host": "10.0.0.1", "port": 22, "open": True, "banner": "", "rtt": 0.0}
     ]
-    asyncio.run(AutonomousDaemon("10.0.0.1", tmp_path).run_mission_cycle())
+    asyncio.run(
+        AutonomousDaemon(
+            "10.0.0.1", tmp_path, scope=_daemon_scope()
+        ).run_mission_cycle()
+    )
 
     records = TransactionalWAL(tmp_path / "daemon_missions.wal").replay()
     assert records, "an encrypted WAL must still replay its own records"
@@ -406,7 +418,7 @@ def test_a_committed_cycle_is_recoverable_after_a_restart(tmp_path, services):
 def test_a_cycle_with_nothing_found_is_a_warning_not_a_success(tmp_path, services):
     """A quiet network must not be recorded as a successful mission."""
     services["active"] = []
-    daemon = AutonomousDaemon("10.0.0.1", tmp_path)
+    daemon = AutonomousDaemon("10.0.0.1", tmp_path, scope=_daemon_scope())
     asyncio.run(daemon.run_mission_cycle())
 
     ops = _replayed_ops(tmp_path)
@@ -424,7 +436,11 @@ def test_a_failing_cycle_rolls_back_instead_of_committing(
         raise RuntimeError("recon exploded")
 
     monkeypatch.setattr(daemon_module, "enterprise_adaptive_recon", boom)
-    asyncio.run(AutonomousDaemon("10.0.0.1", tmp_path).run_mission_cycle())
+    asyncio.run(
+        AutonomousDaemon(
+            "10.0.0.1", tmp_path, scope=_daemon_scope()
+        ).run_mission_cycle()
+    )
 
     ops = _replayed_ops(tmp_path)
     assert "MISSION_SUCCESS" not in ops
@@ -440,19 +456,23 @@ def test_a_failing_cycle_does_not_propagate(tmp_path, monkeypatch, services):
         raise RuntimeError("recon exploded")
 
     monkeypatch.setattr(daemon_module, "enterprise_adaptive_recon", boom)
-    daemon = AutonomousDaemon("10.0.0.1", tmp_path)
+    daemon = AutonomousDaemon("10.0.0.1", tmp_path, scope=_daemon_scope())
     asyncio.run(daemon.run_mission_cycle())  # must not raise
 
 
 def test_the_pacer_is_built_from_the_interval(tmp_path, services):
-    daemon = AutonomousDaemon("10.0.0.1", tmp_path, interval_seconds=5.0)
+    daemon = AutonomousDaemon(
+        "10.0.0.1", tmp_path, scope=_daemon_scope(), interval_seconds=5.0
+    )
     assert daemon.pacer.mean_dwell == 5.0
     assert daemon.pacer.jitter == pytest.approx(1.75)
 
 
 def test_stop_ends_the_loop(tmp_path, services, monkeypatch):
     cycles: list[int] = []
-    daemon = AutonomousDaemon("10.0.0.1", tmp_path, interval_seconds=0.001)
+    daemon = AutonomousDaemon(
+        "10.0.0.1", tmp_path, scope=_daemon_scope(), interval_seconds=0.001
+    )
 
     async def counting_cycle() -> None:
         cycles.append(1)
@@ -472,7 +492,9 @@ def test_stop_ends_the_loop(tmp_path, services, monkeypatch):
 def test_start_really_keeps_going(tmp_path, services, monkeypatch):
     """The counterpart to the stop test: without a stop, the loop must not
     exit after one cycle, which is the whole point of a daemon."""
-    daemon = AutonomousDaemon("10.0.0.1", tmp_path, interval_seconds=0.001)
+    daemon = AutonomousDaemon(
+        "10.0.0.1", tmp_path, scope=_daemon_scope(), interval_seconds=0.001
+    )
     cycles: list[int] = []
 
     async def counting_cycle() -> None:
