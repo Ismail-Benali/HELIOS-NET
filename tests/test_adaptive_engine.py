@@ -409,11 +409,7 @@ def test_an_open_port_makes_the_controller_grow(monkeypatch):
     monkeypatch.setattr(async_engine, "AIMDController", Recording)
     monkeypatch.setattr(async_engine, "jittered_backoff", _no_backoff)
 
-    asyncio.run(
-        enterprise_adaptive_recon(
-            "10.0.0.1", [1, 2, 3, 4], scope=_probe_scope()
-        )
-    )
+    asyncio.run(enterprise_adaptive_recon("10.0.0.1", [1, 2, 3, 4], scope=_probe_scope()))
     assert seen == sorted(seen), f"must increase on success: {seen}"
 
 
