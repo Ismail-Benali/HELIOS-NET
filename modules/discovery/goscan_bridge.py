@@ -285,6 +285,7 @@ class _ServeWorker:
         retries: int = 0,
         rate_per_sec: int = 0,
     ) -> list[dict[str, Any]]:
+        _validate_worker_request(target, port_arg)
         with self._lock:
             self.last_summary = None
             if (
@@ -434,30 +435,53 @@ def run_go_scan_persistent(
     strict: bool = False,
     timeout: float = 300.0,
     *,
+    scope: ScopeEnforcer | None = None,
     dial_timeout_ms: int = 0,
     retries: int = 0,
     rate_per_sec: int = 0,
 ) -> list[dict[str, Any]]:
-    """Scans through the long-lived `goscan serve` worker."""
+    """Scan only scope-authorized IP literals through the persistent Go worker."""
     global LAST_ERROR, LAST_SUMMARY
     LAST_ERROR = None
     LAST_SUMMARY = None
+    if scope is None:
+        raise ScopeError("Go scan bridge requires an explicit ScopeEnforcer")
     if not GOSCAN_BIN.exists():
         LAST_ERROR = f"Go core binary not found at {GOSCAN_BIN}"
         if strict:
             raise GoscanError(LAST_ERROR)
         return []
+
+    authorized_ips, _ports, normalized_spec = _authorize_scan_request(
+        target, port_arg, scope
+    )
+    results: list[dict[str, Any]] = []
+    summaries: list[dict[str, int]] = []
     try:
-        rows = _scan_with_options(
-            target,
-            port_arg,
-            timeout,
-            dial_timeout_ms=dial_timeout_ms,
-            retries=retries,
-            rate_per_sec=rate_per_sec,
-        )
-        _record_summary(target, port_arg)
-        return rows
+        for address in authorized_ips:
+            rows = _scan_with_options(
+                address,
+                normalized_spec,
+                timeout,
+                dial_timeout_ms=dial_timeout_ms,
+                retries=retries,
+                rate_per_sec=rate_per_sec,
+            )
+            summary = _validated_summary(getattr(_WORKER, "last_summary", None))
+            if summary is None:
+                raise GoscanError("Go worker returned a missing or invalid summary")
+            summaries.append(summary)
+            for row in rows:
+                row["host"] = target
+                row["ip"] = address
+                results.append(row)
+
+        LAST_SUMMARY = {
+            key: sum(summary[key] for summary in summaries)
+            for key in _SUMMARY_KEYS
+        }
+        LAST_SUMMARY.update({"target": target, "ips": authorized_ips, "ports": port_arg})
+        return results
     except GoscanError as exc:
         LAST_ERROR = str(exc)
         if strict:
