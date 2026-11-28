@@ -930,11 +930,12 @@ def scan_ports(
     IP to this function. The Go and Python backends therefore cannot perform a
     second DNS lookup after authorization.
     """
-    port_list = [int(p) for p in ports]
-    if not host or not port_list:
+    if not host or not ports:
         return PortScanOutcome((), (), "none", "nothing to probe: no host or no ports")
     if scope is None:
         raise ScopeError("scan_ports requires an explicit ScopeEnforcer")
+    scope.check_ports(ports)
+    port_list = [int(p) for p in ports]
     try:
         ipaddress.ip_address(host.split("%", 1)[0])
     except ValueError as exc:
@@ -943,7 +944,6 @@ def scan_ports(
             "with scope.resolve_authorized_ips() first"
         ) from exc
     scope.check(host)
-    scope.check_ports(port_list)
 
     order = ["go", "python"]
     if prefer:
