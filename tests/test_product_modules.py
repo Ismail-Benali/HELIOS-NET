@@ -355,9 +355,6 @@ def test_recon_runner_reuses_a_banner_discovery_already_collected(monkeypatch):
     assert result["probes"][0]["matches"][0]["signature"] == "nginx"
 
 
-
-
-
 def test_recon_runner_fails_closed_without_scope(monkeypatch):
     import modules.registry as registry
 
