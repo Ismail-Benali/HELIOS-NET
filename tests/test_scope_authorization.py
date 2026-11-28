@@ -99,7 +99,6 @@ def test_orchestrator_passes_resolved_authorized_ips_to_runners(tmp_path, monkey
     assert state.meta["authorized_ips"] == ["10.2.3.4"]
 
 
-
 def test_daemon_scans_only_ports_permitted_by_scope(tmp_path, monkeypatch):
     import asyncio
 
