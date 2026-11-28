@@ -207,6 +207,13 @@ func safeHostValue(host string) bool {
 	return host != "" && !strings.ContainsAny(host, "\r\n\x00 \t/")
 }
 
+// safeTargetIP is the dial-boundary guard. The Python bridge resolves and
+// authorizes names before invoking this worker; the Go process must never
+// perform a second DNS lookup or accept a hostname from a standalone caller.
+func safeTargetIP(host string) bool {
+	return net.ParseIP(host) != nil
+}
+
 // tlsServerName is the SNI value. Browsers omit SNI for an IP literal and a
 // certificate cannot match one, so an IP target yields "" instead of a fake
 // name.
@@ -621,8 +628,8 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
-	if !safeHostValue(targetIP) {
-		emitEnvelope("PARSE_ERROR", "target contains characters that cannot be dialled or probed", "goscan")
+	if !safeTargetIP(targetIP) {
+		emitEnvelope("PARSE_ERROR", "target must be a pre-resolved IP literal authorized by the Python scope", "goscan")
 		os.Exit(2)
 	}
 	ports := parsePorts(portArg)
@@ -698,8 +705,8 @@ func runServe() int {
 			_ = encoder.Encode(scanResponse{ID: req.ID, Error: "missing target"})
 			continue
 		}
-		if !safeHostValue(req.Target) {
-			_ = encoder.Encode(scanResponse{ID: req.ID, Error: "target contains unsafe characters"})
+		if !safeTargetIP(req.Target) {
+			_ = encoder.Encode(scanResponse{ID: req.ID, Error: "target must be a pre-resolved IP literal authorized by the Python scope"})
 			continue
 		}
 		ports := parsePorts(req.Ports)
@@ -772,6 +779,15 @@ func scanPortWithOptions(
 	limiter *rateLimiter,
 	results chan<- PortResult,
 ) {
+	if !safeTargetIP(host) || !validPort(port) {
+		results <- PortResult{
+			Port:   port,
+			Open:   false,
+			Reason: "invalid-target",
+			Time:   time.Now().Format(time.RFC3339),
+		}
+		return
+	}
 	// JoinHostPort brackets IPv6 literals, so IPv6 targets are dialable
 	// instead of being mis-parsed as host:port.
 	target := net.JoinHostPort(host, strconv.Itoa(port))
