@@ -667,11 +667,46 @@ type scanRequest struct {
 	TimeoutMS  int64  `json:"timeout_ms,omitempty"`
 	Retries    int    `json:"retries,omitempty"`
 	RatePerSec int    `json:"rate_per_sec,omitempty"`
+	ScopeCIDRs []string `json:"scope_cidrs"`
+	ScopePorts []int    `json:"scope_ports,omitempty"`
 }
 
 // ScanSummary is the account of every port in a sweep, including the closed
 // ones the results array omits. Without it a caller sees an empty results array
 // and cannot tell "nothing was open" from "everything timed out".
+func targetInScope(target string, cidrs []string) bool {
+	ip := net.ParseIP(target)
+	if ip == nil || len(cidrs) == 0 {
+		return false
+	}
+	for _, cidr := range cidrs {
+		_, network, err := net.ParseCIDR(cidr)
+		if err == nil && network.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func portsWithinScope(ports, allowed []int) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	allow := make(map[int]struct{}, len(allowed))
+	for _, port := range allowed {
+		if !validPort(port) {
+			return false
+		}
+		allow[port] = struct{}{}
+	}
+	for _, port := range ports {
+		if _, ok := allow[port]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 type ScanSummary struct {
 	Attempted   int `json:"attempted"`
 	Open        int `json:"open"`
@@ -719,6 +754,14 @@ func runServe() int {
 		ports, portErr := parsePortsStrict(req.Ports)
 		if portErr != nil {
 			_ = encoder.Encode(scanResponse{ID: req.ID, Error: portErr.Error()})
+			continue
+		}
+		if !targetInScope(req.Target, req.ScopeCIDRs) {
+			_ = encoder.Encode(scanResponse{ID: req.ID, Error: "target is outside the supplied authorization CIDRs"})
+			continue
+		}
+		if !portsWithinScope(ports, req.ScopePorts) {
+			_ = encoder.Encode(scanResponse{ID: req.ID, Error: "requested ports are outside the supplied authorization scope"})
 			continue
 		}
 		opts := defaultScanOptions()
