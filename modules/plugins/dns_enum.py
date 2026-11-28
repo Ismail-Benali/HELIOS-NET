@@ -55,7 +55,10 @@ DEFAULT_WORDLIST = [
 ]
 
 
-async def _async_resolve(fqdn: str) -> dict[str, Any] | None:
+async def _async_resolve(
+    fqdn: str, *, scope: ScopeEnforcer
+) -> dict[str, Any] | None:
+    scope.check(fqdn)
     loop = asyncio.get_running_loop()
     try:
         ip = await loop.getaddrinfo(fqdn, None, family=socket.AF_INET)
@@ -87,20 +90,19 @@ async def async_subdomain_enum(
     wordlist: list[str] = DEFAULT_WORDLIST,
     scope: ScopeEnforcer | None = None,
 ) -> list[dict[str, Any]]:
-    """Asynchronously resolves common subdomains for the target domain.
-
-    With a scope, candidate names are filtered before resolution and answers
-    outside the scope's networks are discarded.
-    """
-    names = _candidate_names(domain, list(wordlist))
-    if scope is not None:
-        names = [name for name in names if scope.is_target_allowed(name)]
-    tasks = [_async_resolve(name) for name in names]
+    """Resolve only candidate names authorized by an explicit scope."""
+    if scope is None:
+        raise ScopeError("async_subdomain_enum requires an explicit ScopeEnforcer")
+    scope.check(domain)
+    names = [
+        name
+        for name in _candidate_names(domain, list(wordlist))
+        if scope.is_target_allowed(name)
+    ]
+    tasks = [_async_resolve(name, scope=scope) for name in names]
     results = await asyncio.gather(*tasks)
-    found = [r for r in results if r is not None]
-    if scope is not None:
-        found = [r for r in found if _ip_in_scope(scope, r["ip"])]
-    return found
+    found = [result for result in results if result is not None]
+    return [result for result in found if _ip_in_scope(scope, result["ip"])]
 
 
 @module("dns_enum", kind="discovery", wordlist=DEFAULT_WORDLIST)
