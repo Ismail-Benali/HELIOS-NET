@@ -123,4 +123,6 @@ async def scan_cidr(
             tasks.append(bounded_probe(host, port))
 
     results = await asyncio.gather(*tasks, return_exceptions=True)
-    return [result for result in results if isinstance(result, dict) and result.get("open")]
+    return [
+        result for result in results if isinstance(result, dict) and result.get("open")
+    ]
