@@ -355,6 +355,42 @@ def test_recon_runner_reuses_a_banner_discovery_already_collected(monkeypatch):
     assert result["probes"][0]["matches"][0]["signature"] == "nginx"
 
 
+
+
+
+def test_recon_runner_fails_closed_without_scope(monkeypatch):
+    import modules.registry as registry
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        registry,
+        "banner_grab",
+        lambda host, port: calls.append(host) or {"banner": "HTTP"},
+    )
+    result = recon_runner(
+        PlanStep(
+            step_id=1,
+            module="recon",
+            action="fingerprint",
+            target="10.0.0.1",
+        ),
+        {
+            "findings": [
+                {
+                    "module": "discovery",
+                    "host": "10.0.0.1",
+                    "ip": "10.0.0.1",
+                    "port": 80,
+                    "open": True,
+                }
+            ]
+        },
+    )
+
+    assert result["error"] == "scope unavailable; banner connections refused"
+    assert calls == []
+
+
 def test_recon_runner_skips_error_banners(monkeypatch):
     import modules.registry as registry
 
