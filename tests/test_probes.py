@@ -100,7 +100,7 @@ def test_a_known_port_carries_its_service_name(monkeypatch):
     _patch_socket(monkeypatch, "open")
     by_port = {
         r["port"]: r["service"]
-        for r in service.discover_ports("10.0.0.1", ports=[22, 80])
+        for r in service.discover_ports("10.0.0.1", ports=[22, 80], scope=_scope())
     }
     assert by_port == {22: "SSH", 80: "HTTP"}
 
@@ -137,7 +137,7 @@ def test_the_probe_connects_to_the_requested_host(monkeypatch):
 
 def test_the_timeout_is_passed_to_the_socket(monkeypatch):
     made = _patch_socket(monkeypatch, "open")
-    service.discover_ports("10.0.0.1", ports=[22], timeout=0.25)
+    service.discover_ports("10.0.0.1", ports=[22], timeout=0.25, scope=_scope())
     assert made[0].timeout == 0.25
 
 
