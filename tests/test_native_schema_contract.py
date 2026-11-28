@@ -447,7 +447,7 @@ def test_a_record_missing_the_filter_key_is_a_provable_defect():
     try:
         monkey.setattr(goscan_bridge.GOSCAN_BIN.__class__, "exists", lambda self: True)
         monkey.setattr(asyncio, "create_subprocess_exec", fake_exec)
-        results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+        results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_scope()))
     finally:
         monkey.undo()
 
