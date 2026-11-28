@@ -263,3 +263,28 @@ def test_scan_ports_rejects_out_of_scope_ip_and_port_before_backend_calls(monkey
         accel.scan_ports("10.0.0.1", [22], scope=scope)
 
     assert calls == []
+
+
+
+@pytest.mark.parametrize("port", [True, 80.5, "80", 0, 65536])
+def test_scan_ports_rejects_invalid_raw_port_values_before_backend_calls(
+    monkeypatch, port
+):
+    scope = ScopeEnforcer(allowed_cidrs=["10.0.0.1/32"])
+    calls: list[tuple[str, list[int]]] = []
+
+    def fake_go(host, ports, timeout):
+        calls.append((host, list(ports)))
+        return []
+
+    def fake_python(host, ports, timeout):
+        calls.append((host, list(ports)))
+        return []
+
+    monkeypatch.setattr(accel, "_go_scan", fake_go)
+    monkeypatch.setattr(accel, "_python_scan_ports", fake_python)
+
+    with pytest.raises(ScopeError):
+        accel.scan_ports("10.0.0.1", [port], scope=scope)
+
+    assert calls == []
