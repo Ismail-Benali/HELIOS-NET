@@ -650,50 +650,54 @@ def run_go_scan(
     strict: bool = False,
     timeout: float = 300.0,
     *,
+    scope: ScopeEnforcer | None = None,
     dial_timeout_ms: int = 0,
     retries: int = 0,
     rate_per_sec: int = 0,
 ) -> list[dict[str, Any]]:
-    """Synchronous wrapper for Go scanner execution.
-
-    The long-lived worker is tried first so repeated sweeps do not pay process
-    creation. Any worker failure falls back to the one-shot path, which keeps
-    the historical failure semantics: a core that cannot run leaves
-    `LAST_ERROR` set (or raises with `strict=True`) instead of looking like a
-    clean sweep.
-
-    `timeout` bounds a whole sweep on the persistent worker, not a single dial.
-    The tuning keywords are the per-dial knobs: `dial_timeout_ms`, `retries`
-    (timeouts only) and `rate_per_sec` (0 means unpaced).
-    """
+    """Synchronous scoped wrapper for the internal Go worker."""
     global LAST_ERROR, LAST_SUMMARY
-    LAST_ERROR = None
-    LAST_SUMMARY = None
-    worker_error: str | None = None
-    if GOSCAN_BIN.exists():
-        try:
-            rows = _scan_with_options(
-                target,
-                port_arg,
-                timeout,
-                dial_timeout_ms=dial_timeout_ms,
-                retries=retries,
-                rate_per_sec=rate_per_sec,
-            )
-            LAST_ERROR = None
-            _record_summary(target, port_arg)
-            return rows
-        except (GoscanError, OSError, subprocess.SubprocessError) as exc:
-            worker_error = f"{type(exc).__name__}: {exc}"
+    if scope is None:
+        raise ScopeError("Go scan bridge requires an explicit ScopeEnforcer")
 
     try:
-        return asyncio.run(run_go_scan_async(target, port_arg, strict=strict))
-    except GoscanError:
+        return run_go_scan_persistent(
+            target,
+            port_arg,
+            strict=True,
+            timeout=timeout,
+            scope=scope,
+            dial_timeout_ms=dial_timeout_ms,
+            retries=retries,
+            rate_per_sec=rate_per_sec,
+        )
+    except ScopeError:
         raise
-    except Exception as exc:  # noqa: BLE001 - surfaced through LAST_ERROR
-        LAST_ERROR = f"Go core failed: {type(exc).__name__}: {exc}"
-        if worker_error:
-            LAST_ERROR = f"{LAST_ERROR}; persistent worker: {worker_error}"
-        if strict:
-            raise GoscanError(LAST_ERROR) from exc
-        return []
+    except GoscanError as persistent_error:
+        try:
+            rows = asyncio.run(
+                run_go_scan_async(
+                    target,
+                    port_arg,
+                    strict=strict,
+                    scope=scope,
+                )
+            )
+            if LAST_ERROR:
+                LAST_ERROR = (
+                    f"{LAST_ERROR}; persistent worker: {persistent_error}"
+                )
+            return rows
+        except ScopeError:
+            raise
+        except GoscanError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - surfaced through LAST_ERROR
+            LAST_ERROR = (
+                f"Go core failed: {type(exc).__name__}: {exc}; "
+                f"persistent worker: {persistent_error}"
+            )
+            if strict:
+                raise GoscanError(LAST_ERROR) from exc
+            LAST_SUMMARY = None
+            return []
