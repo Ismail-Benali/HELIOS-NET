@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.scope import ScopeEnforcer
+from core.scope import ScopeEnforcer, ScopeError
 from modules.discovery import goscan_bridge, service
 from modules.recon import fingerprint
 
@@ -70,6 +70,48 @@ def _patch_socket(monkeypatch, outcome, reply=b"", error=None) -> list[FakeSocke
 # --------------------------------------------------------------------------- #
 # discover_ports
 # --------------------------------------------------------------------------- #
+
+
+def test_discover_ports_requires_scope_before_socket_creation(monkeypatch):
+    calls = []
+    monkeypatch.setattr(service.socket, "socket", lambda *args, **kwargs: calls.append(args))
+
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        service.discover_ports("10.0.0.1", ports=[22])
+
+    assert calls == []
+
+
+def test_discover_ports_uses_only_authorized_pinned_dns_answers(monkeypatch):
+    scope = ScopeEnforcer(
+        allowed_domains=["app.lab.test"],
+        allowed_cidrs=["10.0.0.1/32"],
+    )
+
+    def fake_getaddrinfo(host, port, **kwargs):
+        assert host == "app.lab.test"
+        return [
+            (service.socket.AF_INET, service.socket.SOCK_STREAM, 6, "", ("10.0.0.1", 0)),
+            (service.socket.AF_INET, service.socket.SOCK_STREAM, 6, "", ("203.0.113.9", 0)),
+        ]
+
+    monkeypatch.setattr(service.socket, "getaddrinfo", fake_getaddrinfo)
+    made = _patch_socket(monkeypatch, "open")
+    results = service.discover_ports("app.lab.test", ports=[22], scope=scope)
+
+    assert [result["ip"] for result in results] == ["10.0.0.1"]
+    assert made[0].connected == ("10.0.0.1", 22)
+
+
+def test_discover_ports_rejects_out_of_scope_target_before_socket_creation(monkeypatch):
+    calls = []
+    monkeypatch.setattr(service.socket, "socket", lambda *args, **kwargs: calls.append(args))
+    scope = ScopeEnforcer(allowed_cidrs=["10.0.0.2/32"])
+
+    with pytest.raises(ScopeError):
+        service.discover_ports("10.0.0.1", ports=[22], scope=scope)
+
+    assert calls == []
 
 
 def test_only_open_ports_are_reported(monkeypatch):
@@ -419,6 +461,30 @@ def test_a_numeric_ttl_still_uses_the_bayesian_path():
 # --------------------------------------------------------------------------- #
 # banner_grab
 # --------------------------------------------------------------------------- #
+
+
+def test_banner_grab_requires_scope_before_socket_creation(monkeypatch):
+    calls = []
+    monkeypatch.setattr(fingerprint.socket, "socket", lambda *args, **kwargs: calls.append(args))
+
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        fingerprint.banner_grab("10.0.0.1", 22)
+
+    assert calls == []
+
+
+def test_banner_grab_rejects_hostnames_at_the_dial_boundary(monkeypatch):
+    calls = []
+    monkeypatch.setattr(fingerprint.socket, "socket", lambda *args, **kwargs: calls.append(args))
+    scope = ScopeEnforcer(
+        allowed_domains=["app.example.test"],
+        allowed_cidrs=["10.0.0.0/8"],
+    )
+
+    with pytest.raises(ScopeError, match="pre-resolved IP literals"):
+        fingerprint.banner_grab("app.example.test", 22, scope=scope)
+
+    assert calls == []
 
 
 def test_a_banner_is_returned_decoded_and_trimmed(monkeypatch):
