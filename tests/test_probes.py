@@ -123,7 +123,7 @@ def test_the_default_port_set_is_the_common_one(monkeypatch):
 
 def test_every_socket_is_closed_even_when_the_probe_fails(monkeypatch):
     made = _patch_socket(monkeypatch, "refused")
-    service.discover_ports("10.0.0.1", ports=[22, 80])
+    service.discover_ports("10.0.0.1", ports=[22, 80], scope=_scope())
     assert made and all(s.closed for s in made), (
         "a failed probe must not leak its socket"
     )
