@@ -161,13 +161,16 @@ class Scanner:
         if scope is None:
             raise ScopeError("Scanner.tcp_probe requires an explicit ScopeEnforcer")
         try:
-            ipaddress.ip_address(host)
+            address = ipaddress.ip_address(host)
         except ValueError as exc:
-            raise ScopeError("Scanner.tcp_probe accepts only pre-resolved IP literals") from exc
+            raise ScopeError(
+                "Scanner.tcp_probe accepts only pre-resolved IP literals"
+            ) from exc
         scope.check(host)
         scope.check_ports([port])
 
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
+        s = socket.socket(family, socket.SOCK_STREAM)
         s.settimeout(timeout)
         try:
             s.connect((host, port))
