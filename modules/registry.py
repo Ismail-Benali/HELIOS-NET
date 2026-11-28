@@ -91,11 +91,15 @@ def discovery_runner(step: PlanStep, ctx: dict[str, Any]) -> dict[str, Any]:
             "error": str(exc),
         }
 
-    authorized_ips = [
-        str(address)
-        for address in ctx.get("authorized_ips", [])
-        if scope.is_target_allowed(str(address))
-    ]
+    authorized_ips: list[str] = []
+    for candidate in ctx.get("authorized_ips", []):
+        address = str(candidate)
+        try:
+            ipaddress.ip_address(address.split("%", 1)[0])
+            scope.check(address)
+        except (ValueError, ScopeError):
+            continue
+        authorized_ips.append(address)
     if not authorized_ips:
         try:
             authorized_ips = scope.resolve_authorized_ips(step.target)
