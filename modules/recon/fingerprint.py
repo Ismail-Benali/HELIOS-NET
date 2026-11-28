@@ -135,7 +135,12 @@ def banner_grab(
     s = socket.socket(family, socket.SOCK_STREAM)
     s.settimeout(timeout)
     try:
-        s.connect((host, port))
+        destination = (
+            (host, port, 0, 0)
+            if family == socket.AF_INET6
+            else (host, port)
+        )
+        s.connect(destination)
         s.sendall(probe)
         data = s.recv(512)
         banner = sanitize_banner(data.decode("utf-8", errors="replace").strip())
