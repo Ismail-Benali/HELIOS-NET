@@ -115,7 +115,7 @@ def discovery_runner(step: PlanStep, ctx: dict[str, Any]) -> dict[str, Any]:
             }
 
     outcomes = [
-        (address, accel.scan_ports(address, port_list))
+        (address, accel.scan_ports(address, port_list, scope=scope))
         for address in sorted(set(authorized_ips))
     ]
     engines = sorted({outcome.engine for _, outcome in outcomes})
