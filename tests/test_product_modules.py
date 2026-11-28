@@ -172,6 +172,48 @@ def test_discovery_runner_dials_the_pinned_ip_not_the_hostname(monkeypatch):
     assert ctx["findings"][0]["ip"] == "10.2.3.4"
 
 
+def test_discovery_runner_rejects_hostname_in_pinned_ip_context(monkeypatch):
+    import modules.registry as registry
+
+    calls: list[str] = []
+
+    class Outcome:
+        engine = "go-native"
+        reason = ""
+        rows = [{"port": 80, "state": "open", "service": "http"}]
+
+    monkeypatch.setattr(
+        registry.accel,
+        "scan_ports",
+        lambda host, ports: (calls.append(host), Outcome())[1],
+    )
+    scope = ScopeEnforcer(
+        allowed_cidrs=["10.0.0.0/8"],
+        allowed_domains=["app.example.test"],
+        ports=[80],
+    )
+    monkeypatch.setattr(
+        scope, "resolve_authorized_ips", lambda target: ["10.2.3.4"]
+    )
+    ctx = {
+        "scope": scope,
+        "authorized_ips": ["app.example.test"],
+    }
+
+    registry.discovery_runner(
+        PlanStep(
+            step_id=1,
+            module="discovery",
+            action="scan",
+            target="app.example.test",
+            params={"ports": [80]},
+        ),
+        ctx,
+    )
+
+    assert calls == ["10.2.3.4"]
+
+
 def test_discovery_runner_fails_closed_without_scope(monkeypatch):
     import modules.registry as registry
 
