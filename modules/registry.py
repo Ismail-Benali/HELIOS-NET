@@ -21,6 +21,7 @@ implementation:
 
 from __future__ import annotations
 
+import ipaddress
 import os
 from pathlib import Path
 from typing import Any
@@ -177,11 +178,31 @@ def _match_banner(banner: str, pairs: list[tuple[str, str]]) -> list[dict[str, A
 
 def recon_runner(step: PlanStep, ctx: dict[str, Any]) -> dict[str, Any]:
     """Grabs banners only from the IPs authorized and pinned by discovery."""
-    discovered = [
-        finding
-        for finding in ctx.get("findings", [])
-        if finding.get("open") and finding.get("port") is not None and finding.get("ip")
-    ]
+    scope = ctx.get("scope")
+    if not isinstance(scope, ScopeEnforcer):
+        return {
+            "module": "recon",
+            "host": step.target,
+            "probes": [],
+            "error": "scope unavailable; banner connections refused",
+        }
+
+    discovered: list[dict[str, Any]] = []
+    for finding in ctx.get("findings", []):
+        if (
+            not finding.get("open")
+            or finding.get("port") is None
+            or not finding.get("ip")
+        ):
+            continue
+        address = str(finding["ip"])
+        try:
+            ipaddress.ip_address(address.split("%", 1)[0])
+            scope.check(address)
+            scope.check_ports([int(finding["port"])])
+        except (ValueError, ScopeError):
+            continue
+        discovered.append(finding)
     targets = sorted(
         {(str(finding["ip"]), int(finding["port"])) for finding in discovered}
     )
