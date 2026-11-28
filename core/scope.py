@@ -22,7 +22,7 @@ import json
 import math
 import os
 import socket
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -167,7 +167,7 @@ class ScopeEnforcer:
             )
         return sorted(allowed)
 
-    def check_ports(self, ports: list[int] | tuple[int, ...]) -> None:
+    def check_ports(self, ports: Sequence[int]) -> None:
         """Raises `ScopeError` if any requested port is outside the allowlist.
 
         An empty port allowlist means "any port", which is the common case; the
