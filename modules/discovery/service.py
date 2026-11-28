@@ -132,6 +132,10 @@ def native_connect_probe(
       - unreachable: the network or host reported it cannot reach the target.
       - unknown:     the core ran but could not classify the failure.
 
+    This low-level helper requires an explicit `ScopeEnforcer` and a
+    pre-resolved IP literal. Resolve hostnames through the scope before calling
+    it; the dialer will not perform a second DNS lookup.
+
     If the Go core cannot run, `core.accel` serves this from the socket probe and
     the answer says which one produced it in `source` and `engine`, because a
     caller must be able to tell how the result was obtained.
