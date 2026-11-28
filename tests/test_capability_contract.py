@@ -17,6 +17,7 @@ import pytest
 import cli.main as cli
 from core import accel
 from core import native_contract as contract
+from core.scope import ScopeEnforcer
 from core.accel import (
     BackendInfo,
     FingerprintOutcome,
@@ -120,7 +121,7 @@ def test_normalized_outcome_states_are_closed() -> None:
 
 def test_scan_ports_degrades_and_explains(monkeypatch) -> None:
     monkeypatch.setitem(accel._BACKENDS, "go", lambda: _offline("go"))
-    outcome = accel.scan_ports("127.0.0.1", [1])
+    outcome = accel.scan_ports("127.0.0.1", [1], scope=ScopeEnforcer(allowed_cidrs=["127.0.0.1/32"]))
     assert outcome.engine == "python-fallback"
     assert "go: offline for this test" in outcome.reason
     normalized = contract.normalize_outcome("scan_ports", outcome)
