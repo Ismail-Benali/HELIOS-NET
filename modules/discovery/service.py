@@ -64,7 +64,9 @@ def discover_ports(
         sock = socket.socket(family, socket.SOCK_STREAM)
         sock.settimeout(timeout)
         try:
-            destination = (address, port, 0, 0) if family == socket.AF_INET6 else (address, port)
+            destination = (
+                (address, port, 0, 0) if family == socket.AF_INET6 else (address, port)
+            )
             sock.connect(destination)
             open_port = True
         except OSError:
