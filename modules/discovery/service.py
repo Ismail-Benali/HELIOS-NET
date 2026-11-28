@@ -151,8 +151,8 @@ def native_connect_probe(
             "native_connect_probe accepts only pre-resolved IP literals"
         ) from exc
     scope.check(host)
-    scope.check_ports([int(port)])
-    outcome = scan_ports(host, [int(port)], timeout=timeout, scope=scope)
+    scope.check_ports([port])
+    outcome = scan_ports(host, [port], timeout=timeout, scope=scope)
     native = outcome.engine == "go-native"
 
     if not outcome.rows:
