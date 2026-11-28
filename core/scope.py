@@ -64,7 +64,16 @@ class ScopeEnforcer:
             ipaddress.ip_network(cidr, strict=False) for cidr in (allowed_cidrs or [])
         ]
         self.domains = [d.strip().lower().rstrip(".") for d in (allowed_domains or [])]
-        self.ports = tuple(int(p) for p in (ports or []))
+        normalized_ports: list[int] = []
+        for raw_port in ports or []:
+            if not isinstance(raw_port, int) or isinstance(raw_port, bool):
+                raise ScopeError("authorized TCP ports must be integers from 1 to 65535")
+            if not 1 <= raw_port <= 65535:
+                raise ScopeError(
+                    f"authorized TCP port {raw_port} is outside the valid range 1..65535"
+                )
+            normalized_ports.append(raw_port)
+        self.ports = tuple(normalized_ports)
         self.source = source
 
     def is_target_allowed(self, target: str) -> bool:
