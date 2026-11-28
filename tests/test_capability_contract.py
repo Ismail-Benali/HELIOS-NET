@@ -132,7 +132,7 @@ def test_scan_ports_degrades_and_explains(monkeypatch) -> None:
 def test_scan_ports_fails_closed_when_no_backend_can_run(monkeypatch) -> None:
     monkeypatch.setitem(accel._BACKENDS, "go", lambda: _offline("go"))
     monkeypatch.setitem(accel._BACKENDS, "python", lambda: _offline("python"))
-    outcome = accel.scan_ports("127.0.0.1", [1])
+    outcome = accel.scan_ports("127.0.0.1", [1], scope=ScopeEnforcer(allowed_cidrs=["127.0.0.1/32"]))
     assert outcome.engine == "none"
     assert outcome.ports == ()
     normalized = contract.normalize_outcome("scan_ports", outcome)
