@@ -29,7 +29,6 @@ def test_scanner_load_balancing():
     assert all(r["ok"] for r in results)
 
 
-
 def test_tcp_probe_requires_scope_before_opening_a_socket(monkeypatch):
     calls = []
     monkeypatch.setattr(socket, "socket", lambda *args, **kwargs: calls.append(args))
