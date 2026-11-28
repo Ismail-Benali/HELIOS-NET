@@ -289,15 +289,39 @@ class FakeStream:
     async def readline(self) -> bytes:
         return self.lines.pop(0) if self.lines else b""
 
+    async def read(self) -> bytes:
+        return b"".join(self.lines)
+
+
+class FakeStdin:
+    def __init__(self) -> None:
+        self.written: list[bytes] = []
+        self.closed = False
+
+    def write(self, data: bytes) -> None:
+        self.written.append(data)
+
+    async def drain(self) -> None:
+        return None
+
+    def close(self) -> None:
+        self.closed = True
+
 
 class FakeProc:
     def __init__(self, stdout=None, stderr=None, returncode: int = 0) -> None:
+        self.stdin = FakeStdin()
         self.stdout = FakeStream(stdout)
         self.stderr = FakeStream(stderr)
         self._returncode = returncode
+        self.returncode: int | None = None
 
     async def wait(self) -> int:
+        self.returncode = self._returncode
         return self._returncode
+
+    def kill(self) -> None:
+        self.returncode = -9
 
 
 def _install_fake_core(
@@ -322,7 +346,29 @@ def _install_fake_core(
     async def fake_exec(*args, **kwargs):
         if exec_error is not None:
             raise exec_error
-        return FakeProc(stdout, stderr, returncode)
+        records = []
+        for line in stdout or []:
+            try:
+                record = json.loads(line)
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if isinstance(record, dict):
+                records.append(record)
+        summary = {
+            "attempted": len(records),
+            "open": sum(bool(record.get("open")) for record in records),
+            "refused": 0,
+            "timeout": 0,
+            "unreachable": 0,
+            "errors": 0,
+        }
+        response = {
+            "id": 1,
+            "results": records,
+            "summary": summary,
+        }
+        response_lines = [_ndjson(**response)]
+        return FakeProc(response_lines, stderr, returncode)
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
     return FakeProc(stdout, stderr, returncode)
