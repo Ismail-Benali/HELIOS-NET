@@ -253,3 +253,31 @@ func TestScanPortWithOptionsRejectsInvalidPortBeforeDial(t *testing.T) {
 		t.Fatalf("reason = %q, want invalid-target", result.Reason)
 	}
 }
+
+
+func TestTargetInScopeRequiresAnAllowlistedCIDR(t *testing.T) {
+	if targetInScope("10.0.0.1", nil) {
+		t.Fatal("target without a supplied scope was accepted")
+	}
+	if targetInScope("192.0.2.1", []string{"10.0.0.0/8"}) {
+		t.Fatal("out-of-scope target was accepted")
+	}
+	if !targetInScope("10.1.2.3", []string{"10.0.0.0/8"}) {
+		t.Fatal("in-scope target was rejected")
+	}
+}
+
+func TestPortsWithinScopeChecksEveryRequestedPort(t *testing.T) {
+	if !portsWithinScope([]int{22, 80}, nil) {
+		t.Fatal("empty port allowlist should permit valid scoped ports")
+	}
+	if !portsWithinScope([]int{22, 80}, []int{22, 80, 443}) {
+		t.Fatal("allowlisted ports were rejected")
+	}
+	if portsWithinScope([]int{22, 81}, []int{22, 80, 443}) {
+		t.Fatal("out-of-scope port was accepted")
+	}
+	if portsWithinScope([]int{22}, []int{0}) {
+		t.Fatal("invalid configured port was accepted")
+	}
+}
