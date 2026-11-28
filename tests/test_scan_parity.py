@@ -225,7 +225,6 @@ def test_only_the_go_and_python_backends_can_probe():
         )
 
 
-
 def test_scan_ports_fails_closed_without_scope():
     with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
         accel.scan_ports("10.0.0.1", [22])
@@ -238,7 +237,6 @@ def test_scan_ports_rejects_hostname_even_when_domain_is_allowlisted():
     )
     with pytest.raises(ScopeError, match="pre-resolved IP literals"):
         accel.scan_ports("app.example.test", [22], scope=scope)
-
 
 
 def test_scan_ports_rejects_out_of_scope_ip_and_port_before_backend_calls(monkeypatch):
