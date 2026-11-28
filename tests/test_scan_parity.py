@@ -17,6 +17,11 @@ from __future__ import annotations
 import pytest
 
 from core import accel
+from core.scope import ScopeEnforcer, ScopeError
+
+
+def _scope() -> ScopeEnforcer:
+    return ScopeEnforcer(allowed_cidrs=["10.0.0.1/32"])
 
 
 class FakeSocket:
@@ -80,14 +85,14 @@ def test_both_backends_agree_on_which_ports_are_open(fake_socket):
     goscan_bridge.run_go_scan, goscan_bridge.core_available = monkey_go, lambda: True
     goscan_bridge.LAST_ERROR = None
     try:
-        from_go = accel.scan_ports("10.0.0.1", ports)
+        from_go = accel.scan_ports("10.0.0.1", ports, scope=_scope())
     finally:
         goscan_bridge.run_go_scan = original_run
         goscan_bridge.core_available = original_avail
         goscan_bridge.LAST_ERROR = original_err
 
     made = fake_socket("10.0.0.1", open_ports)
-    from_python = accel.scan_ports("10.0.0.1", ports, prefer="python")
+    from_python = accel.scan_ports("10.0.0.1", ports, prefer="python", scope=_scope())
 
     assert from_go.engine == "go-native"
     assert from_python.engine == "python-fallback"
@@ -101,14 +106,14 @@ def test_both_backends_agree_on_which_ports_are_open(fake_socket):
 
 def test_the_socket_probe_never_reports_a_closed_port_as_open(fake_socket):
     fake_socket("10.0.0.1", set())
-    outcome = accel.scan_ports("10.0.0.1", [22, 80], prefer="python")
+    outcome = accel.scan_ports("10.0.0.1", [22, 80], prefer="python", scope=_scope())
     assert outcome.ports == ()
     assert outcome.rows == ()
 
 
 def test_the_probe_asks_for_exactly_the_requested_ports(fake_socket):
     made = fake_socket("10.0.0.1", {22})
-    accel.scan_ports("10.0.0.1", [22, 80, 443], prefer="python")
+    accel.scan_ports("10.0.0.1", [22, 80, 443], prefer="python", scope=_scope())
     assert sorted(port for _, port in made) == [22, 80, 443]
 
 
@@ -131,7 +136,7 @@ def test_the_caller_port_list_reaches_the_go_core_not_its_own_default():
     goscan_bridge.run_go_scan, goscan_bridge.core_available = capture, lambda: True
     goscan_bridge.LAST_ERROR = None
     try:
-        accel.scan_ports("10.0.0.1", [8080, 8443])
+        accel.scan_ports("10.0.0.1", [8080, 8443], scope=_scope())
     finally:
         goscan_bridge.run_go_scan = original_run
         goscan_bridge.core_available = original_avail
@@ -154,7 +159,7 @@ def test_a_recorded_core_failure_is_not_read_as_a_clean_sweep():
     goscan_bridge.core_available = lambda: True
     goscan_bridge.LAST_ERROR = "go core blocked by policy"
     try:
-        outcome = accel.scan_ports("10.0.0.1", [22])
+        outcome = accel.scan_ports("10.0.0.1", [22], scope=_scope())
     finally:
         goscan_bridge.run_go_scan = original_run
         goscan_bridge.core_available = original_avail
@@ -184,7 +189,7 @@ def test_a_failing_backend_records_why_it_was_skipped(fake_socket):
     goscan_bridge.LAST_ERROR = None
     try:
         fake_socket("10.0.0.1", {22})
-        outcome = accel.scan_ports("10.0.0.1", [22])
+        outcome = accel.scan_ports("10.0.0.1", [22], scope=_scope())
     finally:
         goscan_bridge.run_go_scan = original_run
         goscan_bridge.core_available = original_avail
@@ -203,7 +208,7 @@ def test_nothing_to_probe_is_not_a_failure():
 
 def test_an_unknown_backend_name_is_rejected():
     with pytest.raises(ValueError, match="unknown backend"):
-        accel.scan_ports("10.0.0.1", [22], prefer="cobol")
+        accel.scan_ports("10.0.0.1", [22], prefer="cobol", scope=_scope())
 
 
 @pytest.mark.skipif(
@@ -218,3 +223,18 @@ def test_only_the_go_and_python_backends_can_probe():
         assert "scan_ports" not in by_name[name].capabilities, (
             f"{name} ships no network code and must not claim the capability"
         )
+
+
+
+def test_scan_ports_fails_closed_without_scope():
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        accel.scan_ports("10.0.0.1", [22])
+
+
+def test_scan_ports_rejects_hostname_even_when_domain_is_allowlisted():
+    scope = ScopeEnforcer(
+        allowed_cidrs=["10.0.0.0/8"],
+        allowed_domains=["app.example.test"],
+    )
+    with pytest.raises(ScopeError, match="pre-resolved IP literals"):
+        accel.scan_ports("app.example.test", [22], scope=scope)
