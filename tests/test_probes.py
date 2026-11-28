@@ -74,7 +74,9 @@ def _patch_socket(monkeypatch, outcome, reply=b"", error=None) -> list[FakeSocke
 
 def test_discover_ports_requires_scope_before_socket_creation(monkeypatch):
     calls = []
-    monkeypatch.setattr(service.socket, "socket", lambda *args, **kwargs: calls.append(args))
+    monkeypatch.setattr(
+        service.socket, "socket", lambda *args, **kwargs: calls.append(args)
+    )
 
     with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
         service.discover_ports("10.0.0.1", ports=[22])
@@ -91,8 +93,20 @@ def test_discover_ports_uses_only_authorized_pinned_dns_answers(monkeypatch):
     def fake_getaddrinfo(host, port, **kwargs):
         assert host == "app.lab.test"
         return [
-            (service.socket.AF_INET, service.socket.SOCK_STREAM, 6, "", ("10.0.0.1", 0)),
-            (service.socket.AF_INET, service.socket.SOCK_STREAM, 6, "", ("203.0.113.9", 0)),
+            (
+                service.socket.AF_INET,
+                service.socket.SOCK_STREAM,
+                6,
+                "",
+                ("10.0.0.1", 0),
+            ),
+            (
+                service.socket.AF_INET,
+                service.socket.SOCK_STREAM,
+                6,
+                "",
+                ("203.0.113.9", 0),
+            ),
         ]
 
     monkeypatch.setattr(service.socket, "getaddrinfo", fake_getaddrinfo)
@@ -134,7 +148,9 @@ def test_a_timeout_is_not_reported_as_open(monkeypatch):
 
 def test_results_are_sorted_by_port(monkeypatch):
     _patch_socket(monkeypatch, "open")
-    results = service.discover_ports("10.0.0.1", ports=[443, 22, 8080, 80], scope=_scope())
+    results = service.discover_ports(
+        "10.0.0.1", ports=[443, 22, 8080, 80], scope=_scope()
+    )
     assert [r["port"] for r in results] == [22, 80, 443, 8080]
 
 
@@ -496,7 +512,10 @@ def test_a_banner_is_returned_decoded_and_trimmed(monkeypatch):
 
 def test_control_characters_from_a_service_are_removed(monkeypatch):
     _patch_socket(monkeypatch, "open", reply=b"SSH\x00-2.0\x01 OpenSSH\r\n")
-    assert fingerprint.banner_grab("10.0.0.1", 22, scope=_scope())["banner"] == "SSH-2.0 OpenSSH"
+    assert (
+        fingerprint.banner_grab("10.0.0.1", 22, scope=_scope())["banner"]
+        == "SSH-2.0 OpenSSH"
+    )
 
 
 def test_the_default_probe_is_sent_before_reading(monkeypatch):
