@@ -264,6 +264,7 @@ def test_recon_runner_matches_banners_through_the_signature_core(tmp_path, monke
     monkeypatch.setattr(registry, "_signature_pairs", lambda: [("openssh", "SSH-")])
 
     ctx = {
+        "scope": ScopeEnforcer(allowed_cidrs=["10.0.0.0/8"], ports=[22]),
         "findings": [
             {
                 "module": "discovery",
@@ -300,6 +301,7 @@ def test_recon_runner_uses_the_discovery_ip_not_the_hostname(monkeypatch):
     monkeypatch.setattr(registry, "_signature_pairs", lambda: [])
 
     ctx = {
+        "scope": ScopeEnforcer(allowed_cidrs=["10.0.0.0/8"], ports=[80]),
         "findings": [
             {
                 "module": "discovery",
@@ -333,6 +335,7 @@ def test_recon_runner_reuses_a_banner_discovery_already_collected(monkeypatch):
     monkeypatch.setattr(registry, "_signature_pairs", lambda: [("nginx", "nginx")])
 
     ctx = {
+        "scope": ScopeEnforcer(allowed_cidrs=["10.0.0.0/8"], ports=[80]),
         "findings": [
             {
                 "module": "discovery",
@@ -361,6 +364,7 @@ def test_recon_runner_skips_error_banners(monkeypatch):
     monkeypatch.setattr(registry, "_signature_pairs", lambda: [("openssh", "SSH-")])
 
     ctx = {
+        "scope": ScopeEnforcer(allowed_cidrs=["10.0.0.0/8"], ports=[22]),
         "findings": [
             {
                 "module": "discovery",
