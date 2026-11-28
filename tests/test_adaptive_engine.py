@@ -168,6 +168,28 @@ def test_backoff_is_capped(monkeypatch):
 # --------------------------------------------------------------------------- #
 
 
+def test_enterprise_recon_requires_scope():
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        asyncio.run(enterprise_adaptive_recon("10.0.0.1", [80]))
+
+
+def test_enterprise_recon_rejects_out_of_scope_ports_before_probing(monkeypatch):
+    calls: list[tuple[str, int]] = []
+
+    async def fake_probe(host, port, timeout=2.0, scope=None):
+        calls.append((host, port))
+        return {"host": host, "port": port, "open": True, "banner": "", "rtt": 0.001}
+
+    monkeypatch.setattr(async_engine, "adaptive_banner_probe", fake_probe)
+    scope = ScopeEnforcer(
+        allowed_cidrs=["10.0.0.1/32"],
+        ports=[80],
+    )
+    with pytest.raises(ScopeError):
+        asyncio.run(enterprise_adaptive_recon("10.0.0.1", [22], scope=scope))
+    assert calls == []
+
+
 def test_adaptive_banner_probe_requires_scope():
     with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
         asyncio.run(adaptive_banner_probe("10.0.0.1", 80))
