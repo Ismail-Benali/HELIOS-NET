@@ -224,3 +224,32 @@ func TestBannerSanitizerStillStripsControlBytes(t *testing.T) {
 		t.Fatalf("control bytes survived: %q", got)
 	}
 }
+
+
+func TestScanPortWithOptionsRejectsHostnameBeforeDial(t *testing.T) {
+	results := make(chan PortResult, 1)
+	scanPortWithOptions("example.test", 80, defaultScanOptions(), nil, results)
+	close(results)
+
+	result := <-results
+	if result.Open {
+		t.Fatal("hostname target unexpectedly scanned")
+	}
+	if result.Reason != "invalid-target" {
+		t.Fatalf("reason = %q, want invalid-target", result.Reason)
+	}
+}
+
+func TestScanPortWithOptionsRejectsInvalidPortBeforeDial(t *testing.T) {
+	results := make(chan PortResult, 1)
+	scanPortWithOptions("127.0.0.1", 65536, defaultScanOptions(), nil, results)
+	close(results)
+
+	result := <-results
+	if result.Open {
+		t.Fatal("invalid port unexpectedly scanned")
+	}
+	if result.Reason != "invalid-target" {
+		t.Fatalf("reason = %q, want invalid-target", result.Reason)
+	}
+}
