@@ -179,9 +179,7 @@ def test_async_engine():
     from core.scope import ScopeEnforcer
 
     scope = ScopeEnforcer(allowed_cidrs=["127.0.0.1/32"], ports=[80])
-    res = asyncio.run(
-        enterprise_adaptive_recon("127.0.0.1", [80], scope=scope)
-    )
+    res = asyncio.run(enterprise_adaptive_recon("127.0.0.1", [80], scope=scope))
     assert isinstance(res, list)
     print("async_engine: OK")
 
@@ -220,9 +218,7 @@ def test_custom_arsenal():
 
     # 4. test the Adaptive Recon Engine
     scope = ScopeEnforcer(allowed_cidrs=["127.0.0.1/32"], ports=[80])
-    recon_res = asyncio.run(
-        enterprise_adaptive_recon("127.0.0.1", [80], scope=scope)
-    )
+    recon_res = asyncio.run(enterprise_adaptive_recon("127.0.0.1", [80], scope=scope))
     assert isinstance(recon_res, list)
 
     print(
