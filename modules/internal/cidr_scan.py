@@ -83,10 +83,21 @@ async def scan_cidr(
 
     scope.check_network(cidr_str)
     scope.check_ports(ports)
-    if not 1 <= concurrency <= 256:
-        raise ValueError("concurrency must be between 1 and 256")
-    if max_hosts < 1 or max_tasks < 1:
-        raise ValueError("max_hosts and max_tasks must be positive")
+    if (
+        not isinstance(concurrency, int)
+        or isinstance(concurrency, bool)
+        or not 1 <= concurrency <= 256
+    ):
+        raise ValueError("concurrency must be an integer between 1 and 256")
+    if (
+        not isinstance(max_hosts, int)
+        or isinstance(max_hosts, bool)
+        or not isinstance(max_tasks, int)
+        or isinstance(max_tasks, bool)
+        or max_hosts < 1
+        or max_tasks < 1
+    ):
+        raise ValueError("max_hosts and max_tasks must be positive integers")
 
     host_count = _usable_host_count(network)
     task_count = host_count * len(ports)
