@@ -622,34 +622,12 @@ func main() {
 		os.Exit(0)
 	}
 
-	targetIP, portArg, opts, err := parseScanArgs(args)
-	if err != nil {
-		emitEnvelope("PARSE_ERROR", err.Error(), "goscan")
-		usage()
-		os.Exit(2)
-	}
-	if !safeTargetIP(targetIP) {
-		emitEnvelope("PARSE_ERROR", "target must be a pre-resolved IP literal authorized by the Python scope", "goscan")
-		os.Exit(2)
-	}
-	ports := parsePorts(portArg)
-	if len(ports) == 0 {
-		emitEnvelope("PARSE_ERROR", "no valid ports in argument: "+portArg, "goscan")
-		os.Exit(2)
-	}
-
-	resultsChan, wait := startScanWithOptions(targetIP, ports, opts)
-
-	encoder := json.NewEncoder(os.Stdout)
-	for res := range resultsChan {
-		if res.Open {
-			if err := encoder.Encode(res); err != nil {
-				emitEnvelope("IO_ERROR", "failed writing result stream: "+err.Error(), "goscan")
-				os.Exit(3)
-			}
-		}
-	}
-	wait()
+	emitEnvelope(
+		"PARSE_ERROR",
+		"standalone scanning is disabled; invoke the internal NDJSON worker through the scope-enforcing Python bridge",
+		"goscan",
+	)
+	os.Exit(2)
 }
 
 // scanRequest is one line on the persistent worker's stdin.
