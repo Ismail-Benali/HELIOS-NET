@@ -119,7 +119,9 @@ def test_discover_ports_uses_only_authorized_pinned_dns_answers(monkeypatch):
 
 def test_discover_ports_rejects_out_of_scope_target_before_socket_creation(monkeypatch):
     calls = []
-    monkeypatch.setattr(service.socket, "socket", lambda *args, **kwargs: calls.append(args))
+    monkeypatch.setattr(
+        service.socket, "socket", lambda *args, **kwargs: calls.append(args)
+    )
     scope = ScopeEnforcer(allowed_cidrs=["10.0.0.2/32"])
 
     with pytest.raises(ScopeError):
@@ -481,7 +483,9 @@ def test_a_numeric_ttl_still_uses_the_bayesian_path():
 
 def test_banner_grab_requires_scope_before_socket_creation(monkeypatch):
     calls = []
-    monkeypatch.setattr(fingerprint.socket, "socket", lambda *args, **kwargs: calls.append(args))
+    monkeypatch.setattr(
+        fingerprint.socket, "socket", lambda *args, **kwargs: calls.append(args)
+    )
 
     with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
         fingerprint.banner_grab("10.0.0.1", 22)
