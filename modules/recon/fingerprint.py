@@ -23,10 +23,12 @@ History:
 
 from __future__ import annotations
 
+import ipaddress
 import socket
 from typing import Any
 
 from core.input_guard import sanitize_banner
+from core.scope import ScopeEnforcer, ScopeError
 
 
 def _ttl_family(observed_ttl: int | None) -> str:
@@ -112,20 +114,25 @@ def fingerprint_host(
 
 
 def banner_grab(
-    host: str, port: int, timeout: float = 3.0, probe: bytes = b"\r\n"
+    host: str,
+    port: int,
+    timeout: float = 3.0,
+    probe: bytes = b"\r\n",
+    *,
+    scope: ScopeEnforcer | None = None,
 ) -> dict[str, Any]:
-    """Grabs the banner of an open service over a connection.
+    """Grab a banner from one pre-resolved IP inside an explicit scope."""
+    if scope is None:
+        raise ScopeError("banner_grab requires an explicit ScopeEnforcer")
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError as exc:
+        raise ScopeError("banner_grab accepts only pre-resolved IP literals") from exc
+    scope.check(host)
+    scope.check_ports([port])
 
-    Arg:
-      host: the target host.
-      port: the open service port.
-      timeout: receive timeout.
-      probe: the first bytes sent (default).
-
-    Returns:
-      A text banner sheet.
-    """
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
+    s = socket.socket(family, socket.SOCK_STREAM)
     s.settimeout(timeout)
     try:
         s.connect((host, port))
@@ -136,4 +143,10 @@ def banner_grab(
         banner = f"<error: {exc}>"
     finally:
         s.close()
-    return {"module": "recon", "host": host, "port": port, "banner": banner[:200]}
+    return {
+        "module": "recon",
+        "host": host,
+        "ip": host,
+        "port": port,
+        "banner": banner[:200],
+    }
