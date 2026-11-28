@@ -34,7 +34,7 @@ async def probe_host_port(
     if scope is None:
         raise ScopeError("probe_host_port requires an explicit ScopeEnforcer")
     try:
-        address = ipaddress.ip_address(host)
+        ipaddress.ip_address(host)
     except ValueError as exc:
         raise ScopeError("probe_host_port accepts only pre-resolved IP literals") from exc
     scope.check(host)
