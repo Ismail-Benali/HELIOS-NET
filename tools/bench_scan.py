@@ -83,8 +83,8 @@ def main(argv: list[str] | None = None) -> int:
     ports = parse_ports(args.ports)
     if args.repeat < 1:
         raise SystemExit("--repeat must be >= 1")
-    if not args.scope_cidr and not args.scope_domain:
-        raise SystemExit("at least one --scope-cidr or --scope-domain is required")
+    if not args.scope_cidr:
+        raise SystemExit("--scope-cidr is required for network scan authorization")
 
     scope = ScopeEnforcer(
         allowed_cidrs=args.scope_cidr,
