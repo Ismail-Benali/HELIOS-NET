@@ -208,9 +208,7 @@ def test_adaptive_banner_probe_rejects_hostnames_at_the_dial_boundary(monkeypatc
         allowed_domains=["app.example.test"],
     )
     with pytest.raises(ScopeError, match="pre-resolved IP literals"):
-        asyncio.run(
-            adaptive_banner_probe("app.example.test", 80, scope=scope)
-        )
+        asyncio.run(adaptive_banner_probe("app.example.test", 80, scope=scope))
     assert calls == []
 
 
@@ -341,9 +339,7 @@ def test_recon_returns_only_the_open_ports(monkeypatch):
 
     monkeypatch.setattr(async_engine, "adaptive_banner_probe", fake_probe)
     results = asyncio.run(
-        enterprise_adaptive_recon(
-            "10.0.0.1", [22, 80, 443], scope=_probe_scope()
-        )
+        enterprise_adaptive_recon("10.0.0.1", [22, 80, 443], scope=_probe_scope())
     )
     assert {r["port"] for r in results} == {22, 443}
 
@@ -388,9 +384,7 @@ def test_a_closed_port_makes_the_controller_back_off(monkeypatch):
     monkeypatch.setattr(async_engine, "jittered_backoff", _no_backoff)
 
     asyncio.run(
-        enterprise_adaptive_recon(
-            "10.0.0.1", [1, 2, 3, 4], scope=_probe_scope()
-        )
+        enterprise_adaptive_recon("10.0.0.1", [1, 2, 3, 4], scope=_probe_scope())
     )
     assert seen, "the controller must be consulted at all"
     assert seen == sorted(seen, reverse=True), f"must decrease on failure: {seen}"
