@@ -28,6 +28,7 @@ class Collector:
         natural_id = (
             finding.get("module"),
             finding.get("host"),
+            finding.get("ip"),
             finding.get("port"),
             finding.get("service"),
         )
