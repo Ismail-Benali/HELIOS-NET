@@ -99,6 +99,65 @@ def test_orchestrator_passes_resolved_authorized_ips_to_runners(tmp_path, monkey
     assert state.meta["authorized_ips"] == ["10.2.3.4"]
 
 
+
+
+
+def test_orchestrator_does_not_reuse_previous_campaign_ips(tmp_path, monkeypatch):
+    import ipaddress
+
+    import modules.registry as registry
+
+    scope = ScopeEnforcer(
+        allowed_cidrs=["10.0.0.1/32"],
+        ports=[80],
+    )
+    connected: list[str] = []
+
+    def discovery(step, ctx):
+        address = ctx["authorized_ips"][0]
+        ctx["findings"].append(
+            {
+                "module": "discovery",
+                "host": step.target,
+                "ip": address,
+                "port": 80,
+                "open": True,
+            }
+        )
+        return {"module": "discovery", "host": step.target, "count": 1}
+
+    monkeypatch.setattr(
+        registry,
+        "banner_grab",
+        lambda host, port: connected.append(host) or {"banner": "HTTP"},
+    )
+    monkeypatch.setattr(registry, "_signature_pairs", lambda: [])
+
+    orchestrator = Orchestrator(
+        StateStore(tmp_path / "campaigns"),
+        reg={
+            "discovery": discovery,
+            "asset": lambda step, ctx: {},
+            "recon": registry.recon_runner,
+            "collector": lambda step, ctx: {},
+        },
+        scope=scope,
+    )
+
+    first = orchestrator.run_campaign("10.0.0.1", intelligence=[{"module": "recon"}])
+    assert first.meta["authorized_ips"] == ["10.0.0.1"]
+    assert connected == ["10.0.0.1"]
+
+    connected.clear()
+    scope.networks = [ipaddress.ip_network("10.0.0.2/32")]
+
+    second = orchestrator.run_campaign("10.0.0.2", intelligence=[{"module": "recon"}])
+
+    assert second.meta["authorized_ips"] == ["10.0.0.2"]
+    assert second.meta["findings_count"] == 2
+    assert connected == ["10.0.0.2"]
+
+
 def test_daemon_scans_only_ports_permitted_by_scope(tmp_path, monkeypatch):
     import asyncio
 
