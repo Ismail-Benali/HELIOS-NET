@@ -55,9 +55,7 @@ async def simulate_engagement() -> None:
             allowed_cidrs=["127.0.0.1/32"],
             ports=ports,
         )
-        active_services = await enterprise_adaptive_recon(
-            target, ports, scope=scope
-        )
+        active_services = await enterprise_adaptive_recon(target, ports, scope=scope)
         print(f"    -> Discovered active services: {active_services}")
 
         # 3. Verdict & Rule Evaluation
