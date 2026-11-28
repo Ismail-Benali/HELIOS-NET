@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.scope import ScopeEnforcer
+from core.scope import ScopeEnforcer, ScopeError
 from modules.discovery import goscan_bridge, service
 from modules.recon import fingerprint
 
@@ -72,9 +72,67 @@ def _patch_socket(monkeypatch, outcome, reply=b"", error=None) -> list[FakeSocke
 # --------------------------------------------------------------------------- #
 
 
+def test_discover_ports_requires_scope_before_socket_creation(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        service.socket, "socket", lambda *args, **kwargs: calls.append(args)
+    )
+
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        service.discover_ports("10.0.0.1", ports=[22])
+
+    assert calls == []
+
+
+def test_discover_ports_uses_only_authorized_pinned_dns_answers(monkeypatch):
+    scope = ScopeEnforcer(
+        allowed_domains=["app.lab.test"],
+        allowed_cidrs=["10.0.0.1/32"],
+    )
+
+    def fake_getaddrinfo(host, port, **kwargs):
+        assert host == "app.lab.test"
+        return [
+            (
+                service.socket.AF_INET,
+                service.socket.SOCK_STREAM,
+                6,
+                "",
+                ("10.0.0.1", 0),
+            ),
+            (
+                service.socket.AF_INET,
+                service.socket.SOCK_STREAM,
+                6,
+                "",
+                ("203.0.113.9", 0),
+            ),
+        ]
+
+    monkeypatch.setattr(service.socket, "getaddrinfo", fake_getaddrinfo)
+    made = _patch_socket(monkeypatch, "open")
+    results = service.discover_ports("app.lab.test", ports=[22], scope=scope)
+
+    assert [result["ip"] for result in results] == ["10.0.0.1"]
+    assert made[0].connected == ("10.0.0.1", 22)
+
+
+def test_discover_ports_rejects_out_of_scope_target_before_socket_creation(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        service.socket, "socket", lambda *args, **kwargs: calls.append(args)
+    )
+    scope = ScopeEnforcer(allowed_cidrs=["10.0.0.2/32"])
+
+    with pytest.raises(ScopeError):
+        service.discover_ports("10.0.0.1", ports=[22], scope=scope)
+
+    assert calls == []
+
+
 def test_only_open_ports_are_reported(monkeypatch):
     _patch_socket(monkeypatch, "open")
-    results = service.discover_ports("10.0.0.1", ports=[22, 80, 443])
+    results = service.discover_ports("10.0.0.1", ports=[22, 80, 443], scope=_scope())
 
     assert [r["port"] for r in results] == [22, 80, 443]
     assert all(r["open"] is True for r in results)
@@ -82,17 +140,19 @@ def test_only_open_ports_are_reported(monkeypatch):
 
 def test_refused_and_filtered_ports_are_absent_from_the_sheet(monkeypatch):
     _patch_socket(monkeypatch, "refused")
-    assert service.discover_ports("10.0.0.1", ports=[22]) == []
+    assert service.discover_ports("10.0.0.1", ports=[22], scope=_scope()) == []
 
 
 def test_a_timeout_is_not_reported_as_open(monkeypatch):
     _patch_socket(monkeypatch, "filtered")
-    assert service.discover_ports("10.0.0.1", ports=[22]) == []
+    assert service.discover_ports("10.0.0.1", ports=[22], scope=_scope()) == []
 
 
 def test_results_are_sorted_by_port(monkeypatch):
     _patch_socket(monkeypatch, "open")
-    results = service.discover_ports("10.0.0.1", ports=[443, 22, 8080, 80])
+    results = service.discover_ports(
+        "10.0.0.1", ports=[443, 22, 8080, 80], scope=_scope()
+    )
     assert [r["port"] for r in results] == [22, 80, 443, 8080]
 
 
@@ -100,14 +160,14 @@ def test_a_known_port_carries_its_service_name(monkeypatch):
     _patch_socket(monkeypatch, "open")
     by_port = {
         r["port"]: r["service"]
-        for r in service.discover_ports("10.0.0.1", ports=[22, 80])
+        for r in service.discover_ports("10.0.0.1", ports=[22, 80], scope=_scope())
     }
     assert by_port == {22: "SSH", 80: "HTTP"}
 
 
 def test_an_unofficial_port_is_labelled_unknown(monkeypatch):
     _patch_socket(monkeypatch, "open")
-    results = service.discover_ports("10.0.0.1", ports=[31337])
+    results = service.discover_ports("10.0.0.1", ports=[31337], scope=_scope())
     assert results[0]["service"] == "unknown", (
         "an unrecognised port must not borrow another service's name"
     )
@@ -115,7 +175,7 @@ def test_an_unofficial_port_is_labelled_unknown(monkeypatch):
 
 def test_the_default_port_set_is_the_common_one(monkeypatch):
     made = _patch_socket(monkeypatch, "open")
-    results = service.discover_ports("10.0.0.1")
+    results = service.discover_ports("10.0.0.1", scope=_scope())
     assert len(results) == len(service.COMMON_PORTS)
     assert {r["port"] for r in results} == set(service.COMMON_PORTS)
     assert len(made) == len(service.COMMON_PORTS), "every port must actually be probed"
@@ -123,7 +183,7 @@ def test_the_default_port_set_is_the_common_one(monkeypatch):
 
 def test_every_socket_is_closed_even_when_the_probe_fails(monkeypatch):
     made = _patch_socket(monkeypatch, "refused")
-    service.discover_ports("10.0.0.1", ports=[22, 80])
+    service.discover_ports("10.0.0.1", ports=[22, 80], scope=_scope())
     assert made and all(s.closed for s in made), (
         "a failed probe must not leak its socket"
     )
@@ -131,13 +191,13 @@ def test_every_socket_is_closed_even_when_the_probe_fails(monkeypatch):
 
 def test_the_probe_connects_to_the_requested_host(monkeypatch):
     made = _patch_socket(monkeypatch, "open")
-    service.discover_ports("10.0.0.1", ports=[22])
+    service.discover_ports("10.0.0.1", ports=[22], scope=_scope())
     assert made[0].connected == ("10.0.0.1", 22)
 
 
 def test_the_timeout_is_passed_to_the_socket(monkeypatch):
     made = _patch_socket(monkeypatch, "open")
-    service.discover_ports("10.0.0.1", ports=[22], timeout=0.25)
+    service.discover_ports("10.0.0.1", ports=[22], timeout=0.25, scope=_scope())
     assert made[0].timeout == 0.25
 
 
@@ -421,56 +481,87 @@ def test_a_numeric_ttl_still_uses_the_bayesian_path():
 # --------------------------------------------------------------------------- #
 
 
+def test_banner_grab_requires_scope_before_socket_creation(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        fingerprint.socket, "socket", lambda *args, **kwargs: calls.append(args)
+    )
+
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        fingerprint.banner_grab("10.0.0.1", 22)
+
+    assert calls == []
+
+
+def test_banner_grab_rejects_hostnames_at_the_dial_boundary(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        fingerprint.socket, "socket", lambda *args, **kwargs: calls.append(args)
+    )
+    scope = ScopeEnforcer(
+        allowed_domains=["app.example.test"],
+        allowed_cidrs=["10.0.0.0/8"],
+    )
+
+    with pytest.raises(ScopeError, match="pre-resolved IP literals"):
+        fingerprint.banner_grab("app.example.test", 22, scope=scope)
+
+    assert calls == []
+
+
 def test_a_banner_is_returned_decoded_and_trimmed(monkeypatch):
     _patch_socket(monkeypatch, "open", reply=b"  SSH-2.0-OpenSSH_9.6\r\n  ")
-    result = fingerprint.banner_grab("10.0.0.1", 22)
+    result = fingerprint.banner_grab("10.0.0.1", 22, scope=_scope())
     assert result["banner"] == "SSH-2.0-OpenSSH_9.6"
     assert result["port"] == 22
 
 
 def test_control_characters_from_a_service_are_removed(monkeypatch):
     _patch_socket(monkeypatch, "open", reply=b"SSH\x00-2.0\x01 OpenSSH\r\n")
-    assert fingerprint.banner_grab("10.0.0.1", 22)["banner"] == "SSH-2.0 OpenSSH"
+    assert (
+        fingerprint.banner_grab("10.0.0.1", 22, scope=_scope())["banner"]
+        == "SSH-2.0 OpenSSH"
+    )
 
 
 def test_the_default_probe_is_sent_before_reading(monkeypatch):
     made = _patch_socket(monkeypatch, "open", reply=b"hi")
-    fingerprint.banner_grab("10.0.0.1", 80)
+    fingerprint.banner_grab("10.0.0.1", 80, scope=_scope())
     assert made[0].sent == b"\r\n", "a bare CRLF is enough to make many services speak"
 
 
 def test_a_custom_probe_is_sent_when_asked(monkeypatch):
     made = _patch_socket(monkeypatch, "open", reply=b"220 ready")
-    fingerprint.banner_grab("10.0.0.1", 25, probe=b"HELO test\r\n")
+    fingerprint.banner_grab("10.0.0.1", 25, probe=b"HELO test\r\n", scope=_scope())
     assert made[0].sent == b"HELO test\r\n"
 
 
 def test_an_unreadable_banner_becomes_an_error_marker_not_an_exception(monkeypatch):
     _patch_socket(monkeypatch, "refused")
-    result = fingerprint.banner_grab("10.0.0.1", 22)
+    result = fingerprint.banner_grab("10.0.0.1", 22, scope=_scope())
     assert result["banner"].startswith("<error:")
     assert "refused" in result["banner"]
 
 
 def test_a_silent_service_yields_an_empty_banner(monkeypatch):
     _patch_socket(monkeypatch, "open", reply=b"")
-    assert fingerprint.banner_grab("10.0.0.1", 22)["banner"] == ""
+    assert fingerprint.banner_grab("10.0.0.1", 22, scope=_scope())["banner"] == ""
 
 
 def test_the_banner_is_capped_so_a_dumping_service_cannot_blow_up_the_sheet(
     monkeypatch,
 ):
     _patch_socket(monkeypatch, "open", reply=b"A" * 5000)
-    result = fingerprint.banner_grab("10.0.0.1", 80)
+    result = fingerprint.banner_grab("10.0.0.1", 80, scope=_scope())
     assert len(result["banner"]) == 200
 
 
 def test_undecodable_bytes_are_replaced_rather_than_raising(monkeypatch):
     _patch_socket(monkeypatch, "open", reply=b"\xff\xfe\x00bad")
-    assert fingerprint.banner_grab("10.0.0.1", 22)["banner"]
+    assert fingerprint.banner_grab("10.0.0.1", 22, scope=_scope())["banner"]
 
 
 def test_the_socket_is_always_closed(monkeypatch):
     made = _patch_socket(monkeypatch, "open", reply=b"x")
-    fingerprint.banner_grab("10.0.0.1", 22)
+    fingerprint.banner_grab("10.0.0.1", 22, scope=_scope())
     assert made[0].closed is True

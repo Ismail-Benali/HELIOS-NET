@@ -229,7 +229,7 @@ def recon_runner(step: PlanStep, ctx: dict[str, Any]) -> dict[str, Any]:
             banner = str(existing["banner"])
         else:
             _pace(ctx)
-            grabbed = banner_grab(address, port)
+            grabbed = banner_grab(address, port, scope=scope)
             banner = str(grabbed.get("banner", ""))
 
         if not banner or banner.startswith("<error:"):

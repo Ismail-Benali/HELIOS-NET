@@ -18,7 +18,7 @@ import pytest
 
 from core.planner import PlanStep
 from core.reporter_html import generate_html_report
-from core.scope import ScopeEnforcer
+from core.scope import ScopeEnforcer, ScopeError
 from engine import tunneled_scanner
 from engine.algorithms.fingerprint import PROFILES, fingerprint_sig
 from modules.internal import cidr_scan
@@ -67,6 +67,13 @@ def _open_refused(monkeypatch, exception: BaseException | None = None):
     monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
 
 
+def _scope() -> ScopeEnforcer:
+    return ScopeEnforcer(
+        allowed_cidrs=["10.0.0.0/8"],
+        allowed_domains=["example.com", "lab.test"],
+    )
+
+
 # --------------------------------------------------------------------------- #
 # cidr_scan
 # --------------------------------------------------------------------------- #
@@ -74,7 +81,7 @@ def _open_refused(monkeypatch, exception: BaseException | None = None):
 
 def test_probe_reports_an_open_port(monkeypatch, writers):
     _open_ok(monkeypatch, writers)
-    result = asyncio.run(cidr_scan.probe_host_port("10.0.0.1", 22))
+    result = asyncio.run(cidr_scan.probe_host_port("10.0.0.1", 22, scope=_scope()))
 
     assert result["open"] is True
     assert result["host"] == "10.0.0.1" and result["port"] == 22
@@ -84,14 +91,14 @@ def test_probe_reports_an_open_port(monkeypatch, writers):
 
 def test_probe_reports_a_refused_connection_as_closed(monkeypatch):
     _open_refused(monkeypatch)
-    result = asyncio.run(cidr_scan.probe_host_port("10.0.0.1", 22))
+    result = asyncio.run(cidr_scan.probe_host_port("10.0.0.1", 22, scope=_scope()))
     assert result["open"] is False
     assert result["latency"] >= 0.0
 
 
 def test_probe_treats_a_timeout_as_closed(monkeypatch):
     _open_refused(monkeypatch, TimeoutError())
-    result = asyncio.run(cidr_scan.probe_host_port("10.0.0.1", 22))
+    result = asyncio.run(cidr_scan.probe_host_port("10.0.0.1", 22, scope=_scope()))
     assert result["open"] is False
 
 
@@ -102,13 +109,136 @@ def test_probe_closes_the_socket_even_when_nothing_is_read(monkeypatch, writers)
     for data would turn every open port into a false negative.
     """
     _open_ok(monkeypatch, writers)
-    result = asyncio.run(cidr_scan.probe_host_port("10.0.0.1", 80))
+    result = asyncio.run(cidr_scan.probe_host_port("10.0.0.1", 80, scope=_scope()))
     assert result["open"] is True
     assert writers[0].written == b"", "the probe must not send a payload"
 
 
+def test_probe_host_port_requires_scope_before_open_connection(monkeypatch):
+    calls = []
+
+    async def fake_open_connection(host, port, **kwargs):
+        calls.append((host, port))
+        return asyncio.StreamReader(), FakeWriter()
+
+    monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        asyncio.run(cidr_scan.probe_host_port("10.0.0.1", 22))
+
+    assert calls == []
+
+
+def test_probe_host_port_rejects_hostname_before_open_connection(monkeypatch):
+    calls = []
+
+    async def fake_open_connection(host, port, **kwargs):
+        calls.append((host, port))
+        return asyncio.StreamReader(), FakeWriter()
+
+    monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
+    scope = ScopeEnforcer(
+        allowed_domains=["app.example.com"],
+        allowed_cidrs=["10.0.0.0/8"],
+    )
+    with pytest.raises(ScopeError, match="pre-resolved IP literals"):
+        asyncio.run(cidr_scan.probe_host_port("app.example.com", 80, scope=scope))
+
+    assert calls == []
+
+
+def test_scan_cidr_rejects_out_of_scope_network_before_probe(monkeypatch):
+    calls = []
+
+    async def fake_probe(host, port, timeout=1.0, *, scope=None):
+        calls.append((host, port))
+        return {"host": host, "port": port, "open": True}
+
+    monkeypatch.setattr(cidr_scan, "probe_host_port", fake_probe)
+    with pytest.raises(ScopeError):
+        asyncio.run(cidr_scan.scan_cidr("192.0.2.0/30", [22], scope=_scope()))
+
+    assert calls == []
+
+
+def test_scan_cidr_rejects_a_network_not_fully_contained_in_scope(monkeypatch):
+    calls = []
+
+    async def fake_probe(host, port, timeout=1.0, *, scope=None):
+        calls.append((host, port))
+        return {"host": host, "port": port, "open": True}
+
+    monkeypatch.setattr(cidr_scan, "probe_host_port", fake_probe)
+    with pytest.raises(ScopeError):
+        asyncio.run(cidr_scan.scan_cidr("10.0.0.0/7", [22], scope=_scope()))
+
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("cidr", "scope_cidr"),
+    [
+        ("10.0.0.0/16", "10.0.0.0/8"),
+        ("2001:db8::/64", "2001:db8::/32"),
+    ],
+)
+def test_scan_cidr_rejects_large_ipv4_and_ipv6_prefixes_before_expansion(
+    monkeypatch, cidr, scope_cidr
+):
+    calls = []
+
+    async def fake_probe(host, port, timeout=1.0, *, scope=None):
+        calls.append((host, port))
+        return {"host": host, "port": port, "open": True}
+
+    monkeypatch.setattr(cidr_scan, "probe_host_port", fake_probe)
+    scope = ScopeEnforcer(allowed_cidrs=[scope_cidr])
+    with pytest.raises(ValueError, match="hosts; limit"):
+        asyncio.run(cidr_scan.scan_cidr(cidr, [22], scope=scope))
+
+    assert calls == []
+
+
+def test_scan_cidr_enforces_task_and_concurrency_budgets(monkeypatch):
+    calls = []
+
+    async def fake_probe(host, port, timeout=1.0, *, scope=None):
+        calls.append((host, port))
+        return {"host": host, "port": port, "open": True}
+
+    monkeypatch.setattr(cidr_scan, "probe_host_port", fake_probe)
+    with pytest.raises(ValueError, match="tasks; limit"):
+        asyncio.run(
+            cidr_scan.scan_cidr("10.0.0.0/30", [22], scope=_scope(), max_tasks=1)
+        )
+    with pytest.raises(ValueError, match="concurrency"):
+        asyncio.run(
+            cidr_scan.scan_cidr("10.0.0.0/30", [22], scope=_scope(), concurrency=0)
+        )
+
+    assert calls == []
+
+
+def test_scan_cidr_supports_a_small_authorized_ipv6_network(monkeypatch):
+    calls = []
+
+    async def fake_open_connection(host, port, **kwargs):
+        calls.append((host, port))
+        return asyncio.StreamReader(), FakeWriter()
+
+    monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
+    scope = ScopeEnforcer(allowed_cidrs=["2001:db8::/126"])
+    results = asyncio.run(cidr_scan.scan_cidr("2001:db8::/126", [80], scope=scope))
+
+    assert {host for host, _ in calls} == {
+        "2001:db8::1",
+        "2001:db8::2",
+        "2001:db8::3",
+    }
+    assert len(results) == 3
+
+
 def test_an_invalid_cidr_is_reported_rather_than_raised():
-    result = asyncio.run(cidr_scan.scan_cidr("not-a-network", [22]))
+    result = asyncio.run(cidr_scan.scan_cidr("not-a-network", [22], scope=_scope()))
     assert len(result) == 1
     assert "Invalid CIDR" in result[0]["error"]
 
@@ -122,7 +252,7 @@ def test_scan_returns_only_the_open_hosts(monkeypatch, writers):
         return asyncio.StreamReader(), writer
 
     monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
-    results = asyncio.run(cidr_scan.scan_cidr("10.0.0.0/30", [22, 80]))
+    results = asyncio.run(cidr_scan.scan_cidr("10.0.0.0/30", [22, 80], scope=_scope()))
 
     # /30 has two usable hosts; .2 refuses, .1 answers on both ports.
     assert len(results) == 2
@@ -137,7 +267,7 @@ def test_an_exploded_probe_failure_does_not_abort_the_sweep(monkeypatch, writers
         return asyncio.StreamReader(), FakeWriter()
 
     monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
-    results = asyncio.run(cidr_scan.scan_cidr("10.0.0.0/30", [22, 80]))
+    results = asyncio.run(cidr_scan.scan_cidr("10.0.0.0/30", [22, 80], scope=_scope()))
 
     assert {r["port"] for r in results} == {22}, (
         "gather(return_exceptions=True) must isolate one host's failure"
@@ -308,6 +438,22 @@ def test_the_result_records_which_model_answered():
 # --------------------------------------------------------------------------- #
 
 
+def test_async_subdomain_enum_requires_scope_before_dns_lookup(monkeypatch):
+    import modules.plugins.dns_enum as plugin
+
+    calls = []
+
+    async def fake_getaddrinfo(self, host, port, **kwargs):
+        calls.append(host)
+        return []
+
+    monkeypatch.setattr(asyncio.BaseEventLoop, "getaddrinfo", fake_getaddrinfo)
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        asyncio.run(plugin.async_subdomain_enum("example.com", wordlist=["www"]))
+
+    assert calls == []
+
+
 def test_a_resolvable_name_yields_an_address(monkeypatch):
     import modules.plugins.dns_enum as plugin
 
@@ -320,7 +466,14 @@ def test_a_resolvable_name_yields_an_address(monkeypatch):
     # cached reference to the module-level function.
     monkeypatch.setattr(asyncio.BaseEventLoop, "getaddrinfo", fake_getaddrinfo)
     found = asyncio.run(
-        plugin.async_subdomain_enum("example.com", wordlist=["www", "nope"])
+        plugin.async_subdomain_enum(
+            "example.com",
+            wordlist=["www", "nope"],
+            scope=ScopeEnforcer(
+                allowed_domains=["example.com"],
+                allowed_cidrs=["93.184.216.34/32"],
+            ),
+        )
     )
     assert found == [
         {"subdomain": "www.example.com", "ip": "93.184.216.34", "resolves": True}
@@ -334,7 +487,13 @@ def test_a_name_that_does_not_resolve_is_dropped(monkeypatch):
         raise socket.gaierror(host)
 
     monkeypatch.setattr(asyncio.BaseEventLoop, "getaddrinfo", fake_getaddrinfo)
-    found = asyncio.run(plugin.async_subdomain_enum("example.com", wordlist=["a", "b"]))
+    found = asyncio.run(
+        plugin.async_subdomain_enum(
+            "example.com",
+            wordlist=["a", "b"],
+            scope=ScopeEnforcer(allowed_domains=["example.com"]),
+        )
+    )
     assert found == []
 
 
@@ -377,7 +536,7 @@ def test_enumeration_requires_a_scope(monkeypatch):
 
     calls: list[str] = []
 
-    async def fake_resolve(name):
+    async def fake_resolve(name, scope=None):
         calls.append(name)
         return {"subdomain": name, "ip": "192.0.2.10", "resolves": True}
 
@@ -414,7 +573,7 @@ def test_names_outside_the_scope_are_never_resolved(monkeypatch):
 def test_answers_outside_a_network_scope_are_discarded(monkeypatch):
     import modules.plugins.dns_enum as plugin
 
-    async def fake_resolve(name):
+    async def fake_resolve(name, scope=None):
         ip = "198.51.100.7" if name.startswith("www.") else "10.0.0.5"
         return {"subdomain": name, "ip": ip, "resolves": True}
 

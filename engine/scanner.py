@@ -14,12 +14,15 @@ Implementation note:
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from typing import Any
+
+from core.scope import ScopeEnforcer, ScopeError
 
 log = logging.getLogger(__name__)
 
@@ -145,18 +148,35 @@ class Scanner:
 
     # -- helper utilities --------------------------------------------------------
     @staticmethod
-    def tcp_probe(host: str, port: int, timeout: float = 3.0) -> dict[str, Any]:
-        """Tests a TCP connection and decides whether the port is open - with no external library.
-
-        This method only probes and requires no additional authorization beyond
-        the user's granted scope. It is used as an experimental lab component.
-        """
+    def tcp_probe(
+        host: str,
+        port: int,
+        timeout: float = 3.0,
+        *,
+        scope: ScopeEnforcer | None = None,
+    ) -> dict[str, Any]:
+        """Probe one pre-resolved IP and port inside an explicit authorization scope."""
         import socket
 
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if scope is None:
+            raise ScopeError("Scanner.tcp_probe requires an explicit ScopeEnforcer")
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError as exc:
+            raise ScopeError(
+                "Scanner.tcp_probe accepts only pre-resolved IP literals"
+            ) from exc
+        scope.check(host)
+        scope.check_ports([port])
+
+        family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
+        s = socket.socket(family, socket.SOCK_STREAM)
         s.settimeout(timeout)
         try:
-            s.connect((host, port))
+            destination = (
+                (host, port, 0, 0) if family == socket.AF_INET6 else (host, port)
+            )
+            s.connect(destination)
             return {"host": host, "port": port, "open": True}
         except OSError:
             return {"host": host, "port": port, "open": False}

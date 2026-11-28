@@ -303,7 +303,7 @@ def test_recon_runner_matches_banners_through_the_signature_core(tmp_path, monke
     monkeypatch.setattr(
         registry,
         "banner_grab",
-        lambda host, port: {"banner": "SSH-2.0-OpenSSH_9.6"},
+        lambda host, port, scope=None: {"banner": "SSH-2.0-OpenSSH_9.6"},
     )
     monkeypatch.setattr(registry, "_signature_pairs", lambda: [("openssh", "SSH-")])
 
@@ -340,7 +340,9 @@ def test_recon_runner_uses_the_discovery_ip_not_the_hostname(monkeypatch):
     monkeypatch.setattr(
         registry,
         "banner_grab",
-        lambda host, port: connected.append(host) or {"banner": "HTTP/1.1 200 OK"},
+        lambda host, port, scope=None: (
+            connected.append(host) or {"banner": "HTTP/1.1 200 OK"}
+        ),
     )
     monkeypatch.setattr(registry, "_signature_pairs", lambda: [])
 
@@ -372,7 +374,7 @@ def test_recon_runner_uses_the_discovery_ip_not_the_hostname(monkeypatch):
 def test_recon_runner_reuses_a_banner_discovery_already_collected(monkeypatch):
     import modules.registry as registry
 
-    def fail_grab(host, port):
+    def fail_grab(host, port, scope=None):
         raise AssertionError("a collected banner must not be fetched twice")
 
     monkeypatch.setattr(registry, "banner_grab", fail_grab)
@@ -406,7 +408,7 @@ def test_recon_runner_fails_closed_without_scope(monkeypatch):
     monkeypatch.setattr(
         registry,
         "banner_grab",
-        lambda host, port: calls.append(host) or {"banner": "HTTP"},
+        lambda host, port, scope=None: calls.append(host) or {"banner": "HTTP"},
     )
     result = recon_runner(
         PlanStep(
@@ -436,7 +438,9 @@ def test_recon_runner_skips_error_banners(monkeypatch):
     import modules.registry as registry
 
     monkeypatch.setattr(
-        registry, "banner_grab", lambda host, port: {"banner": "<error:timeout>"}
+        registry,
+        "banner_grab",
+        lambda host, port, scope=None: {"banner": "<error:timeout>"},
     )
     monkeypatch.setattr(registry, "_signature_pairs", lambda: [("openssh", "SSH-")])
 

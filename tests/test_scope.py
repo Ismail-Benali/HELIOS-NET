@@ -115,3 +115,15 @@ def test_resolve_authorized_ips_checks_literal_addresses_without_dns():
     assert enforcer.resolve_authorized_ips("10.1.2.3") == ["10.1.2.3"]
     with pytest.raises(ScopeError, match="outside the authorized scope"):
         enforcer.resolve_authorized_ips("192.0.2.3")
+
+
+def test_check_network_accepts_only_a_subnet_of_an_allowed_cidr():
+    scope = ScopeEnforcer(allowed_cidrs=["10.0.0.0/8", "2001:db8::/32"])
+
+    scope.check_network("10.2.0.0/16")
+    scope.check_network("2001:db8:1::/48")
+
+    with pytest.raises(ScopeError):
+        scope.check_network("10.0.0.0/7")
+    with pytest.raises(ScopeError):
+        scope.check_network("192.0.2.0/24")

@@ -126,7 +126,7 @@ def test_orchestrator_does_not_reuse_previous_campaign_ips(tmp_path, monkeypatch
     monkeypatch.setattr(
         registry,
         "banner_grab",
-        lambda host, port: connected.append(host) or {"banner": "HTTP"},
+        lambda host, port, scope=None: connected.append(host) or {"banner": "HTTP"},
     )
     monkeypatch.setattr(registry, "_signature_pairs", lambda: [])
 
