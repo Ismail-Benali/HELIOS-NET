@@ -36,7 +36,9 @@ async def probe_host_port(
     try:
         ipaddress.ip_address(host)
     except ValueError as exc:
-        raise ScopeError("probe_host_port accepts only pre-resolved IP literals") from exc
+        raise ScopeError(
+            "probe_host_port accepts only pre-resolved IP literals"
+        ) from exc
     scope.check(host)
     scope.check_ports([port])
 
@@ -102,13 +104,9 @@ async def scan_cidr(
     host_count = _usable_host_count(network)
     task_count = host_count * len(ports)
     if host_count > max_hosts:
-        raise ValueError(
-            f"CIDR expands to {host_count} hosts; limit is {max_hosts}"
-        )
+        raise ValueError(f"CIDR expands to {host_count} hosts; limit is {max_hosts}")
     if task_count > max_tasks:
-        raise ValueError(
-            f"CIDR scan requires {task_count} tasks; limit is {max_tasks}"
-        )
+        raise ValueError(f"CIDR scan requires {task_count} tasks; limit is {max_tasks}")
     if not ports:
         return []
 
@@ -125,8 +123,4 @@ async def scan_cidr(
             tasks.append(bounded_probe(host, port))
 
     results = await asyncio.gather(*tasks, return_exceptions=True)
-    return [
-        result
-        for result in results
-        if isinstance(result, dict) and result.get("open")
-    ]
+    return [result for result in results if isinstance(result, dict) and result.get("open")]
