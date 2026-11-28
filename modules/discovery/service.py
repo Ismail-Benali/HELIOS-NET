@@ -40,50 +40,55 @@ def discover_ports(
     ports: list[int] | None = None,
     timeout: float = 2.0,
     max_workers: int = 64,
+    *,
+    scope: ScopeEnforcer | None = None,
 ) -> list[dict[str, Any]]:
-    """Discovers open ports on a host in the lab.
+    """Discover open ports only on IPs resolved and authorized by the scope."""
+    if scope is None:
+        raise ScopeError("discover_ports requires an explicit ScopeEnforcer")
+    selected_ports = list(COMMON_PORTS) if ports is None else list(ports)
+    scope.check_ports(selected_ports)
+    if not selected_ports:
+        return []
+    if not 1 <= max_workers <= 256:
+        raise ValueError("max_workers must be between 1 and 256")
 
-    Args:
-      host: the target host (must be authorized/owned).
-      ports: a port list; falls back to COMMON_PORTS if not given.
-      timeout: connection timeout in seconds.
-      max_workers: parallel concurrency for the probe operations.
-
-    Returns:
-      A list of findings shaped like {module, host, port, service, open}.
-    """
-    ports = ports or list(COMMON_PORTS.keys())
+    authorized_ips = scope.resolve_authorized_ips(host)
     results: list[dict[str, Any]] = []
     lock = __import__("threading").Lock()
 
-    def probe(p: int) -> None:
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(timeout)
+    def probe(target: tuple[str, int]) -> None:
+        address, port = target
+        parsed = ipaddress.ip_address(address)
+        family = socket.AF_INET6 if parsed.version == 6 else socket.AF_INET
+        sock = socket.socket(family, socket.SOCK_STREAM)
+        sock.settimeout(timeout)
         try:
-            s.connect((host, p))
+            sock.connect((address, port))
             open_port = True
         except OSError:
             open_port = False
         finally:
-            s.close()
+            sock.close()
         if open_port:
             with lock:
                 results.append(
                     {
                         "module": "discovery",
                         "host": host,
-                        "port": p,
-                        "service": COMMON_PORTS.get(p, "unknown"),
+                        "ip": address,
+                        "port": port,
+                        "service": COMMON_PORTS.get(port, "unknown"),
                         "open": True,
                     }
                 )
 
+    targets = [(address, port) for address in authorized_ips for port in selected_ports]
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        list(pool.map(probe, ports))
+        list(pool.map(probe, targets))
 
-    results.sort(key=lambda d: d["port"])
+    results.sort(key=lambda finding: (finding["port"], finding["ip"]))
     return results
-
 
 def _go_close_state(host: str) -> tuple[str, str | None]:
     """Reads the Go sweep summary for the one port that was just probed.
