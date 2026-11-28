@@ -117,7 +117,6 @@ def test_resolve_authorized_ips_checks_literal_addresses_without_dns():
         enforcer.resolve_authorized_ips("192.0.2.3")
 
 
-
 def test_check_network_accepts_only_a_subnet_of_an_allowed_cidr():
     scope = ScopeEnforcer(allowed_cidrs=["10.0.0.0/8", "2001:db8::/32"])
 
