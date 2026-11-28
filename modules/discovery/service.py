@@ -64,11 +64,7 @@ def discover_ports(
         sock = socket.socket(family, socket.SOCK_STREAM)
         sock.settimeout(timeout)
         try:
-            destination = (
-                (address, port, 0, 0)
-                if family == socket.AF_INET6
-                else (address, port)
-            )
+            destination = (address, port, 0, 0) if family == socket.AF_INET6 else (address, port)
             sock.connect(destination)
             open_port = True
         except OSError:
@@ -94,6 +90,7 @@ def discover_ports(
 
     results.sort(key=lambda finding: (finding["port"], finding["ip"]))
     return results
+
 
 def _go_close_state(host: str) -> tuple[str, str | None]:
     """Reads the Go sweep summary for the one port that was just probed.
