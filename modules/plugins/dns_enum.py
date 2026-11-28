@@ -55,9 +55,7 @@ DEFAULT_WORDLIST = [
 ]
 
 
-async def _async_resolve(
-    fqdn: str, *, scope: ScopeEnforcer
-) -> dict[str, Any] | None:
+async def _async_resolve(fqdn: str, *, scope: ScopeEnforcer) -> dict[str, Any] | None:
     scope.check(fqdn)
     loop = asyncio.get_running_loop()
     try:
