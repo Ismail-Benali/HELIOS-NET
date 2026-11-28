@@ -169,7 +169,7 @@ class ScopeEnforcer:
 
     def check_network(
         self,
-        cidr: str | ipaddress.IPv4Network | ipaddress.IPv6Network,
+        cidr: str,
     ) -> None:
         """Require the complete requested network to fit inside one allowlisted CIDR."""
         try:
