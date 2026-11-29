@@ -86,6 +86,8 @@ def _validate_scoped_request(
     if scope is None:
         raise ScopeError("Go scanner bridge requires an explicit ScopeEnforcer")
     try:
+        if "%" in target:
+            raise ValueError("scoped IPv6 literals are not supported by the Go worker")
         address = ipaddress.ip_address(target)
     except ValueError as exc:
         raise ScopeError(
@@ -253,6 +255,8 @@ class _ServeWorker:
         rate_per_sec: int = 0,
     ) -> list[dict[str, Any]]:
         try:
+            if "%" in target:
+                raise ValueError("scoped IPv6 literals are not supported by the Go worker")
             ipaddress.ip_address(target)
         except ValueError as exc:
             raise ScopeError(
