@@ -964,7 +964,9 @@ def scan_ports(
             continue
         try:
             if name == "go":
-                raw: Sequence[dict[str, Any]] = _go_scan(host, port_list, timeout, scope=scope)
+                raw: Sequence[dict[str, Any]] = _go_scan(
+                    host, port_list, timeout, scope=scope
+                )
             else:
                 raw = _python_scan_ports(host, port_list, timeout)
         except Exception as exc:  # noqa: BLE001 - degradation is the design
