@@ -21,6 +21,7 @@ from core.cores import BLOCKED, FAILED, FALLBACK, OK, CoreStatus
 from core.scope import ScopeEnforcer
 from modules.discovery import goscan_bridge
 
+
 def _go_scope() -> ScopeEnforcer:
     return ScopeEnforcer(allowed_cidrs=["10.0.0.0/8", "127.0.0.0/8"])
 
