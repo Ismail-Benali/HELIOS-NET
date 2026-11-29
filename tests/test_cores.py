@@ -18,7 +18,19 @@ import pytest
 
 from core import cores
 from core.cores import BLOCKED, FAILED, FALLBACK, OK, CoreStatus
+from core.scope import ScopeEnforcer
 from modules.discovery import goscan_bridge
+
+
+def _go_scope() -> ScopeEnforcer:
+    return ScopeEnforcer(allowed_cidrs=["10.0.0.0/8", "127.0.0.0/8"])
+
+
+def _run_go_scan_async(target: str, port_arg: str):
+    return asyncio.run(
+        goscan_bridge.run_go_scan_async(target, port_arg, scope=_go_scope())
+    )
+
 
 # --------------------------------------------------------------------------
 # core/cores.py
@@ -172,7 +184,7 @@ def test_format_report_mentions_a_non_usable_core():
 
 def test_missing_binary_is_recorded_not_swallowed(monkeypatch):
     monkeypatch.setattr(goscan_bridge, "GOSCAN_BIN", goscan_bridge.ROOT / "nope.exe")
-    assert goscan_bridge.run_go_scan("127.0.0.1") == []
+    assert goscan_bridge.run_go_scan("127.0.0.1", scope=_go_scope()) == []
     assert goscan_bridge.LAST_ERROR is not None
     assert "not found" in goscan_bridge.LAST_ERROR
 
@@ -180,7 +192,7 @@ def test_missing_binary_is_recorded_not_swallowed(monkeypatch):
 def test_missing_binary_raises_in_strict_mode(monkeypatch):
     monkeypatch.setattr(goscan_bridge, "GOSCAN_BIN", goscan_bridge.ROOT / "nope.exe")
     with pytest.raises(goscan_bridge.GoscanError):
-        goscan_bridge.run_go_scan("127.0.0.1", strict=True)
+        goscan_bridge.run_go_scan("127.0.0.1", strict=True, scope=_go_scope())
 
 
 def test_nonzero_exit_is_reported(monkeypatch, tmp_path):
@@ -189,7 +201,7 @@ def test_nonzero_exit_is_reported(monkeypatch, tmp_path):
     fake.write_text("not a real binary", encoding="utf-8")
     monkeypatch.setattr(goscan_bridge, "GOSCAN_BIN", fake)
 
-    results = goscan_bridge.run_go_scan("127.0.0.1")
+    results = goscan_bridge.run_go_scan("127.0.0.1", scope=_go_scope())
     assert results == []
     assert goscan_bridge.LAST_ERROR is not None
 
@@ -213,7 +225,7 @@ def test_last_error_is_cleared_on_success():
     """A previous failure must not contaminate a later good run."""
     _skip_unless_go_runnable()
     goscan_bridge.LAST_ERROR = "stale error from an earlier run"
-    goscan_bridge.run_go_scan("127.0.0.1", "1")
+    goscan_bridge.run_go_scan("127.0.0.1", "1", scope=_go_scope())
     assert goscan_bridge.LAST_ERROR is None
 
 
@@ -263,7 +275,7 @@ def test_fields_from_the_core_survive_the_bridge(monkeypatch, tmp_path):
     monkeypatch.setattr(goscan_bridge, "core_available", lambda: True)
     monkeypatch.setattr(goscan_bridge.asyncio, "create_subprocess_exec", fake_create)
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.5", "22"))
+    results = _run_go_scan_async("10.0.0.5", "22")
     assert len(results) == 1
     row = results[0]
     assert row["port"] == 22
@@ -301,7 +313,7 @@ def test_unidentified_service_is_not_given_an_invented_name(monkeypatch, tmp_pat
     monkeypatch.setattr(goscan_bridge, "core_available", lambda: True)
     monkeypatch.setattr(goscan_bridge.asyncio, "create_subprocess_exec", fake_create)
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.9", "4444"))
+    results = _run_go_scan_async("10.0.0.9", "4444")
     assert len(results) == 1
     row = results[0]
     assert not row["service"], (
@@ -332,7 +344,7 @@ def test_closed_ports_are_not_reported_as_open(monkeypatch, tmp_path):
     monkeypatch.setattr(goscan_bridge, "core_available", lambda: True)
     monkeypatch.setattr(goscan_bridge.asyncio, "create_subprocess_exec", fake_create)
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("127.0.0.1", "1"))
+    results = _run_go_scan_async("127.0.0.1", "1")
     assert results == []
     assert goscan_bridge.LAST_ERROR is None, "an all-closed sweep is a valid answer"
 

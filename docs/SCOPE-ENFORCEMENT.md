@@ -91,6 +91,27 @@ safe. Code that opens sockets outside the orchestrator/approved discovery
 runners must accept and enforce the campaign scope explicitly. Do not treat
 registration as proof of authorization.
 
+## Native Go scanner and tunnel boundary
+
+The Go scanner is an internal worker behind the Python scope boundary. The
+supported Python bridge APIs require an explicit `ScopeEnforcer`, accept only
+pre-resolved IP literals, and validate the requested TCP ports before starting
+or writing to the worker. The Go dial boundary independently rejects hostnames
+and malformed target strings; it does not perform DNS resolution.
+
+The bridge does not replace scope resolution: callers must resolve hostnames
+through `ScopeEnforcer.resolve_authorized_ips()` and invoke the bridge once per
+authorized IP. Do not call the Go binary directly as a substitute for an
+authorized campaign.
+
+Tunneled scanning requires an explicit scope for both the proxy endpoint and
+the final destination. The proxy is resolved and pinned before connecting, the
+target must be an IP literal already authorized by the same scope, and both
+proxy and target ports are checked. CIDR tunnel sweeps must authorize the whole
+network before host expansion and remain under the configured host, task, and
+concurrency budgets. No tunnel helper may infer authorization from the proxy
+being local or from the destination being described as an internal subnet.
+
 ## Required regression coverage
 
 Changes to scope handling must cover:

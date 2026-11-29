@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import atexit
+import ipaddress
 import json
 import os
 import subprocess  # nosec B404 - the native core is a project-built binary at a fixed path
@@ -30,6 +31,7 @@ from typing import Any
 
 from core.envelope import parse_envelope
 from core.input_guard import sanitize_banner
+from core.scope import ScopeEnforcer, ScopeError
 
 ROOT = Path(__file__).resolve().parents[2]
 _EXE = ".exe" if os.name == "nt" else ""
@@ -54,6 +56,45 @@ LAST_ERROR: str | None = None
 LAST_SUMMARY: dict[str, Any] | None = None
 
 _SUMMARY_KEYS = ("attempted", "open", "refused", "timeout", "unreachable", "errors")
+
+
+def _parse_authorized_ports(port_arg: str) -> list[int]:
+    """Parse the bridge's explicit port specification without Go defaults."""
+    value = port_arg.strip().lower()
+    if value in {"common", "default"}:
+        return [21, 22, 23, 25, 53, 80, 110, 443, 445, 3306, 3389, 5432, 8080]
+    if not value or value in {"all", "full", "1-65535"}:
+        raise ScopeError("Go bridge requires an explicit bounded port specification")
+    ports: set[int] = set()
+    for token in value.split(","):
+        parts = token.strip().split("-", 1)
+        try:
+            start = int(parts[0])
+            end = int(parts[1]) if len(parts) == 2 else start
+        except ValueError as exc:
+            raise ScopeError(f"invalid Go port specification: {token!r}") from exc
+        if not 1 <= start <= end <= 65535:
+            raise ScopeError(f"invalid TCP port range: {token!r}")
+        ports.update(range(start, end + 1))
+    return sorted(ports)
+
+
+def _validate_scoped_request(
+    target: str, port_arg: str, scope: ScopeEnforcer | None
+) -> None:
+    """Fail closed before any Go process is started or written to."""
+    if scope is None:
+        raise ScopeError("Go scanner bridge requires an explicit ScopeEnforcer")
+    try:
+        if "%" in target:
+            raise ValueError("scoped IPv6 literals are not supported by the Go worker")
+        address = ipaddress.ip_address(target)
+    except ValueError as exc:
+        raise ScopeError(
+            "Go scanner bridge accepts only pre-resolved IP literals"
+        ) from exc
+    scope.check(str(address))
+    scope.check_ports(_parse_authorized_ports(port_arg))
 
 
 def _validated_summary(raw: Any) -> dict[str, int] | None:
@@ -213,6 +254,14 @@ class _ServeWorker:
         retries: int = 0,
         rate_per_sec: int = 0,
     ) -> list[dict[str, Any]]:
+        try:
+            if "%" in target:
+                raise ValueError(
+                    "scoped IPv6 literals are not supported by the Go worker"
+                )
+            ipaddress.ip_address(target)
+        except ValueError as exc:
+            raise ScopeError("Go worker accepts only pre-resolved IP literals") from exc
         with self._lock:
             self.last_summary = None
             if (
@@ -362,12 +411,14 @@ def run_go_scan_persistent(
     strict: bool = False,
     timeout: float = 300.0,
     *,
+    scope: ScopeEnforcer | None = None,
     dial_timeout_ms: int = 0,
     retries: int = 0,
     rate_per_sec: int = 0,
 ) -> list[dict[str, Any]]:
-    """Scans through the long-lived `goscan serve` worker."""
+    """Run the internal worker only for a scope-authorized, pinned IP."""
     global LAST_ERROR, LAST_SUMMARY
+    _validate_scoped_request(target, port_arg, scope)
     LAST_ERROR = None
     LAST_SUMMARY = None
     if not GOSCAN_BIN.exists():
@@ -399,7 +450,11 @@ def run_go_scan_persistent(
 
 
 async def run_go_scan_async(
-    target: str, port_arg: str = "common", strict: bool = False
+    target: str,
+    port_arg: str = "common",
+    strict: bool = False,
+    *,
+    scope: ScopeEnforcer | None = None,
 ) -> list[dict[str, Any]]:
     """Executes the native Go scanner binary asynchronously using NDJSON line streaming.
 
@@ -407,6 +462,7 @@ async def run_go_scan_async(
     nothing open" only when `LAST_ERROR` is None.
     """
     global LAST_ERROR
+    _validate_scoped_request(target, port_arg, scope)
     LAST_ERROR = None
 
     if not GOSCAN_BIN.exists():
@@ -514,6 +570,7 @@ def run_go_scan(
     strict: bool = False,
     timeout: float = 300.0,
     *,
+    scope: ScopeEnforcer | None = None,
     dial_timeout_ms: int = 0,
     retries: int = 0,
     rate_per_sec: int = 0,
@@ -531,6 +588,7 @@ def run_go_scan(
     (timeouts only) and `rate_per_sec` (0 means unpaced).
     """
     global LAST_ERROR, LAST_SUMMARY
+    _validate_scoped_request(target, port_arg, scope)
     LAST_ERROR = None
     LAST_SUMMARY = None
     worker_error: str | None = None
@@ -551,7 +609,9 @@ def run_go_scan(
             worker_error = f"{type(exc).__name__}: {exc}"
 
     try:
-        return asyncio.run(run_go_scan_async(target, port_arg, strict=strict))
+        return asyncio.run(
+            run_go_scan_async(target, port_arg, strict=strict, scope=scope)
+        )
     except GoscanError:
         raise
     except Exception as exc:  # noqa: BLE001 - surfaced through LAST_ERROR
