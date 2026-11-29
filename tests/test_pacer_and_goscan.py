@@ -902,7 +902,7 @@ def test_a_healthy_worker_answers_without_the_one_shot_path(monkeypatch):
     )
     goscan_bridge.LAST_ERROR = "stale"
 
-    rows = goscan_bridge.run_go_scan("10.0.0.1", "22", timeout=7.0)
+    rows = goscan_bridge.run_go_scan("10.0.0.1", "22", timeout=7.0, scope=_go_scope())
 
     assert rows == [{"port": 22, "open": True}]
     assert calls == [("10.0.0.1", "22", 7.0)]
@@ -939,7 +939,7 @@ def test_both_paths_failing_keeps_both_reasons(monkeypatch):
     monkeypatch.setattr(goscan_bridge._WORKER, "scan", broken_worker)
     monkeypatch.setattr(goscan_bridge, "run_go_scan_async", broken_async)
 
-    assert goscan_bridge.run_go_scan("10.0.0.1") == []
+    assert goscan_bridge.run_go_scan("10.0.0.1", scope=_go_scope()) == []
     assert "one-shot boom" in str(goscan_bridge.LAST_ERROR)
     assert "worker boom" in str(goscan_bridge.LAST_ERROR)
 
@@ -972,7 +972,7 @@ def test_a_failure_to_start_the_event_loop_is_recorded(monkeypatch):
     _install_fake_core(monkeypatch, available=True)
     _dead_event_loop(monkeypatch)
 
-    assert goscan_bridge.run_go_scan("10.0.0.1") == []
+    assert goscan_bridge.run_go_scan("10.0.0.1", scope=_go_scope()) == []
     assert "no event loop" in goscan_bridge.LAST_ERROR
 
 
@@ -1184,5 +1184,5 @@ def test_run_go_scan_clears_a_stale_summary_on_failure(monkeypatch):
     monkeypatch.setattr(goscan_bridge._WORKER, "scan", broken)
     monkeypatch.setattr(goscan_bridge, "run_go_scan_async", lambda *a, **k: [])
 
-    assert goscan_bridge.run_go_scan("10.0.0.1") == []
+    assert goscan_bridge.run_go_scan("10.0.0.1", scope=_go_scope()) == []
     assert goscan_bridge.LAST_SUMMARY is None
