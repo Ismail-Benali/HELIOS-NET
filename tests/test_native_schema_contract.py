@@ -55,6 +55,7 @@ def _go_scope() -> ScopeEnforcer:
 def _run_go_scan_async():
     return asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
 
+
 ROOT = Path(__file__).resolve().parents[1]
 GO_DIR = ROOT / "transport" / "goscan"
 BRIDGE_SRC = ROOT / "modules" / "discovery" / "goscan_bridge.py"
