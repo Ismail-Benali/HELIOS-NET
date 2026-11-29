@@ -256,7 +256,9 @@ class _ServeWorker:
     ) -> list[dict[str, Any]]:
         try:
             if "%" in target:
-                raise ValueError("scoped IPv6 literals are not supported by the Go worker")
+                raise ValueError(
+                    "scoped IPv6 literals are not supported by the Go worker"
+                )
             ipaddress.ip_address(target)
         except ValueError as exc:
             raise ScopeError(
@@ -609,7 +611,9 @@ def run_go_scan(
             worker_error = f"{type(exc).__name__}: {exc}"
 
     try:
-        return asyncio.run(run_go_scan_async(target, port_arg, strict=strict, scope=scope))
+        return asyncio.run(
+            run_go_scan_async(target, port_arg, strict=strict, scope=scope)
+        )
     except GoscanError:
         raise
     except Exception as exc:  # noqa: BLE001 - surfaced through LAST_ERROR
