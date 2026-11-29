@@ -45,7 +45,6 @@ import pytest
 
 from core.envelope import REQUIRED_KEYS
 from core.scope import ScopeEnforcer
-from core.scope import ScopeEnforcer
 from modules.discovery import goscan_bridge
 
 
