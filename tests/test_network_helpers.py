@@ -371,7 +371,7 @@ def test_tunnel_frames_ipv6_destinations_with_brackets(monkeypatch, writers):
         )
     )
 
-    assert writers[0].written == b"[2001:db8::5]:22\\n"
+    assert writers[0].written == b"[2001:db8::5]:22\n"
 
 
 def test_tunnel_without_scope_performs_no_proxy_connection(monkeypatch):
