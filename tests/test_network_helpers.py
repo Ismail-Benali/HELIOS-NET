@@ -337,9 +337,7 @@ def test_tunnel_without_scope_performs_no_proxy_connection(monkeypatch):
     monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
     with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
         asyncio.run(
-            tunneled_scanner.tunneled_tcp_probe(
-                "10.1.0.5", 22, "127.0.0.1", 1080
-            )
+            tunneled_scanner.tunneled_tcp_probe("10.1.0.5", 22, "127.0.0.1", 1080)
         )
     assert calls == []
 
@@ -410,9 +408,7 @@ def test_tunnel_reports_a_dead_proxy_as_closed(monkeypatch):
 
 
 def test_tunnel_sweep_only_returns_open_hosts(monkeypatch):
-    async def fake_probe(
-        target_host, target_port, proxy_host, proxy_port, **kwargs
-    ):
+    async def fake_probe(target_host, target_port, proxy_host, proxy_port, **kwargs):
         return {
             "target": target_host,
             "port": target_port,
