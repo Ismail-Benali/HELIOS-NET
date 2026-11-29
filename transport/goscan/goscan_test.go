@@ -17,6 +17,28 @@ import (
 	"time"
 )
 
+func TestValidateTargetIPAcceptsOnlyIPLiterals(t *testing.T) {
+	for _, target := range []string{"127.0.0.1", "10.0.0.7", "2001:db8::1"} {
+		if err := validateTargetIP(target); err != nil {
+			t.Errorf("validateTargetIP(%q): %v", target, err)
+		}
+	}
+}
+
+func TestValidateTargetIPRejectsHostnamesAndMalformedTargets(t *testing.T) {
+	for _, target := range []string{
+		"example.com",
+		"localhost",
+		"10.0.0.1:80",
+		"not-an-ip",
+		"",
+	} {
+		if err := validateTargetIP(target); err == nil {
+			t.Errorf("validateTargetIP(%q) unexpectedly succeeded", target)
+		}
+	}
+}
+
 // ------------------------------------------------------- shared selftest
 
 // TestSelftestSuitePasses runs the same body the binary exposes and fails if any
