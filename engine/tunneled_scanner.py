@@ -66,9 +66,10 @@ async def tunneled_tcp_probe(
     start = time.time()
     writer: asyncio.StreamWriter | None = None
     try:
-        _reader, writer = await asyncio.wait_for(
+        _reader, connected_writer = await asyncio.wait_for(
             asyncio.open_connection(proxy_ip, proxy_port), timeout=timeout
         )
+        writer = connected_writer
         destination = (
             f"[{target_ip}]:{target_port}"
             if ipaddress.ip_address(target_ip).version == 6
