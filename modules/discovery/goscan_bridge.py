@@ -261,9 +261,7 @@ class _ServeWorker:
                 )
             ipaddress.ip_address(target)
         except ValueError as exc:
-            raise ScopeError(
-                "Go worker accepts only pre-resolved IP literals"
-            ) from exc
+            raise ScopeError("Go worker accepts only pre-resolved IP literals") from exc
         with self._lock:
             self.last_summary = None
             if (
