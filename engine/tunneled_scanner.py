@@ -21,9 +21,7 @@ MAX_TUNNEL_CONCURRENCY = 256
 MAX_TUNNEL_TASKS = 65536
 
 
-def _authorized_proxy(
-    proxy_host: str, proxy_port: int, scope: ScopeEnforcer
-) -> str:
+def _authorized_proxy(proxy_host: str, proxy_port: int, scope: ScopeEnforcer) -> str:
     scope.check_ports([proxy_port])
     addresses = scope.resolve_authorized_ips(proxy_host)
     if not addresses:
@@ -117,9 +115,7 @@ async def tunneled_subnet_scan(
         or not isinstance(concurrency, int)
         or not 1 <= concurrency <= MAX_TUNNEL_CONCURRENCY
     ):
-        raise ValueError(
-            f"concurrency must be between 1 and {MAX_TUNNEL_CONCURRENCY}"
-        )
+        raise ValueError(f"concurrency must be between 1 and {MAX_TUNNEL_CONCURRENCY}")
     if not ports:
         return []
 
@@ -162,10 +158,6 @@ async def tunneled_subnet_scan(
                 scope=scope,
             )
 
-    tasks = [
-        bounded_scan(str(host), port)
-        for host in hosts
-        for port in ports
-    ]
+    tasks = [bounded_scan(str(host), port) for host in hosts for port in ports]
     results = await asyncio.gather(*tasks)
     return [result for result in results if result["open"]]
