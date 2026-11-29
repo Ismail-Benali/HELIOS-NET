@@ -964,7 +964,7 @@ def scan_ports(
             continue
         try:
             if name == "go":
-                raw: Sequence[dict[str, Any]] = _go_scan(host, port_list, timeout)
+                raw: Sequence[dict[str, Any]] = _go_scan(host, port_list, timeout, scope=scope)
             else:
                 raw = _python_scan_ports(host, port_list, timeout)
         except Exception as exc:  # noqa: BLE001 - degradation is the design
@@ -985,7 +985,13 @@ def scan_ports(
     )
 
 
-def _go_scan(host: str, ports: Sequence[int], timeout: float) -> list[dict[str, Any]]:
+def _go_scan(
+    host: str,
+    ports: Sequence[int],
+    timeout: float,
+    *,
+    scope: ScopeEnforcer,
+) -> list[dict[str, Any]]:
     from modules.discovery import goscan_bridge
 
     if not goscan_bridge.core_available():
@@ -997,7 +1003,7 @@ def _go_scan(host: str, ports: Sequence[int], timeout: float) -> list[dict[str, 
     spec = ",".join(str(p) for p in ports)
     # `strict=True` so a core failure raises and is reported as a reason here,
     # instead of returning an empty list that reads as "nothing was open".
-    rows = list(goscan_bridge.run_go_scan(host, spec, strict=True))
+    rows = list(goscan_bridge.run_go_scan(host, spec, strict=True, scope=scope))
 
     # The bridge also records failures on a module global. Without this check an
     # empty result and a failed run are the same value, so a refused or blocked
