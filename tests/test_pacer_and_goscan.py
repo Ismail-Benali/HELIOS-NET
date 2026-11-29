@@ -1251,7 +1251,6 @@ def test_go_worker_rejects_hostname_before_starting_process():
     assert worker._proc is None
 
 
-
 def test_go_async_bridge_requires_scope_before_subprocess(monkeypatch):
     calls = []
 
