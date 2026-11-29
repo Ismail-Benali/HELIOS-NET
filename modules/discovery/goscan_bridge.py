@@ -21,8 +21,8 @@ from __future__ import annotations
 
 import asyncio
 import atexit
-import json
 import ipaddress
+import json
 import os
 import subprocess  # nosec B404 - the native core is a project-built binary at a fixed path
 import threading
