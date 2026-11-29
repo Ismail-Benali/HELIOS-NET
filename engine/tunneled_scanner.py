@@ -18,6 +18,7 @@ from core.scope import ScopeEnforcer, ScopeError
 
 MAX_TUNNEL_HOSTS = 4096
 MAX_TUNNEL_CONCURRENCY = 256
+MAX_TUNNEL_TASKS = 65536
 
 
 def _authorized_proxy(
@@ -111,7 +112,11 @@ async def tunneled_subnet_scan(
     """
     if scope is None:
         raise ScopeError("tunneled_subnet_scan requires an explicit ScopeEnforcer")
-    if not 1 <= concurrency <= MAX_TUNNEL_CONCURRENCY:
+    if (
+        isinstance(concurrency, bool)
+        or not isinstance(concurrency, int)
+        or not 1 <= concurrency <= MAX_TUNNEL_CONCURRENCY
+    ):
         raise ValueError(
             f"concurrency must be between 1 and {MAX_TUNNEL_CONCURRENCY}"
         )
@@ -126,9 +131,22 @@ async def tunneled_subnet_scan(
     scope.check_network(str(network))
     scope.check_ports(ports)
     _authorized_proxy(proxy_host, proxy_port, scope)
+
+    # Bound before expansion: a /64 IPv6 network must never be materialized
+    # into a Python list merely to discover that it is too large.
+    if network.num_addresses > MAX_TUNNEL_HOSTS + 2:
+        raise ValueError(
+            f"CIDR contains {network.num_addresses} addresses; "
+            f"limit is {MAX_TUNNEL_HOSTS} hosts"
+        )
     hosts = list(network.hosts())
     if len(hosts) > MAX_TUNNEL_HOSTS:
         raise ValueError(f"CIDR expands to {len(hosts)} hosts; limit is {MAX_TUNNEL_HOSTS}")
+    if len(hosts) * len(ports) > MAX_TUNNEL_TASKS:
+        raise ValueError(
+            f"tunnel sweep creates {len(hosts) * len(ports)} tasks; "
+            f"limit is {MAX_TUNNEL_TASKS}"
+        )
 
     semaphore = asyncio.Semaphore(concurrency)
 
