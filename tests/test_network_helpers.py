@@ -521,9 +521,7 @@ def test_tunnel_sweep_covers_only_hosts_in_the_authorized_cidr(monkeypatch):
     seen: set[tuple] = set()
     proxies: set[tuple] = set()
 
-    async def fake_probe(
-        target_host, target_port, proxy_host, proxy_port, **kwargs
-    ):
+    async def fake_probe(target_host, target_port, proxy_host, proxy_port, **kwargs):
         seen.add((target_host, target_port))
         proxies.add((proxy_host, proxy_port))
         return {"target": target_host, "port": target_port, "open": False}
