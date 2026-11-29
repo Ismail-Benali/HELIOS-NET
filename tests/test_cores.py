@@ -25,6 +25,12 @@ def _go_scope() -> ScopeEnforcer:
     return ScopeEnforcer(allowed_cidrs=["10.0.0.0/8", "127.0.0.0/8"])
 
 
+def _run_go_scan_async(target: str, port_arg: str):
+    return asyncio.run(
+        goscan_bridge.run_go_scan_async(target, port_arg, scope=_go_scope())
+    )
+
+
 # --------------------------------------------------------------------------
 # core/cores.py
 # --------------------------------------------------------------------------
@@ -268,7 +274,7 @@ def test_fields_from_the_core_survive_the_bridge(monkeypatch, tmp_path):
     monkeypatch.setattr(goscan_bridge, "core_available", lambda: True)
     monkeypatch.setattr(goscan_bridge.asyncio, "create_subprocess_exec", fake_create)
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.5", "22", scope=_go_scope()))
+    results = _run_go_scan_async("10.0.0.5", "22")
     assert len(results) == 1
     row = results[0]
     assert row["port"] == 22
@@ -306,7 +312,7 @@ def test_unidentified_service_is_not_given_an_invented_name(monkeypatch, tmp_pat
     monkeypatch.setattr(goscan_bridge, "core_available", lambda: True)
     monkeypatch.setattr(goscan_bridge.asyncio, "create_subprocess_exec", fake_create)
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.9", "4444", scope=_go_scope()))
+    results = _run_go_scan_async("10.0.0.9", "4444")
     assert len(results) == 1
     row = results[0]
     assert not row["service"], (
@@ -337,7 +343,7 @@ def test_closed_ports_are_not_reported_as_open(monkeypatch, tmp_path):
     monkeypatch.setattr(goscan_bridge, "core_available", lambda: True)
     monkeypatch.setattr(goscan_bridge.asyncio, "create_subprocess_exec", fake_create)
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("127.0.0.1", "1", scope=_go_scope()))
+    results = _run_go_scan_async("127.0.0.1", "1")
     assert results == []
     assert goscan_bridge.LAST_ERROR is None, "an all-closed sweep is a valid answer"
 
