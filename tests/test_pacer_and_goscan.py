@@ -1249,3 +1249,30 @@ def test_go_worker_rejects_hostname_before_starting_process():
     with pytest.raises(ScopeError, match="pre-resolved IP literals"):
         worker.scan("host.example", "80", timeout=1.0)
     assert worker._proc is None
+
+
+
+def test_go_async_bridge_requires_scope_before_subprocess(monkeypatch):
+    calls = []
+
+    async def fake_exec(*args, **kwargs):
+        calls.append(args)
+        raise AssertionError("process must not start without scope")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", "80"))
+    assert calls == []
+
+
+def test_persistent_go_bridge_requires_scope_before_worker(monkeypatch):
+    calls = []
+
+    def fake_scan(*args, **kwargs):
+        calls.append(args)
+        return []
+
+    monkeypatch.setattr(goscan_bridge, "_scan_with_options", fake_scan)
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        goscan_bridge.run_go_scan_persistent("10.0.0.1", "80")
+    assert calls == []
