@@ -32,7 +32,9 @@ def _authorized_proxy(proxy_host: str, proxy_port: int, scope: ScopeEnforcer) ->
 def _authorized_target(target_host: str, target_port: int, scope: ScopeEnforcer) -> str:
     scope.check_ports([target_port])
     try:
-        address = ipaddress.ip_address(target_host.split("%", 1)[0])
+        if "%" in target_host:
+            raise ValueError("scoped IPv6 literals are not supported")
+        address = ipaddress.ip_address(target_host)
     except ValueError as exc:
         raise ScopeError(
             "tunnel target must be a pre-resolved IP literal; resolve it "
