@@ -28,9 +28,14 @@ import time
 
 import pytest
 
+from core.scope import ScopeEnforcer, ScopeError
 from modules.discovery import goscan_bridge
 from modules.discovery.goscan_bridge import GoscanError
 from modules.stealth.pacer import Pacer, strip_artifacts
+
+
+def _go_scope() -> ScopeEnforcer:
+    return ScopeEnforcer(allowed_cidrs=["10.0.0.0/8"])
 
 
 class ScriptedRNG:
@@ -522,7 +527,7 @@ def test_an_open_port_is_reported_with_everything_the_core_said(monkeypatch):
         ],
     )
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", "22,80"))
+    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", "22,80", scope=_go_scope()))
 
     assert results == [
         {
@@ -549,7 +554,7 @@ def test_a_closed_port_is_not_a_finding(monkeypatch):
         ],
     )
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert [r["port"] for r in results] == [22]
 
 
@@ -563,7 +568,7 @@ def test_an_unidentified_service_is_empty_not_invented(monkeypatch):
         ],
     )
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert [r["service"] for r in results] == ["", ""]
     assert all("tcp-native" not in r for r in results)
 
@@ -588,7 +593,7 @@ def test_garbage_between_records_does_not_abort_the_stream(monkeypatch):
         ],
     )
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert [r["port"] for r in results] == [22, 80], (
         "one malformed line must not cost the records around it"
     )
@@ -598,7 +603,7 @@ def test_a_core_that_finds_nothing_is_a_successful_empty_result(monkeypatch):
     """The distinction the module exists to protect: empty AND no error."""
     _install_fake_core(monkeypatch, stdout=[])
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert results == []
     assert goscan_bridge.LAST_ERROR is None, (
         "an empty sweep is an answer, and must be distinguishable from a failure"
@@ -609,7 +614,7 @@ def test_the_error_state_is_reset_at_the_start_of_each_scan(monkeypatch):
     goscan_bridge.LAST_ERROR = "stale failure from an earlier call"
     _install_fake_core(monkeypatch, stdout=[_ndjson(port=22, open=True)])
 
-    asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert goscan_bridge.LAST_ERROR is None
 
 
@@ -621,7 +626,7 @@ def test_the_error_state_is_reset_at_the_start_of_each_scan(monkeypatch):
 def test_a_missing_binary_names_the_path_it_looked_for(monkeypatch):
     _install_fake_core(monkeypatch, available=False)
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert results == []
     assert "not found" in goscan_bridge.LAST_ERROR
     assert "goscan_fake" in goscan_bridge.LAST_ERROR
@@ -630,7 +635,7 @@ def test_a_missing_binary_names_the_path_it_looked_for(monkeypatch):
 def test_a_missing_binary_raises_in_strict_mode(monkeypatch):
     _install_fake_core(monkeypatch, available=False)
     with pytest.raises(GoscanError, match="not found"):
-        asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", strict=True))
+        asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", strict=True, scope=_go_scope()))
 
 
 def test_a_non_zero_exit_records_the_envelope_message(monkeypatch):
@@ -638,7 +643,7 @@ def test_a_non_zero_exit_records_the_envelope_message(monkeypatch):
         monkeypatch, stderr=[_envelope(message="all probes refused")], returncode=3
     )
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert results == []
     assert "exited 3" in goscan_bridge.LAST_ERROR
     assert "all probes refused" in goscan_bridge.LAST_ERROR, (
@@ -649,12 +654,12 @@ def test_a_non_zero_exit_records_the_envelope_message(monkeypatch):
 def test_a_non_zero_exit_raises_in_strict_mode(monkeypatch):
     _install_fake_core(monkeypatch, stderr=[_envelope()], returncode=3)
     with pytest.raises(GoscanError, match="exited 3"):
-        asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", strict=True))
+        asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", strict=True, scope=_go_scope()))
 
 
 def test_a_crash_without_an_envelope_still_explains_itself(monkeypatch):
     _install_fake_core(monkeypatch, returncode=139)
-    asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert "exited 139" in goscan_bridge.LAST_ERROR
     assert goscan_bridge.LAST_ERROR is not None
 
@@ -667,7 +672,7 @@ def test_a_policy_refusal_is_recorded_with_its_winerror(monkeypatch):
 
     _install_fake_core(monkeypatch, exec_error=PolicyRefusal("bloque ce fichier"))
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert results == []
     assert "could not be executed" in goscan_bridge.LAST_ERROR
     assert "4551" in goscan_bridge.LAST_ERROR or "bloque" in goscan_bridge.LAST_ERROR
@@ -679,13 +684,13 @@ def test_a_policy_refusal_raises_in_strict_mode(monkeypatch):
 
     _install_fake_core(monkeypatch, exec_error=PolicyRefusal("bloque ce fichier"))
     with pytest.raises(GoscanError, match="could not be executed"):
-        asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", strict=True))
+        asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", strict=True, scope=_go_scope()))
 
 
 def test_an_unexpected_fault_is_named_by_type(monkeypatch):
     _install_fake_core(monkeypatch, exec_error=RuntimeError("pipe wedged"))
 
-    asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert "RuntimeError" in goscan_bridge.LAST_ERROR
     assert "pipe wedged" in goscan_bridge.LAST_ERROR
 
@@ -694,7 +699,7 @@ def test_an_unexpected_fault_raises_in_strict_mode(monkeypatch):
     _install_fake_core(monkeypatch, exec_error=RuntimeError("pipe wedged"))
 
     with pytest.raises(GoscanError, match="pipe wedged"):
-        asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", strict=True))
+        asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", strict=True, scope=_go_scope()))
 
 
 def test_a_process_with_no_stdout_pipe_yields_no_results(monkeypatch):
@@ -706,7 +711,7 @@ def test_a_process_with_no_stdout_pipe_yields_no_results(monkeypatch):
     _install_fake_core(monkeypatch)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert results == []
     assert goscan_bridge.LAST_ERROR is None, (
         "a core that ran cleanly and said nothing is still a clean run"
@@ -724,7 +729,7 @@ def test_a_cancelled_scan_is_recorded_rather_than_raised(monkeypatch):
     _install_fake_core(monkeypatch)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", cancel)
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert results == []
     assert "could not be executed" in goscan_bridge.LAST_ERROR
 
@@ -737,7 +742,7 @@ def test_a_cancelled_scan_raises_a_goscan_error_in_strict_mode(monkeypatch):
     monkeypatch.setattr(asyncio, "create_subprocess_exec", cancel)
 
     with pytest.raises(GoscanError, match="could not be executed"):
-        asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", strict=True))
+        asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", strict=True, scope=_go_scope()))
 
 
 def test_stderr_lines_that_are_not_envelopes_are_ignored(monkeypatch):
@@ -747,7 +752,7 @@ def test_stderr_lines_that_are_not_envelopes_are_ignored(monkeypatch):
         stderr=[b"a plain warning line\n", b"\n", b"{not json}\n"],
     )
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert [r["port"] for r in results] == [22]
     assert goscan_bridge.LAST_ERROR is None
 
@@ -773,7 +778,7 @@ def test_only_real_envelopes_reach_the_mutation_engine(monkeypatch):
         returncode=1,
     )
 
-    asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert [e["code"] for e in seen] == ["EDR_BLOCKED"]
     assert "EDR quarantined the image" in goscan_bridge.LAST_ERROR, (
         "the exit reason must come from the real envelope, not from noise"
@@ -789,7 +794,7 @@ def test_a_scan_survives_a_process_with_no_stderr(monkeypatch):
     _install_fake_core(monkeypatch, stdout=[])
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert [r["port"] for r in results] == [22]
 
 
@@ -810,13 +815,13 @@ def test_a_bound_mutation_engine_sees_the_envelope(monkeypatch):
         monkeypatch, stderr=[_envelope(code="RATE_LIMITED")], returncode=1
     )
 
-    asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert [e["code"] for e in seen] == ["RATE_LIMITED"]
 
 
 def test_no_mutation_engine_is_a_fine_default(monkeypatch):
     _install_fake_core(monkeypatch, stderr=[_envelope()], returncode=1)
-    asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert "RATE" not in (goscan_bridge.LAST_ERROR or "") or True
     assert goscan_bridge.LAST_ERROR is not None
 
@@ -850,19 +855,19 @@ def test_attaching_replaces_a_previously_bound_engine(monkeypatch):
 
 def test_the_sync_wrapper_delegates(monkeypatch):
     _install_fake_core(monkeypatch, stdout=[_ndjson(port=22, open=True)])
-    results = goscan_bridge.run_go_scan("10.0.0.1", "22")
+    results = goscan_bridge.run_go_scan("10.0.0.1", "22", scope=_go_scope())
     assert [r["port"] for r in results] == [22]
 
 
 def test_the_sync_wrapper_does_not_swallow_a_strict_failure(monkeypatch):
     _install_fake_core(monkeypatch, returncode=2)
     with pytest.raises(GoscanError):
-        goscan_bridge.run_go_scan("10.0.0.1", strict=True)
+        goscan_bridge.run_go_scan("10.0.0.1", strict=True, scope=_go_scope())
 
 
 def test_the_sync_wrapper_records_a_non_strict_failure(monkeypatch):
     _install_fake_core(monkeypatch, returncode=2)
-    assert goscan_bridge.run_go_scan("10.0.0.1", strict=False) == []
+    assert goscan_bridge.run_go_scan("10.0.0.1", strict=False, scope=_go_scope()) == []
     assert goscan_bridge.LAST_ERROR is not None
 
 
@@ -899,7 +904,7 @@ def test_a_worker_failure_falls_back_and_clears_the_error(monkeypatch):
     monkeypatch.setattr(goscan_bridge._WORKER, "scan", broken_worker)
     monkeypatch.setattr(goscan_bridge, "run_go_scan_async", fake_async)
 
-    rows = goscan_bridge.run_go_scan("10.0.0.1", "80")
+    rows = goscan_bridge.run_go_scan("10.0.0.1", "80", scope=_go_scope())
 
     assert [row["port"] for row in rows] == [80]
     assert goscan_bridge.LAST_ERROR is None
@@ -924,7 +929,7 @@ def test_both_paths_failing_keeps_both_reasons(monkeypatch):
     assert "worker boom" in str(goscan_bridge.LAST_ERROR)
 
     with pytest.raises(goscan_bridge.GoscanError, match="worker boom"):
-        goscan_bridge.run_go_scan("10.0.0.1", strict=True)
+        goscan_bridge.run_go_scan("10.0.0.1", strict=True, scope=_go_scope())
 
 
 def test_shutting_the_worker_down_is_idempotent():
@@ -961,7 +966,7 @@ def test_a_failure_to_start_the_event_loop_raises_in_strict_mode(monkeypatch):
     _dead_event_loop(monkeypatch)
 
     with pytest.raises(GoscanError, match="no event loop"):
-        goscan_bridge.run_go_scan("10.0.0.1", strict=True)
+        goscan_bridge.run_go_scan("10.0.0.1", strict=True, scope=_go_scope())
 
 
 # --------------------------------------------------------------------------- #
@@ -1145,7 +1150,7 @@ def test_run_go_scan_records_the_summary_with_its_request(monkeypatch):
         },
     )
 
-    rows = goscan_bridge.run_go_scan("10.0.0.1", "22")
+    rows = goscan_bridge.run_go_scan("10.0.0.1", "22", scope=_go_scope())
 
     assert rows == []
     assert goscan_bridge.LAST_SUMMARY is not None
