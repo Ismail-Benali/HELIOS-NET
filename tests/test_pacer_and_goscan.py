@@ -573,10 +573,25 @@ def test_an_unidentified_service_is_empty_not_invented(monkeypatch):
     assert all("tcp-native" not in r for r in results)
 
 
-def test_the_host_on_every_result_is_the_requested_target(monkeypatch):
-    _install_fake_core(monkeypatch, stdout=[_ndjson(port=80, open=True)])
-    results = asyncio.run(goscan_bridge.run_go_scan_async("example.internal"))
-    assert {r["host"] for r in results} == {"example.internal"}
+def test_the_go_bridge_rejects_hostnames_before_starting_a_process(monkeypatch):
+    calls = []
+
+    async def fake_exec(*args, **kwargs):
+        calls.append(args)
+        raise AssertionError("process must not start for a hostname")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    scope = ScopeEnforcer(
+        allowed_domains=["example.internal"],
+        allowed_cidrs=["10.0.0.0/8"],
+    )
+    with pytest.raises(ScopeError, match="pre-resolved IP literals"):
+        asyncio.run(
+            goscan_bridge.run_go_scan_async(
+                "example.internal", "80", scope=scope
+            )
+        )
+    assert calls == []
 
 
 def test_garbage_between_records_does_not_abort_the_stream(monkeypatch):
@@ -840,9 +855,9 @@ def test_attaching_replaces_a_previously_bound_engine(monkeypatch):
 
     _install_fake_core(monkeypatch, stderr=[_envelope()], returncode=1)
     goscan_bridge.attach_mutation_engine(First())
-    asyncio.run(goscan_bridge.run_go_scan_async("a"))
+    asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     goscan_bridge.attach_mutation_engine(Second())
-    asyncio.run(goscan_bridge.run_go_scan_async("b"))
+    asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.2", scope=_go_scope()))
 
     assert len(first) == 1
     assert len(second) == 1, "the previous engine must stop receiving envelopes"
