@@ -141,7 +141,9 @@ async def tunneled_subnet_scan(
         )
     hosts = list(network.hosts())
     if len(hosts) > MAX_TUNNEL_HOSTS:
-        raise ValueError(f"CIDR expands to {len(hosts)} hosts; limit is {MAX_TUNNEL_HOSTS}")
+        raise ValueError(
+            f"CIDR expands to {len(hosts)} hosts; limit is {MAX_TUNNEL_HOSTS}"
+        )
     if len(hosts) * len(ports) > MAX_TUNNEL_TASKS:
         raise ValueError(
             f"tunnel sweep creates {len(hosts) * len(ports)} tasks; "
