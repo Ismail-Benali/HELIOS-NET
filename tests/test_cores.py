@@ -17,8 +17,8 @@ import sys
 import pytest
 
 from core import cores
-from core.scope import ScopeEnforcer, ScopeError
 from core.cores import BLOCKED, FAILED, FALLBACK, OK, CoreStatus
+from core.scope import ScopeEnforcer
 from modules.discovery import goscan_bridge
 
 def _go_scope() -> ScopeEnforcer:
