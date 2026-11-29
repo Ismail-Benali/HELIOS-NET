@@ -1186,3 +1186,57 @@ def test_run_go_scan_clears_a_stale_summary_on_failure(monkeypatch):
 
     assert goscan_bridge.run_go_scan("10.0.0.1", scope=_go_scope()) == []
     assert goscan_bridge.LAST_SUMMARY is None
+
+
+
+def test_go_bridge_requires_scope_before_starting_worker(monkeypatch):
+    calls = []
+
+    def fake_scan(*args, **kwargs):
+        calls.append(args)
+        return []
+
+    monkeypatch.setattr(goscan_bridge, "_scan_with_options", fake_scan)
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        goscan_bridge.run_go_scan("10.0.0.1", "22")
+    assert calls == []
+
+
+def test_go_bridge_rejects_out_of_scope_ip_and_ports_before_worker(monkeypatch):
+    calls = []
+
+    def fake_scan(*args, **kwargs):
+        calls.append(args)
+        return []
+
+    monkeypatch.setattr(goscan_bridge, "_scan_with_options", fake_scan)
+    scope = ScopeEnforcer(
+        allowed_cidrs=["10.0.0.2/32"],
+        ports=[80],
+    )
+    with pytest.raises(ScopeError):
+        goscan_bridge.run_go_scan("10.0.0.1", "80", scope=scope)
+    with pytest.raises(ScopeError):
+        goscan_bridge.run_go_scan("10.0.0.2", "22", scope=scope)
+    assert calls == []
+
+
+def test_go_bridge_rejects_unbounded_port_presets_before_worker(monkeypatch):
+    calls = []
+
+    def fake_scan(*args, **kwargs):
+        calls.append(args)
+        return []
+
+    monkeypatch.setattr(goscan_bridge, "_scan_with_options", fake_scan)
+    scope = ScopeEnforcer(allowed_cidrs=["10.0.0.0/8"])
+    with pytest.raises(ScopeError, match="explicit bounded port"):
+        goscan_bridge.run_go_scan("10.0.0.1", "all", scope=scope)
+    assert calls == []
+
+
+def test_go_worker_rejects_hostname_before_starting_process():
+    worker = goscan_bridge._ServeWorker()
+    with pytest.raises(ScopeError, match="pre-resolved IP literals"):
+        worker.scan("host.example", "80", timeout=1.0)
+    assert worker._proc is None
