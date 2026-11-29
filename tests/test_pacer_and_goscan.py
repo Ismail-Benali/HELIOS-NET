@@ -599,9 +599,7 @@ def test_the_go_bridge_rejects_hostnames_before_starting_a_process(monkeypatch):
     )
     with pytest.raises(ScopeError, match="pre-resolved IP literals"):
         asyncio.run(
-            goscan_bridge.run_go_scan_async(
-                "example.internal", "80", scope=scope
-            )
+            goscan_bridge.run_go_scan_async("example.internal", "80", scope=scope)
         )
     assert calls == []
 
@@ -1198,7 +1196,6 @@ def test_run_go_scan_clears_a_stale_summary_on_failure(monkeypatch):
 
     assert goscan_bridge.run_go_scan("10.0.0.1", scope=_go_scope()) == []
     assert goscan_bridge.LAST_SUMMARY is None
-
 
 
 def test_go_bridge_requires_scope_before_starting_worker(monkeypatch):
