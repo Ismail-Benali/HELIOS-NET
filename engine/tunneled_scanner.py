@@ -75,8 +75,8 @@ async def tunneled_tcp_probe(
             if ipaddress.ip_address(target_ip).version == 6
             else f"{target_ip}:{target_port}"
         )
-        writer.write(f"{destination}\n".encode("ascii"))
-        await writer.drain()
+        connected_writer.write(f"{destination}\n".encode("ascii"))
+        await connected_writer.drain()
         return {
             "target": target_ip,
             "port": target_port,
