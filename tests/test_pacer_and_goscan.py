@@ -910,7 +910,7 @@ def test_a_healthy_worker_answers_without_the_one_shot_path(monkeypatch):
 
 
 def test_a_worker_failure_falls_back_and_clears_the_error(monkeypatch):
-    async def fake_async(target, port_arg="common", strict=False):
+    async def fake_async(target, port_arg="common", strict=False, *, scope=None):
         return [{"port": 80, "open": True}]
 
     def broken_worker(target, port_arg, timeout):
@@ -930,7 +930,7 @@ def test_both_paths_failing_keeps_both_reasons(monkeypatch):
     # whether the Go core happens to be installed on this host.
     monkeypatch.setattr(goscan_bridge.GOSCAN_BIN.__class__, "exists", lambda self: True)
 
-    async def broken_async(target, port_arg="common", strict=False):
+    async def broken_async(target, port_arg="common", strict=False, *, scope=None):
         raise RuntimeError("one-shot boom")
 
     def broken_worker(target, port_arg, timeout):
