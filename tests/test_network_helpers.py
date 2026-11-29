@@ -327,6 +327,53 @@ def test_tunnel_dials_only_the_authorized_proxy_ip(monkeypatch, writers):
     assert dialled == [("127.0.0.1", 9050)]
 
 
+def test_tunnel_pins_an_authorized_proxy_hostname_to_an_ip(monkeypatch):
+    dialled = []
+
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        assert host == "pivot.lab"
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.9", 0)),
+        ]
+
+    async def fake_open_connection(host, port, **kwargs):
+        dialled.append((host, port))
+        return asyncio.StreamReader(), FakeWriter()
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
+    scope = ScopeEnforcer(
+        allowed_domains=["pivot.lab"],
+        allowed_cidrs=["10.1.0.0/24", "127.0.0.1/32"],
+        ports=[22, 1080],
+    )
+
+    asyncio.run(
+        tunneled_scanner.tunneled_tcp_probe(
+            "10.1.0.5", 22, "pivot.lab", 1080, scope=scope
+        )
+    )
+
+    assert dialled == [("127.0.0.1", 1080)]
+
+
+def test_tunnel_frames_ipv6_destinations_with_brackets(monkeypatch, writers):
+    _open_ok(monkeypatch, writers)
+    scope = ScopeEnforcer(
+        allowed_cidrs=["2001:db8::/64", "127.0.0.1/32"],
+        ports=[22, 1080],
+    )
+
+    asyncio.run(
+        tunneled_scanner.tunneled_tcp_probe(
+            "2001:db8::5", 22, "127.0.0.1", 1080, scope=scope
+        )
+    )
+
+    assert writers[0].written == b"[2001:db8::5]:22\\n"
+
+
 def test_tunnel_without_scope_performs_no_proxy_connection(monkeypatch):
     calls = []
 
