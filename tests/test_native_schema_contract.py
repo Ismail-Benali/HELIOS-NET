@@ -1,5 +1,9 @@
 """Static contract between the Python consumers and the Go native core.
 
+def _go_scope() -> ScopeEnforcer:
+    return ScopeEnforcer(allowed_cidrs=["10.0.0.0/8"])
+
+
 Every other test in this suite feeds the bridge JSON that a test author wrote.
 That is circular: it proves the parser handles what we already believe the
 producer emits, and proves nothing about the producer.
@@ -44,6 +48,7 @@ from pathlib import Path
 import pytest
 
 from core.envelope import REQUIRED_KEYS
+from core.scope import ScopeEnforcer
 from modules.discovery import goscan_bridge
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -346,7 +351,7 @@ def test_a_minimal_go_record_still_produces_a_complete_result(monkeypatch):
     monkeypatch.setattr(goscan_bridge.GOSCAN_BIN.__class__, "exists", lambda self: True)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
 
-    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+    results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     assert len(results) == 1
     row = results[0]
     assert row["port"] == 8080
@@ -396,7 +401,7 @@ def test_a_record_missing_the_filter_key_is_a_provable_defect():
     try:
         monkey.setattr(goscan_bridge.GOSCAN_BIN.__class__, "exists", lambda self: True)
         monkey.setattr(asyncio, "create_subprocess_exec", fake_exec)
-        results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1"))
+        results = asyncio.run(goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope()))
     finally:
         monkey.undo()
 
