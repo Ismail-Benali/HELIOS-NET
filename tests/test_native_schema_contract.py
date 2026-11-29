@@ -1,15 +1,5 @@
 """Static contract between the Python consumers and the Go native core.
 
-def _go_scope() -> ScopeEnforcer:
-    return ScopeEnforcer(allowed_cidrs=["10.0.0.0/8"])
-
-
-def _run_go_scan_async():
-    return asyncio.run(
-        goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope())
-    )
-
-
 Every other test in this suite feeds the bridge JSON that a test author wrote.
 That is circular: it proves the parser handles what we already believe the
 producer emits, and proves nothing about the producer.
@@ -55,7 +45,18 @@ import pytest
 
 from core.envelope import REQUIRED_KEYS
 from core.scope import ScopeEnforcer
+from core.scope import ScopeEnforcer
 from modules.discovery import goscan_bridge
+
+
+def _go_scope() -> ScopeEnforcer:
+    return ScopeEnforcer(allowed_cidrs=["10.0.0.0/8"])
+
+
+def _run_go_scan_async():
+    return asyncio.run(
+        goscan_bridge.run_go_scan_async("10.0.0.1", scope=_go_scope())
+    )
 
 ROOT = Path(__file__).resolve().parents[1]
 GO_DIR = ROOT / "transport" / "goscan"
