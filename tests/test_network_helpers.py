@@ -302,7 +302,7 @@ def test_tunnel_request_is_a_host_port_line(monkeypatch, writers):
     assert result["tunneled"] is True
     assert result["target"] == "10.1.0.5"
     assert result["proxy"] == "127.0.0.1"
-    assert writers[0].written == b"10.1.0.5:3389\\n"
+    assert writers[0].written == b"10.1.0.5:3389\n"
 
 
 def test_tunnel_dials_only_the_authorized_proxy_ip(monkeypatch, writers):
@@ -442,6 +442,56 @@ def test_tunnel_sweep_only_returns_open_hosts(monkeypatch):
             "latency": 0.0,
         }
     ]
+
+
+def test_tunnel_sweep_rejects_large_ipv6_network_before_expansion(monkeypatch):
+    calls = []
+
+    async def fake_probe(*args, **kwargs):
+        calls.append(args)
+        return {"open": True}
+
+    monkeypatch.setattr(tunneled_scanner, "tunneled_tcp_probe", fake_probe)
+    scope = ScopeEnforcer(
+        allowed_cidrs=["2001:db8::/32", "127.0.0.1/32"],
+        ports=[22, 1080],
+    )
+    with pytest.raises(ValueError, match="limit"):
+        asyncio.run(
+            tunneled_scanner.tunneled_subnet_scan(
+                "2001:db8::/64",
+                [22],
+                "127.0.0.1",
+                1080,
+                scope=scope,
+            )
+        )
+    assert calls == []
+
+
+def test_tunnel_sweep_enforces_task_budget_before_creating_tasks(monkeypatch):
+    calls = []
+
+    async def fake_probe(*args, **kwargs):
+        calls.append(args)
+        return {"open": True}
+
+    monkeypatch.setattr(tunneled_scanner, "tunneled_tcp_probe", fake_probe)
+    scope = ScopeEnforcer(
+        allowed_cidrs=["10.1.0.0/24", "127.0.0.1/32"],
+        ports=[],
+    )
+    with pytest.raises(ValueError, match="tasks; limit"):
+        asyncio.run(
+            tunneled_scanner.tunneled_subnet_scan(
+                "10.1.0.0/24",
+                list(range(1, 300)),
+                "127.0.0.1",
+                1080,
+                scope=scope,
+            )
+        )
+    assert calls == []
 
 
 def test_tunnel_sweep_requires_scope_and_validates_cidr_before_probing(monkeypatch):
