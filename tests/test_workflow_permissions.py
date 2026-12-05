@@ -32,9 +32,7 @@ def test_docker_publish_permission_is_isolated_to_tag_job():
 def test_release_write_permissions_are_not_granted_to_build_matrix():
     workflow = _workflow("release.yml")
     assert workflow["permissions"] == {"contents": "read"}
-    assert workflow["jobs"]["build-artifacts"]["permissions"] == {
-        "contents": "read"
-    }
+    assert workflow["jobs"]["build-artifacts"]["permissions"] == {"contents": "read"}
     assert workflow["jobs"]["release"]["permissions"] == {
         "actions": "read",
         "contents": "write",
