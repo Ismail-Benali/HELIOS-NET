@@ -2,6 +2,10 @@
 name: Coverage
 
 on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -31,6 +35,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          pip install -r requirements-dev.txt
           pip install pytest-cov
 
       - name: Set up Go
@@ -47,9 +52,17 @@ jobs:
           python build.py
           ls -la transport/c_core/build/
 
-      - name: Run pytest with coverage
+      - name: Run pytest with coverage (informational)
         run: |
           PYTHONPATH=. pytest --cov=. --cov-report=xml:coverage.xml --cov-report=term-missing -q
+
+      - name: Preserve coverage report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: python-coverage-report
+          path: coverage.xml
+          if-no-files-found: warn
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v7
