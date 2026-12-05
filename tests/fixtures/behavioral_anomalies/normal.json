@@ -1,0 +1,35 @@
+{
+  "schema_version": "1.0",
+  "observations": [
+    {
+      "target": "api.example.test",
+      "port": 443,
+      "protocol": "tcp",
+      "service": "https",
+      "state": "open",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "source": "asset-discovery",
+      "evidence_ref": "ev-normal-1"
+    },
+    {
+      "target": "API.EXAMPLE.TEST.",
+      "port": 443,
+      "protocol": "TCP",
+      "service": "HTTPS",
+      "state": "open",
+      "observed_at": "2026-12-02T10:00:00Z",
+      "source": "asset-discovery",
+      "evidence_ref": "ev-normal-2"
+    },
+    {
+      "target": "api.example.test",
+      "port": 443,
+      "protocol": "tcp",
+      "service": "https",
+      "state": "open",
+      "observed_at": "2026-12-03T10:00:00Z",
+      "source": "asset-discovery",
+      "evidence_ref": "ev-normal-3"
+    }
+  ]
+}

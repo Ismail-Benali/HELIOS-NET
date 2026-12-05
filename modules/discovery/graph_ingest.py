@@ -15,6 +15,7 @@ _EVIDENCE_FIELDS = (
     "host",
     "ip",
     "port",
+    "open",
     "service",
     "status",
     "server",
