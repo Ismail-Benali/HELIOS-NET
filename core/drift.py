@@ -41,9 +41,11 @@ def _endpoint_identity(
     except (TypeError, ValueError):
         port = str(raw_port) if raw_port is not None else None
 
-    protocol = str(
-        finding.get("protocol", finding.get("transport", "tcp")) or "tcp"
-    ).strip().lower()
+    protocol = (
+        str(finding.get("protocol", finding.get("transport", "tcp")) or "tcp")
+        .strip()
+        .lower()
+    )
     return host, ip, port, protocol
 
 
@@ -77,9 +79,7 @@ def compute_surface_drift(
     def sort_key(
         identity: tuple[str, str | None, int | str | None, str],
     ) -> tuple[str, ...]:
-        return tuple(
-            "" if part is None else str(part).lower() for part in identity
-        )
+        return tuple("" if part is None else str(part).lower() for part in identity)
     previous_keys = set(previous)
     current_keys = set(current)
     new_keys = sorted(current_keys - previous_keys, key=sort_key)
