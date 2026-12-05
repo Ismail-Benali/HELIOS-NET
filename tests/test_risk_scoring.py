@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from engine.anomalies import BehavioralAnomalyEngine
-
 from engine.risk import DEFAULT_CONFIDENCE, RiskScorer
 from engine.verdict import Rule
 
