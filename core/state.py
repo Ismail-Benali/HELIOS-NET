@@ -40,11 +40,13 @@ ALLOWED_TRANSITIONS = {
 
 
 def _validate_timestamp(value: Any, field: str) -> float:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-    ):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field} must be a finite number")
+    try:
+        finite = math.isfinite(value)
+    except OverflowError:
+        finite = False
+    if not finite:
         raise ValueError(f"{field} must be a finite number")
     return float(value)
 
@@ -152,6 +154,8 @@ class CampaignState:
     def transition(self, new_status: str) -> None:
         if not isinstance(new_status, str) or new_status not in STATUS_CHOICES:
             raise ValueError(f"invalid status: {new_status!r}")
+        if self.status not in STATUS_CHOICES:
+            raise ValueError(f"invalid current campaign status: {self.status!r}")
         if new_status == self.status:
             return
         allowed = ALLOWED_TRANSITIONS[self.status]
