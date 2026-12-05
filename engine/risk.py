@@ -153,7 +153,9 @@ class RiskScorer:
         if not isinstance(anomalies, list):
             raise ValueError("anomaly_result.anomalies must be a list")
 
-        target_value = finding.get("target") or finding.get("host") or finding.get("ip")
+        target_value = (
+            finding.get("target") or finding.get("host") or finding.get("ip")
+        )
         target = self._canonical_target(target_value)
         port = finding.get("port")
         protocol = finding.get("protocol")
@@ -173,20 +175,32 @@ class RiskScorer:
         seen_rule_evidence: set[tuple[str, tuple[str, ...]]] = set()
         ordered_anomalies = sorted(
             anomalies,
-            key=lambda item: json.dumps(item, sort_keys=True, separators=(",", ":"), default=str)
-            if isinstance(item, dict)
-            else repr(item),
+            key=lambda item: (
+                json.dumps(item, sort_keys=True, separators=(",", ":"), default=str)
+                if isinstance(item, dict)
+                else repr(item)
+            ),
         )
         for anomaly in ordered_anomalies:
             if not isinstance(anomaly, dict):
                 raise ValueError("each anomaly must be an object")
             required = (
-                "id", "rule", "target", "port", "protocol", "score",
-                "severity", "confidence", "evidence_refs", "analysis_version",
+                "id",
+                "rule",
+                "target",
+                "port",
+                "protocol",
+                "score",
+                "severity",
+                "confidence",
+                "evidence_refs",
+                "analysis_version",
             )
             missing = [key for key in required if key not in anomaly]
             if missing:
-                raise ValueError("anomaly is missing required fields: " + ", ".join(missing))
+                raise ValueError(
+                    "anomaly is missing required fields: " + ", ".join(missing)
+                )
             anomaly_id = anomaly["id"]
             rule_name = anomaly["rule"]
             if not isinstance(anomaly_id, str) or not anomaly_id.strip():
@@ -199,7 +213,6 @@ class RiskScorer:
             if (
                 anomaly_target != target
                 or isinstance(anomaly_port, bool)
-                or isinstance(anomaly_port, bool)
                 or not isinstance(anomaly_port, int)
                 or anomaly_port != port
                 or not isinstance(anomaly_protocol, str)
@@ -207,11 +220,20 @@ class RiskScorer:
             ):
                 continue
             score = anomaly["score"]
-            if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(float(score)) or not 0 <= score <= 100:
+            if (
+                isinstance(score, bool)
+                or not isinstance(score, (int, float))
+                or not 0 <= score <= 100
+                or not math.isfinite(score)
+            ):
                 raise ValueError("anomaly score must be a finite number in [0, 100]")
             confidence = self._unit_interval(anomaly["confidence"], "anomaly confidence")
             refs = anomaly["evidence_refs"]
-            if not isinstance(refs, list) or not refs or any(not isinstance(ref, str) or not ref.strip() for ref in refs):
+            if (
+                not isinstance(refs, list)
+                or not refs
+                or any(not isinstance(ref, str) or not ref.strip() for ref in refs)
+            ):
                 raise ValueError("anomaly evidence_refs must be a non-empty list of strings")
             evidence_refs = tuple(sorted(set(ref.strip() for ref in refs)))
             identity = (rule_name, evidence_refs)
@@ -233,7 +255,9 @@ class RiskScorer:
                     weight=weight,
                     confidence=confidence,
                     contribution=contribution,
-                    note=str(anomaly.get("rationale", "Behavioral anomaly detected.")),
+                    note=str(
+                        anomaly.get("rationale", "Behavioral anomaly detected.")
+                    ),
                     evidence_refs=evidence_refs,
                     anomaly_ids=(anomaly_id,),
                     analysis_version=analysis_version,
