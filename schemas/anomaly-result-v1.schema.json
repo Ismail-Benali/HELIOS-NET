@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helios-net.invalid/schemas/anomaly-result-v1.schema.json",
+  "title": "HELIOS-NET Behavioral Anomaly Result v1.0",
+  "type": "object",
+  "required": ["schema_version", "analysis_version", "observations_received", "observations_analyzed", "observations_skipped", "anomalies", "diagnostics"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "analysis_version": {"type": "string", "minLength": 1},
+    "observations_received": {"type": "integer", "minimum": 0},
+    "observations_analyzed": {"type": "integer", "minimum": 0},
+    "observations_skipped": {"type": "integer", "minimum": 0},
+    "anomalies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "rule", "target", "port", "protocol", "score", "severity", "severity_rationale", "confidence", "rationale", "confidence_rationale", "observed_at", "evidence_refs", "analysis_version"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "rule": {"type": "string", "minLength": 1},
+          "target": {"type": "string", "minLength": 1},
+          "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+          "protocol": {"type": "string", "enum": ["tcp", "udp"]},
+          "score": {"type": "integer", "minimum": 0, "maximum": 100},
+          "severity": {"type": "string", "enum": ["low", "medium", "high"]},
+          "severity_rationale": {"type": "string"},
+          "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+          "rationale": {"type": "string"},
+          "confidence_rationale": {"type": "string"},
+          "observed_at": {"type": "array", "minItems": 1, "items": {"type": "string", "format": "date-time"}},
+          "evidence_refs": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+          "analysis_version": {"type": "string", "minLength": 1}
+        },
+        "additionalProperties": true
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["index", "status", "reason"],
+        "properties": {
+          "index": {"type": "integer", "minimum": 0},
+          "status": {"const": "skipped"},
+          "reason": {"type": "string", "minLength": 1}
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": true
+}
