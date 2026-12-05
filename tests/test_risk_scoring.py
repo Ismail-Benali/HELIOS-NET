@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
+from engine.anomalies import BehavioralAnomalyEngine
 from engine.risk import DEFAULT_CONFIDENCE, RiskScorer
 from engine.verdict import Rule
 
@@ -81,3 +85,136 @@ def test_duplicate_rule_names_are_rejected():
     rule = Rule(name="same", weight=0.2, test=lambda finding: True)
     with pytest.raises(ValueError, match="unique"):
         RiskScorer([rule, rule])
+
+
+def _anomaly_payload(*, target="192.0.2.10", evidence_refs=None):
+    refs = evidence_refs or ["ev-flap-a", "ev-flap-b", "ev-flap-c"]
+    anomaly = {
+        "id": "anomaly:flapping-001",
+        "rule": "service_state_flapping",
+        "target": target,
+        "port": 443,
+        "protocol": "tcp",
+        "score": 65,
+        "severity": "medium",
+        "confidence": 0.8,
+        "rationale": "Endpoint state changed repeatedly.",
+        "evidence_refs": refs,
+        "analysis_version": "1.0",
+    }
+    return {"schema_version": "1.0", "anomalies": [anomaly]}
+
+
+def test_anomaly_factor_is_integrated_with_original_evidence_provenance():
+    finding = {
+        "host": "192.0.2.10",
+        "port": 443,
+        "protocol": "tcp",
+        "confidence": 1.0,
+    }
+    result = RiskScorer([]).assess(finding, anomaly_result=_anomaly_payload()).to_dict()
+    assert result["score"] == 52
+    assert result["severity"] == "medium"
+    factor = result["factors"][0]
+    assert factor["rule"] == "behavioral_anomaly:service_state_flapping"
+    assert factor["anomaly_ids"] == ["anomaly:flapping-001"]
+    assert factor["analysis_version"] == "1.0"
+    assert factor["signal_severity"] == "medium"
+    assert factor["evidence_refs"] == ["ev-flap-a", "ev-flap-b", "ev-flap-c"]
+
+
+def test_duplicate_anomaly_records_do_not_inflate_risk():
+    payload = _anomaly_payload()
+    payload["anomalies"].append(dict(payload["anomalies"][0]))
+    scorer = RiskScorer([])
+    finding = {"host": "192.0.2.10", "port": 443, "protocol": "tcp"}
+    first = scorer.assess(finding, anomaly_result=payload).to_dict()
+    second = scorer.assess(finding, anomaly_result=payload).to_dict()
+    assert first == second
+    assert len(first["factors"]) == 1
+    assert first["score"] == 52
+
+
+def test_same_rule_and_evidence_are_deduplicated_even_with_distinct_ids():
+    payload = _anomaly_payload()
+    duplicate = dict(payload["anomalies"][0], id="anomaly:duplicate-id")
+    payload["anomalies"].append(duplicate)
+    result = (
+        RiskScorer([])
+        .assess(
+            {"host": "192.0.2.10", "port": 443, "protocol": "tcp"},
+            anomaly_result=payload,
+        )
+        .to_dict()
+    )
+    assert len(result["factors"]) == 1
+
+
+def test_anomalies_for_other_endpoints_do_not_affect_finding_score():
+    result = (
+        RiskScorer([])
+        .assess(
+            {"host": "192.0.2.11", "port": 443, "protocol": "tcp"},
+            anomaly_result=_anomaly_payload(),
+        )
+        .to_dict()
+    )
+    assert result["score"] == 0
+    assert result["factors"] == []
+
+
+def test_anomaly_matching_requires_explicit_protocol():
+    result = (
+        RiskScorer([])
+        .assess(
+            {"host": "192.0.2.10", "port": 443},
+            anomaly_result=_anomaly_payload(),
+        )
+        .to_dict()
+    )
+    assert result["score"] == 0
+    assert result["factors"] == []
+
+
+def test_anomaly_payload_schema_is_version_checked():
+    with pytest.raises(ValueError, match="schema_version"):
+        RiskScorer([]).assess(
+            {"host": "192.0.2.10", "port": 443, "protocol": "tcp"},
+            anomaly_result={"schema_version": "2.0", "anomalies": []},
+        )
+
+
+def test_legacy_finding_only_factor_shape_is_unchanged():
+    result = RiskScorer([]).assess({"host": "192.0.2.10"}).to_dict()
+    assert result["factors"] == []
+    assert set(result) == {
+        "score",
+        "severity",
+        "confidence",
+        "factors",
+        "evidence",
+        "scoring_version",
+    }
+
+
+def test_risk_scorer_accepts_real_anomaly_engine_output():
+    fixture_path = (
+        Path(__file__).parent / "fixtures" / "behavioral_anomalies" / "flapping.json"
+    )
+    observations = json.loads(fixture_path.read_text(encoding="utf-8"))
+    anomaly_result = BehavioralAnomalyEngine().analyze(observations)
+    finding = {
+        "host": "API.EXAMPLE.TEST.",
+        "port": 443,
+        "protocol": "TCP",
+        "confidence": 1.0,
+    }
+
+    result = RiskScorer([]).assess(finding, anomaly_result=anomaly_result).to_dict()
+
+    assert result["score"] == 52
+    assert result["factors"][0]["evidence_refs"] == [
+        "ev-flap-1",
+        "ev-flap-2",
+        "ev-flap-3",
+    ]

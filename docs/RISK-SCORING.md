@@ -32,5 +32,27 @@ confidence, and references to recorded evidence.
     })
     print(assessment.to_dict())
 
-The legacy engine.verdict.VerdictEngine remains unchanged. Consumers can adopt
-the richer scorer incrementally without changing existing verdict payloads.
+## Behavioral anomaly integration (additive)
+
+`RiskScorer.assess(finding, anomaly_result=...)` accepts the versioned
+output from `BehavioralAnomalyEngine.analyze()`. The anomaly envelope must
+carry `schema_version: "1.0"` and an `anomalies` array. Only records
+whose canonical target, port, and explicit TCP/UDP protocol match the finding
+are considered. Missing endpoint identity or protocol means no anomaly factor
+is applied; the scorer does not guess an endpoint match.
+
+Each accepted anomaly becomes a `behavioral_anomaly:<rule>` factor. Its
+weight is the anomaly score divided by 100, and its confidence is the anomaly's
+rule-engine confidence. The factor retains the anomaly ID, analysis version,
+source severity, and original evidence references. These values remain
+provenance metadata; confidence is not a calibrated probability.
+
+Duplicate anomaly IDs and repeated (rule, evidence_refs) pairs are counted
+once. Anomaly-derived contributions join the existing bounded noisy-OR
+aggregation. The scorer does not merge distinct rules merely because they
+refer to the same endpoint. The existing `assess(finding)` path and its
+serialized payload remain unchanged when no anomaly result is supplied.
+
+The legacy `engine.verdict.VerdictEngine` remains unchanged. Consumers can
+adopt the richer scorer incrementally without changing existing verdict
+payloads.
