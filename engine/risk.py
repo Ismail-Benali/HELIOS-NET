@@ -7,6 +7,7 @@ VerdictEngine rules and preserves the rule-level explanation in every result.
 
 from __future__ import annotations
 
+import ipaddress
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -38,9 +39,12 @@ class RiskFactor:
     contribution: float
     note: str
     evidence_refs: tuple[str, ...]
+    anomaly_ids: tuple[str, ...] = ()
+    analysis_version: str | None = None
+    signal_severity: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        result = {
             "rule": self.rule,
             "weight": round(self.weight, 3),
             "confidence": round(self.confidence, 3),
@@ -48,6 +52,13 @@ class RiskFactor:
             "note": self.note,
             "evidence_refs": list(self.evidence_refs),
         }
+        # Optional provenance fields are emitted only for anomaly-derived factors,
+        # preserving the serialized shape of legacy finding-only assessments.
+        if self.anomaly_ids:
+            result["anomaly_ids"] = list(self.anomaly_ids)
+            result["analysis_version"] = self.analysis_version
+            result["signal_severity"] = self.signal_severity
+        return result
 
 
 @dataclass(frozen=True)
@@ -115,7 +126,119 @@ class RiskScorer:
             return "medium"
         return "low"
 
-    def assess(self, finding: dict[str, Any]) -> RiskAssessment:
+    @staticmethod
+    def _canonical_target(value: Any) -> str | None:
+        if not isinstance(value, str) or not value.strip():
+            return None
+        raw = value.strip().rstrip(".")
+        if not raw:
+            return None
+        try:
+            return ipaddress.ip_address(raw).compressed
+        except ValueError:
+            try:
+                return raw.encode("idna").decode("ascii").lower()
+            except UnicodeError:
+                return None
+
+    def _anomaly_factors(
+        self, finding: dict[str, Any], anomaly_result: dict[str, Any]
+    ) -> list[RiskFactor]:
+        if not isinstance(anomaly_result, dict):
+            raise TypeError("anomaly_result must be a dictionary")
+        if anomaly_result.get("schema_version") != "1.0":
+            raise ValueError("unsupported anomaly result schema_version")
+        anomalies = anomaly_result.get("anomalies")
+        if not isinstance(anomalies, list):
+            raise ValueError("anomaly_result.anomalies must be a list")
+
+        target_value = finding.get("target") or finding.get("host") or finding.get("ip")
+        target = self._canonical_target(target_value)
+        port = finding.get("port")
+        protocol = finding.get("protocol")
+        if (
+            target is None
+            or isinstance(port, bool)
+            or not isinstance(port, int)
+            or not 1 <= port <= 65535
+            or not isinstance(protocol, str)
+            or protocol.strip().lower() not in {"tcp", "udp"}
+        ):
+            return []
+        protocol = protocol.strip().lower()
+
+        factors: list[RiskFactor] = []
+        seen_ids: set[str] = set()
+        seen_rule_evidence: set[tuple[str, tuple[str, ...]]] = set()
+        for anomaly in anomalies:
+            if not isinstance(anomaly, dict):
+                raise ValueError("each anomaly must be an object")
+            required = (
+                "id", "rule", "target", "port", "protocol", "score",
+                "severity", "confidence", "evidence_refs", "analysis_version",
+            )
+            missing = [key for key in required if key not in anomaly]
+            if missing:
+                raise ValueError("anomaly is missing required fields: " + ", ".join(missing))
+            anomaly_id = anomaly["id"]
+            rule_name = anomaly["rule"]
+            if not isinstance(anomaly_id, str) or not anomaly_id.strip():
+                raise ValueError("anomaly id must be a non-empty string")
+            if not isinstance(rule_name, str) or not rule_name.strip():
+                raise ValueError("anomaly rule must be a non-empty string")
+            anomaly_target = self._canonical_target(anomaly["target"])
+            anomaly_port = anomaly["port"]
+            anomaly_protocol = anomaly["protocol"]
+            if (
+                anomaly_target != target
+                or isinstance(anomaly_port, bool)
+                or anomaly_port != port
+                or not isinstance(anomaly_protocol, str)
+                or anomaly_protocol.strip().lower() != protocol
+            ):
+                continue
+            score = anomaly["score"]
+            if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(float(score)) or not 0 <= score <= 100:
+                raise ValueError("anomaly score must be a finite number in [0, 100]")
+            confidence = self._unit_interval(anomaly["confidence"], "anomaly confidence")
+            refs = anomaly["evidence_refs"]
+            if not isinstance(refs, list) or not refs or any(not isinstance(ref, str) or not ref.strip() for ref in refs):
+                raise ValueError("anomaly evidence_refs must be a non-empty list of strings")
+            evidence_refs = tuple(sorted(set(ref.strip() for ref in refs)))
+            identity = (rule_name, evidence_refs)
+            if anomaly_id in seen_ids or identity in seen_rule_evidence:
+                continue
+            seen_ids.add(anomaly_id)
+            seen_rule_evidence.add(identity)
+            weight = float(score) / 100.0
+            contribution = weight * confidence
+            if contribution <= 0:
+                continue
+            severity = anomaly["severity"]
+            analysis_version = anomaly["analysis_version"]
+            if not isinstance(severity, str) or not isinstance(analysis_version, str):
+                raise ValueError("anomaly severity and analysis_version must be strings")
+            factors.append(
+                RiskFactor(
+                    rule=f"behavioral_anomaly:{rule_name}",
+                    weight=weight,
+                    confidence=confidence,
+                    contribution=contribution,
+                    note=str(anomaly.get("rationale", "Behavioral anomaly detected.")),
+                    evidence_refs=evidence_refs,
+                    anomaly_ids=(anomaly_id,),
+                    analysis_version=analysis_version,
+                    signal_severity=severity,
+                )
+            )
+        return factors
+
+    def assess(
+        self,
+        finding: dict[str, Any],
+        *,
+        anomaly_result: dict[str, Any] | None = None,
+    ) -> RiskAssessment:
         if not isinstance(finding, dict):
             raise TypeError("finding must be a dictionary")
         confidence = self._unit_interval(
@@ -145,6 +268,9 @@ class RiskScorer:
                     evidence_refs=refs,
                 )
             )
+
+        if anomaly_result is not None:
+            factors.extend(self._anomaly_factors(finding, anomaly_result))
 
         # A bounded heuristic, not a calibrated probability.
         remaining = 1.0
