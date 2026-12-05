@@ -10,7 +10,6 @@ Responsibilities:
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
@@ -94,9 +93,7 @@ class Orchestrator:
         except Exception as exc:
             state.transition("failed")
             self.store.save(state)
-            self.store.log_event(
-                state, "campaign_failed", error=str(exc), ts=time.time()
-            )
+            self.store.log_event(state, "campaign_failed", error=str(exc))
             raise
 
         state.transition("done")

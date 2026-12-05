@@ -239,7 +239,7 @@ def test_state_survives_a_disk_round_trip(tmp_path):
 def test_load_of_an_unknown_campaign_raises(tmp_path):
     store = StateStore(tmp_path)
     with pytest.raises(FileNotFoundError):
-        store.load("does-not-exist")
+        store.load("0" * 32)
 
 
 def test_save_leaves_no_temporary_file_behind(tmp_path):
@@ -262,7 +262,95 @@ def test_event_log_round_trips_in_order(tmp_path):
 
 
 def test_read_log_of_an_unknown_campaign_is_empty_not_an_error(tmp_path):
-    assert StateStore(tmp_path).read_log("nope") == []
+    assert StateStore(tmp_path).read_log("0" * 32) == []
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "../outside",
+        "/tmp/outside",
+        "a/b",
+        r"a\\b",
+        ".",
+        "..",
+        "0" * 31,
+        "g" * 32,
+        "A" * 32,
+        "bad\x00id",
+        "",
+    ],
+)
+def test_campaign_ids_are_validated_before_every_storage_operation(tmp_path, bad):
+    store = StateStore(tmp_path)
+    state = CampaignState(target="10.0.0.1")
+    state.campaign_id = bad
+
+    with pytest.raises(ValueError):
+        CampaignState(target="10.0.0.1", campaign_id=bad)
+    with pytest.raises(ValueError):
+        store.save(state)
+    with pytest.raises(ValueError):
+        store.load(bad)
+    with pytest.raises(ValueError):
+        store.delete(bad)
+    with pytest.raises(ValueError):
+        store.read_log(bad)
+    with pytest.raises(ValueError):
+        store.log_event(state, "tampered")
+
+    assert list(tmp_path.iterdir()) == [store.campaigns_dir]
+    assert list(store.campaigns_dir.iterdir()) == []
+
+
+def test_audit_payload_cannot_override_canonical_fields(tmp_path):
+    store = StateStore(tmp_path)
+    state = CampaignState(target="10.0.0.1")
+
+    store.log_event(
+        state,
+        "trusted_event",
+        ts=0,
+        campaign_id="f" * 32,
+        detail="kept",
+    )
+
+    [event] = store.read_log(state.campaign_id)
+    assert event["event"] == "trusted_event"
+    assert event["campaign_id"] == state.campaign_id
+    assert event["ts"] > 0
+    assert event["detail"] == "kept"
+
+
+def test_campaign_storage_rejects_symlinked_state_and_log_files(tmp_path):
+    store = StateStore(tmp_path)
+    state = CampaignState(target="10.0.0.1")
+    outside_state = tmp_path / "outside-state.json"
+    outside_log = tmp_path / "outside-log.jsonl"
+    outside_state.write_text('{"outside": "untouched"}', encoding="utf-8")
+    outside_log.write_text('{"outside": "untouched"}\\n', encoding="utf-8")
+
+    state_link = store.campaigns_dir / f"{state.campaign_id}.json"
+    log_link = store.campaigns_dir / f"{state.campaign_id}.log.jsonl"
+    try:
+        state_link.symlink_to(outside_state)
+        log_link.symlink_to(outside_log)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"symlink creation is unavailable: {exc}")
+
+    with pytest.raises(ValueError, match="symlink"):
+        store.load(state.campaign_id)
+    with pytest.raises(ValueError, match="symlink"):
+        store.save(state)
+    with pytest.raises(ValueError, match="symlink"):
+        store.read_log(state.campaign_id)
+    with pytest.raises(ValueError, match="symlink"):
+        store.log_event(state, "blocked")
+    with pytest.raises(ValueError, match="symlink"):
+        store.delete(state.campaign_id)
+
+    assert outside_state.read_text(encoding="utf-8") == '{"outside": "untouched"}'
+    assert outside_log.read_text(encoding="utf-8") == '{"outside": "untouched"}\\n'
 
 
 def test_corrupt_state_files_are_skipped_not_fatal(tmp_path):

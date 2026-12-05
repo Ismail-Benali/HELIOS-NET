@@ -480,6 +480,9 @@ def cmd_recover(args: Any) -> int:
     except FileNotFoundError as exc:
         print(f"[HELIOS] {exc}")
         return 1
+    except ValueError as exc:
+        print(f"[HELIOS] invalid campaign ID: {exc}")
+        return 2
     rep = orch.report(state)
     print(f"[HELIOS] recovered {state.campaign_id}: {state.status}")
     print(f"  target={state.target} findings={state.meta.get('findings_count', 0)}")
@@ -687,6 +690,9 @@ def cmd_export(args: Any) -> int:
     except FileNotFoundError:
         print(f"[HELIOS] campaign {args.campaign_id} not found.")
         return 1
+    except ValueError as exc:
+        print(f"[HELIOS] invalid campaign ID: {exc}")
+        return 2
 
     format_type = args.format.lower()
     findings = state.meta.get("findings", [])
