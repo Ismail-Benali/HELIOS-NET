@@ -148,7 +148,6 @@ def test_recon_writes_a_recoverable_campaign(capsys, monkeypatch, data_dir):
     assert states[0].status == "done"
 
 
-
 def test_anomalies_command_analyzes_typed_graph_and_exports_json(capsys, tmp_path):
     from engine.graph.model import Evidence, TypedAssetGraph
 
@@ -191,6 +190,7 @@ def test_anomalies_command_rejects_invalid_input_without_network(capsys, tmp_pat
     code = cli.cmd_anomalies(_args(input=str(input_path), json_output=None))
     assert code == 2
     assert "behavioral analysis failed" in capsys.readouterr().out
+
 
 def test_recover_reports_a_missing_campaign_and_fails(capsys, monkeypatch, data_dir):
     _stub_orchestrator(monkeypatch)
