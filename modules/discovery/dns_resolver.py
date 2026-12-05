@@ -13,6 +13,7 @@ import asyncio
 import secrets
 import struct
 import time
+from typing import Any
 
 
 class EliteDNSResolver:
@@ -205,11 +206,12 @@ class EliteDNSResolver:
         import ipaddress
         import socket
 
+        candidates: list[tuple[int, int, int, str, tuple[Any, ...]]]
         try:
             server_ip = ipaddress.ip_address(nameserver.split("%", 1)[0])
         except ValueError:
             try:
-                candidates = socket.getaddrinfo(
+                raw_candidates = socket.getaddrinfo(
                     nameserver,
                     53,
                     type=socket.SOCK_DGRAM,
@@ -217,15 +219,21 @@ class EliteDNSResolver:
                 )
             except OSError:
                 return []
+            candidates = [
+                (int(family), int(socktype), proto, canonname, tuple(sockaddr))
+                for family, socktype, proto, canonname, sockaddr in raw_candidates
+            ]
         else:
-            family = socket.AF_INET6 if server_ip.version == 6 else socket.AF_INET
-            sockaddr = (
+            family = int(
+                socket.AF_INET6 if server_ip.version == 6 else socket.AF_INET
+            )
+            sockaddr: tuple[Any, ...] = (
                 (str(server_ip), 53, 0, 0)
                 if server_ip.version == 6
                 else (str(server_ip), 53)
             )
             candidates = [
-                (family, socket.SOCK_DGRAM, socket.IPPROTO_UDP, "", sockaddr)
+                (family, int(socket.SOCK_DGRAM), socket.IPPROTO_UDP, "", sockaddr)
             ]
 
         expected_id = struct.unpack("!H", query[:2])[0]
@@ -235,11 +243,11 @@ class EliteDNSResolver:
                     sock.settimeout(self.timeout)
                     sock.sendto(query, destination)
                     response, sender = sock.recvfrom(4096)
-                sender_ip = ipaddress.ip_address(sender[0].split("%", 1)[0])
+                sender_ip = ipaddress.ip_address(str(sender[0]).split("%", 1)[0])
                 destination_ip = ipaddress.ip_address(
-                    destination[0].split("%", 1)[0]
+                    str(destination[0]).split("%", 1)[0]
                 )
-                if sender_ip != destination_ip or sender[1] != 53:
+                if sender_ip != destination_ip or int(sender[1]) != 53:
                     continue
                 records = self.parse_records(
                     response,
@@ -261,9 +269,9 @@ class EliteDNSResolver:
         cache_key = f"{domain.lower().rstrip('.')}:{qtype}"
         now = time.time()
         if cache_key in self._cache:
-            exp, ips = self._cache[cache_key]
+            exp, cached_ips = self._cache[cache_key]
             if now < exp:
-                return ips
+                return cached_ips
 
         query = self._build_edns_query(domain, qtype)
 
