@@ -126,9 +126,7 @@ def test_custom_existing_rule_contract_can_be_used():
         note="Operator-defined deterministic test rule.",
     )
     result = BehavioralAnomalyEngine([custom]).analyze(fixture("normal.json"))
-    assert [item["rule"] for item in result["anomalies"]] == [
-        "operator_defined_signal"
-    ]
+    assert [item["rule"] for item in result["anomalies"]] == ["operator_defined_signal"]
     assert result["anomalies"][0]["evidence_refs"] == [
         "ev-normal-1",
         "ev-normal-2",
@@ -191,7 +189,9 @@ def test_discovery_graph_evidence_preserves_open_state_for_adapter():
 
 def test_out_of_scope_target_is_rejected_before_socket_creation(monkeypatch):
     def forbidden_socket(*args, **kwargs):
-        raise AssertionError("socket creation must not occur for an out-of-scope target")
+        raise AssertionError(
+            "socket creation must not occur for an out-of-scope target"
+        )
 
     monkeypatch.setattr(socket, "socket", forbidden_socket)
     scope = ScopeEnforcer(allowed_cidrs=["192.0.2.0/24"], ports=[443])
