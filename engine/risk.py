@@ -8,6 +8,7 @@ VerdictEngine rules and preserves the rule-level explanation in every result.
 from __future__ import annotations
 
 import ipaddress
+import json
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -170,7 +171,13 @@ class RiskScorer:
         factors: list[RiskFactor] = []
         seen_ids: set[str] = set()
         seen_rule_evidence: set[tuple[str, tuple[str, ...]]] = set()
-        for anomaly in anomalies:
+        ordered_anomalies = sorted(
+            anomalies,
+            key=lambda item: json.dumps(item, sort_keys=True, separators=(",", ":"), default=str)
+            if isinstance(item, dict)
+            else repr(item),
+        )
+        for anomaly in ordered_anomalies:
             if not isinstance(anomaly, dict):
                 raise ValueError("each anomaly must be an object")
             required = (
@@ -192,6 +199,8 @@ class RiskScorer:
             if (
                 anomaly_target != target
                 or isinstance(anomaly_port, bool)
+                or isinstance(anomaly_port, bool)
+                or not isinstance(anomaly_port, int)
                 or anomaly_port != port
                 or not isinstance(anomaly_protocol, str)
                 or anomaly_protocol.strip().lower() != protocol
