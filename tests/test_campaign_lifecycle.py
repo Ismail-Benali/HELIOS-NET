@@ -239,7 +239,7 @@ def test_state_survives_a_disk_round_trip(tmp_path):
 def test_load_of_an_unknown_campaign_raises(tmp_path):
     store = StateStore(tmp_path)
     with pytest.raises(FileNotFoundError):
-        store.load("does-not-exist")
+        store.load("0" * 32)
 
 
 def test_save_leaves_no_temporary_file_behind(tmp_path):
