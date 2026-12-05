@@ -138,7 +138,7 @@ class EvidenceCorrelationEngine:
                             "kind": "cross_source_corroboration",
                             "evidence_refs": [left["id"], right["id"]],
                             "attribute_keys": matching,
-                            "reason": "Independent sources agree on shared attributes within the configured time window.",
+                            "reason": "Distinct source labels agree on shared attributes within the configured time window.",
                         }
                     )
 
