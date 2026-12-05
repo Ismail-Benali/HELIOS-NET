@@ -85,20 +85,48 @@ class EliteDNSResolver:
             cursor += length
         raise ValueError("DNS compression pointer depth exceeded")
 
-    def parse_records(self, data: bytes) -> list[dict[str, object]]:
-        """Parse supported answer records while preserving owner, TTL and RDATA."""
+    def parse_records(
+        self,
+        data: bytes,
+        *,
+        expected_id: int | None = None,
+        expected_name: str | None = None,
+        expected_qtype: int | None = None,
+        expected_qclass: int = 1,
+    ) -> list[dict[str, object]]:
+        """Parse answer records, optionally requiring an exact matching query."""
         if len(data) < 12:
             return []
-        _, flags, qdcount, ancount, _, _ = struct.unpack("!HHHHHH", data[:12])
-        if not (flags & 0x8000) or (flags & 0x000F) != 0 or ancount == 0:
+        tx_id, flags, qdcount, ancount, _, _ = struct.unpack("!HHHHHH", data[:12])
+        if expected_id is not None and tx_id != expected_id:
+            return []
+        # Only standard, successful, non-truncated DNS responses are accepted.
+        if (
+            not (flags & 0x8000)
+            or (flags & 0x7800) != 0
+            or (flags & 0x0200) != 0
+            or (flags & 0x000F) != 0
+            or ancount == 0
+        ):
+            return []
+        if expected_name is not None and qdcount != 1:
             return []
         pos = 12
         try:
             for _ in range(qdcount):
-                _, pos = self._decode_name(data, pos)
+                question_name, pos = self._decode_name(data, pos)
                 if pos + 4 > len(data):
                     return []
+                question_type, question_class = struct.unpack(
+                    "!HH", data[pos : pos + 4]
+                )
                 pos += 4
+                if expected_name is not None and question_name != expected_name.lower().rstrip("."):
+                    return []
+                if expected_qtype is not None and question_type != expected_qtype:
+                    return []
+                if expected_name is not None and question_class != expected_qclass:
+                    return []
 
             records: list[dict[str, object]] = []
             for _ in range(ancount):
@@ -167,8 +195,65 @@ class EliteDNSResolver:
             if record["type"] == "A"
         ]
 
+    def _query_sync(
+        self, nameserver: str, query: bytes, domain: str, qtype: int
+    ) -> list[str]:
+        """Send one query and accept only a response from the selected server."""
+        import ipaddress
+        import socket
+
+        try:
+            server_ip = ipaddress.ip_address(nameserver.split("%", 1)[0])
+        except ValueError:
+            try:
+                candidates = socket.getaddrinfo(
+                    nameserver,
+                    53,
+                    type=socket.SOCK_DGRAM,
+                    proto=socket.IPPROTO_UDP,
+                )
+            except OSError:
+                return []
+        else:
+            family = socket.AF_INET6 if server_ip.version == 6 else socket.AF_INET
+            sockaddr = (
+                (str(server_ip), 53, 0, 0)
+                if server_ip.version == 6
+                else (str(server_ip), 53)
+            )
+            candidates = [(family, socket.SOCK_DGRAM, socket.IPPROTO_UDP, "", sockaddr)]
+
+        expected_id = struct.unpack("!H", query[:2])[0]
+        for family, socktype, proto, _, destination in candidates:
+            try:
+                with socket.socket(family, socktype, proto) as sock:
+                    sock.settimeout(self.timeout)
+                    sock.sendto(query, destination)
+                    response, sender = sock.recvfrom(4096)
+                sender_ip = ipaddress.ip_address(sender[0].split("%", 1)[0])
+                destination_ip = ipaddress.ip_address(
+                    destination[0].split("%", 1)[0]
+                )
+                if sender_ip != destination_ip or sender[1] != 53:
+                    continue
+                records = self.parse_records(
+                    response,
+                    expected_id=expected_id,
+                    expected_name=domain,
+                    expected_qtype=qtype,
+                    expected_qclass=1,
+                )
+                return [
+                    str(record["value"])
+                    for record in records
+                    if record["type"] == "A"
+                ]
+            except (OSError, ValueError, IndexError):
+                continue
+        return []
+
     async def resolve(self, domain: str, qtype: int = 1) -> list[str]:
-        cache_key = f"{domain}:{qtype}"
+        cache_key = f"{domain.lower().rstrip('.')}:{qtype}"
         now = time.time()
         if cache_key in self._cache:
             exp, ips = self._cache[cache_key]
@@ -177,26 +262,15 @@ class EliteDNSResolver:
 
         query = self._build_edns_query(domain, qtype)
 
-        def _query_sync(ns: str) -> list[str]:
-            import socket
-
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.settimeout(self.timeout)
-            try:
-                s.sendto(query, (ns, 53))
-                resp, _ = s.recvfrom(1024)
-                return self._parse_response(resp)
-            except OSError:
-                return []
-            finally:
-                s.close()
-
-        # Try rotating through nameservers when the first one fails (failover)
-        ips = []
+        # Try rotating through nameservers when the first one fails. Only a
+        # validated positive answer enters the cache; malformed or unsolicited
+        # responses are treated as failed attempts, not successful lookups.
+        ips: list[str] = []
         for ns in self.nameservers:
-            ips = await asyncio.to_thread(_query_sync, ns)
+            ips = await asyncio.to_thread(self._query_sync, ns, query, domain, qtype)
             if ips:
                 break
 
-        self._cache[cache_key] = (now + 120, ips)
+        if ips:
+            self._cache[cache_key] = (now + 120, ips)
         return ips
