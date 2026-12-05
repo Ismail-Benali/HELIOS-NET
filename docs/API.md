@@ -63,6 +63,17 @@ not authorize targets or perform network operations. See
 [BEHAVIORAL-ANOMALIES.md](BEHAVIORAL-ANOMALIES.md) for the input/output
 contract, built-in rules, confidence semantics, and false-positive limitations.
 
+## Risk assessment and anomaly integration
+
+`engine.risk.RiskScorer.assess(finding)` preserves the legacy finding-only
+contract. Consumers may optionally pass the versioned output of
+`BehavioralAnomalyEngine.analyze()` through the keyword-only
+`anomaly_result` parameter. The scorer validates schema version 1.0,
+requires an explicit endpoint/protocol match, and retains anomaly/evidence
+provenance in additive factor fields. Duplicate anomaly IDs and duplicate
+(rule, evidence-reference) pairs do not increase the score. See
+[Risk Scoring](RISK-SCORING.md) for aggregation semantics and examples.
+
 ## Standardized Error Envelope (SEE)
 
 A native component reports a machine-readable failure on stderr as one JSON
