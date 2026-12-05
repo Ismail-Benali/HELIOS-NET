@@ -138,7 +138,7 @@ meaning, type, normalization, or units of an existing field within v1.
 
 Observation input requires target, port, protocol, service, state, timezone-aware
 observed_at, source, and evidence_ref. Ports are integers in 1..65535;
-protocol is tcp or udp; state is open, closed, or unknown. Hostnames and IPs
+protocol is tcp or udp (case-insensitive and normalized to lower-case); state is open, closed, or unknown. Hostnames and IPs
 are canonicalized by the anomaly engine, and timestamps are normalized to UTC.
 Invalid individual observations are skipped with indexed diagnostics; an
 invalid top-level envelope or unsupported schema version raises an error.
