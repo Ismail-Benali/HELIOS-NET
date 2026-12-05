@@ -89,7 +89,7 @@ class EvidenceCorrelationEngine:
 
         subjects = _subject_records(graph)
         correlations: list[dict[str, Any]] = []
-        occurrences: dict[str, list[dict[str, str]]] = {}
+        occurrences: dict[str, set[tuple[str, str]]] = {}
 
         for subject in subjects:
             records = []
@@ -100,8 +100,8 @@ class EvidenceCorrelationEngine:
                     timespec="microseconds"
                 ).replace("+00:00", "Z")
                 records.append(record)
-                occurrences.setdefault(evidence_id, []).append(
-                    {"subject_kind": subject["kind"], "subject_id": subject["id"]}
+                occurrences.setdefault(evidence_id, set()).add(
+                    (subject["kind"], subject["id"])
                 )
 
             records.sort(
@@ -165,10 +165,10 @@ class EvidenceCorrelationEngine:
         duplicates = [
             {
                 "evidence_ref": evidence_id,
-                "occurrences": sorted(
-                    refs,
-                    key=lambda item: (item["subject_kind"], item["subject_id"]),
-                ),
+                "occurrences": [
+                    {"subject_kind": kind, "subject_id": subject_id}
+                    for kind, subject_id in sorted(refs)
+                ],
             }
             for evidence_id, refs in sorted(occurrences.items())
             if len(refs) > 1
