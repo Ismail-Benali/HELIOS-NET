@@ -42,6 +42,7 @@ def build_campaign_risk_report(
         raise TypeError("observation_summaries must be a list of objects")
     if not isinstance(scope, ScopeEnforcer):
         raise TypeError("scope must be a ScopeEnforcer")
+    scope.check(target)
 
     def enforce_finding_scope(finding: dict[str, Any]) -> None:
         host = finding.get("host") or finding.get("target")
