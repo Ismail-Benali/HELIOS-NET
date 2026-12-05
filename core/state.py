@@ -5,6 +5,7 @@ Manages campaign state and the swappable distributed store.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import threading
@@ -13,16 +14,39 @@ import uuid
 from pathlib import Path
 from typing import Any, Protocol
 
-STATUS_CHOICES = {
-    "idle",
-    "planning",
-    "scanning",
-    "analyzing",
-    "executing",
-    "done",
-    "failed",
-    "aborted",
+STATUS_CHOICES = frozenset(
+    {
+        "idle",
+        "planning",
+        "scanning",
+        "analyzing",
+        "executing",
+        "done",
+        "failed",
+        "aborted",
+    }
+)
+TERMINAL_STATUSES = frozenset({"done", "failed", "aborted"})
+ALLOWED_TRANSITIONS = {
+    "idle": frozenset({"planning", "aborted"}),
+    "planning": frozenset({"scanning", "failed", "aborted"}),
+    "scanning": frozenset({"analyzing", "executing", "done", "failed", "aborted"}),
+    "analyzing": frozenset({"executing", "done", "failed", "aborted"}),
+    "executing": frozenset({"done", "failed", "aborted"}),
+    "done": frozenset(),
+    "failed": frozenset(),
+    "aborted": frozenset(),
 }
+
+
+def _validate_timestamp(value: Any, field: str) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+    ):
+        raise ValueError(f"{field} must be a finite number")
+    return float(value)
 
 _CAMPAIGN_ID_RE = re.compile(r"[0-9a-f]{32}", re.ASCII)
 
@@ -46,8 +70,10 @@ class CampaignState:
         campaign_id: str | None = None,
         meta: dict[str, Any] | None = None,
     ):
-        if not target or not str(target).strip():
-            raise ValueError("target cannot be empty")
+        if not isinstance(target, str) or not target.strip():
+            raise ValueError("target must be a non-empty string")
+        if meta is not None and not isinstance(meta, dict):
+            raise ValueError("meta must be a dictionary")
         self.campaign_id = (
             uuid.uuid4().hex
             if campaign_id is None
@@ -55,7 +81,7 @@ class CampaignState:
         )
         self.target = str(target).strip()
         self.status = "idle"
-        self.meta = meta or {}
+        self.meta = dict(meta or {})
         self.created_at = time.time()
         self.updated_at = self.created_at
         self.completed_at: float | None = None
@@ -73,26 +99,86 @@ class CampaignState:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> CampaignState:
-        obj = cls(
-            target=data["target"],
-            campaign_id=data.get("campaign_id"),
-            meta=data.get("meta", {}),
+        if not isinstance(data, dict):
+            raise ValueError("campaign state must be a JSON object")
+        required = {
+            "campaign_id",
+            "target",
+            "status",
+            "meta",
+            "created_at",
+            "updated_at",
+            "completed_at",
+        }
+        missing = sorted(required - data.keys())
+        if missing:
+            raise ValueError(f"campaign state is missing required fields: {missing}")
+
+        campaign_id = validate_campaign_id(data["campaign_id"])
+        target = data["target"]
+        if not isinstance(target, str) or not target.strip():
+            raise ValueError("campaign target must be a non-empty string")
+        status = data["status"]
+        if not isinstance(status, str) or status not in STATUS_CHOICES:
+            raise ValueError(f"invalid persisted campaign status: {status!r}")
+        meta = data["meta"]
+        if not isinstance(meta, dict):
+            raise ValueError("campaign meta must be a dictionary")
+
+        created_at = _validate_timestamp(data["created_at"], "created_at")
+        updated_at = _validate_timestamp(data["updated_at"], "updated_at")
+        completed_raw = data["completed_at"]
+        completed_at = (
+            None
+            if completed_raw is None
+            else _validate_timestamp(completed_raw, "completed_at")
         )
-        obj.status = data.get("status", "idle")
-        obj.created_at = data.get("created_at", time.time())
-        obj.updated_at = data.get("updated_at", obj.created_at)
-        obj.completed_at = data.get("completed_at")
+        if updated_at < created_at:
+            raise ValueError("updated_at cannot be earlier than created_at")
+        if status in TERMINAL_STATUSES and completed_at is None:
+            raise ValueError("terminal campaign state requires completed_at")
+        if status not in TERMINAL_STATUSES and completed_at is not None:
+            raise ValueError("non-terminal campaign state cannot have completed_at")
+        if completed_at is not None and completed_at < updated_at:
+            raise ValueError("completed_at cannot be earlier than updated_at")
+
+        obj = cls(target=target, campaign_id=campaign_id, meta=meta)
+        obj.status = status
+        obj.created_at = created_at
+        obj.updated_at = updated_at
+        obj.completed_at = completed_at
         return obj
 
     def transition(self, new_status: str) -> None:
-        if new_status not in STATUS_CHOICES:
+        if not isinstance(new_status, str) or new_status not in STATUS_CHOICES:
             raise ValueError(f"invalid status: {new_status!r}")
         if new_status == self.status:
             return
+        allowed = ALLOWED_TRANSITIONS[self.status]
+        if new_status not in allowed:
+            raise ValueError(
+                f"invalid campaign transition: {self.status!r} -> {new_status!r}"
+            )
+        now = time.time()
         self.status = new_status
+        self.updated_at = now
+        self.completed_at = now if new_status in TERMINAL_STATUSES else None
+
+    def retry(self) -> None:
+        """Explicitly restart a failed or aborted campaign in planning state."""
+        if self.status not in {"failed", "aborted"}:
+            raise ValueError("only failed or aborted campaigns can be retried")
+        retry_count = self.meta.get("retry_count", 0)
+        if (
+            isinstance(retry_count, bool)
+            or not isinstance(retry_count, int)
+            or retry_count < 0
+        ):
+            raise ValueError("meta.retry_count must be a non-negative integer")
+        self.meta["retry_count"] = retry_count + 1
+        self.status = "planning"
         self.updated_at = time.time()
-        if new_status in ("done", "failed", "aborted"):
-            self.completed_at = self.updated_at
+        self.completed_at = None
 
 
 class StorageBackend(Protocol):
@@ -141,6 +227,8 @@ class StateStore:
         return self._campaign_path(campaign_id, ".log.jsonl")
 
     def save(self, state: CampaignState) -> None:
+        # Validate the complete persisted schema before touching an existing file.
+        CampaignState.from_dict(state.to_dict())
         with self._lock:
             final = self._state_path(state.campaign_id)
             tmp = self.campaigns_dir / f".{state.campaign_id}.{uuid.uuid4().hex}.tmp"
