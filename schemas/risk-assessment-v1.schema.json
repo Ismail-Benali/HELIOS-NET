@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helios-net.invalid/schemas/risk-assessment-v1.schema.json",
+  "title": "HELIOS-NET Risk Assessment v1.0",
+  "description": "The scoring_version field is the explicit serialized contract version; it is retained for compatibility with the original v1.0 scorer payload.",
+  "type": "object",
+  "required": ["score", "severity", "confidence", "factors", "evidence", "scoring_version"],
+  "properties": {
+    "score": {"type": "integer", "minimum": 0, "maximum": 100},
+    "severity": {"type": "string", "enum": ["low", "medium", "high", "critical"]},
+    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "factors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["rule", "weight", "confidence", "contribution", "note", "evidence_refs"],
+        "properties": {
+          "rule": {"type": "string", "minLength": 1},
+          "weight": {"type": "number", "minimum": 0, "maximum": 1},
+          "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+          "contribution": {"type": "number", "minimum": 0, "maximum": 1},
+          "note": {"type": "string"},
+          "evidence_refs": {"type": "array", "items": {"type": "string"}},
+          "anomaly_ids": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+          "analysis_version": {"type": ["string", "null"]},
+          "signal_severity": {"type": ["string", "null"]}
+        },
+        "additionalProperties": true
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": {"type": ["string", "number", "integer", "boolean", "null"]}
+    },
+    "scoring_version": {"const": "1.0"}
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "observations": [
+    {
+      "target": "api.example.test",
+      "port": 70000,
+      "protocol": "tcp",
+      "service": "https",
+      "state": "open",
+      "observed_at": "2026-01-01T10:00:00Z",
+      "source": "fixture",
+      "evidence_ref": "invalid-port"
+    }
+  ]
+}

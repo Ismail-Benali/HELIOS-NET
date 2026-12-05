@@ -13,6 +13,8 @@ and the evidence attached to `engine.graph.model.TypedAssetGraph`. The existing
 
 ## Versioned input contract (1.0)
 
+Canonical schema: [observations-v1.schema.json](../schemas/observations-v1.schema.json).
+
 The top-level input is an object with `schema_version: "1.0"` and an
 `observations` array. Each observation contains:
 
@@ -33,6 +35,8 @@ duplicate records are de-duplicated. Incomplete or invalid records are skipped
 and returned in `diagnostics`; the engine does not infer missing values.
 
 ## Versioned output contract (1.0)
+
+Canonical schema: [anomaly-result-v1.schema.json](../schemas/anomaly-result-v1.schema.json).
 
 The result contains `schema_version`, `analysis_version`, counts for received,
 analyzed and skipped observations, a deterministic `anomalies` list, and
