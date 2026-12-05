@@ -224,9 +224,7 @@ class EliteDNSResolver:
                 for family, socktype, proto, canonname, sockaddr in raw_candidates
             ]
         else:
-            family = int(
-                socket.AF_INET6 if server_ip.version == 6 else socket.AF_INET
-            )
+            family = int(socket.AF_INET6 if server_ip.version == 6 else socket.AF_INET)
             sockaddr: tuple[Any, ...] = (
                 (str(server_ip), 53, 0, 0)
                 if server_ip.version == 6
