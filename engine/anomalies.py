@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import re
 from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
@@ -57,13 +58,29 @@ def _target(value: Any) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError("target must be a non-empty string")
     raw = value.strip().rstrip(".")
+    if not raw:
+        raise ValueError("target must be a valid IP address or hostname")
     try:
         return ipaddress.ip_address(raw).compressed
     except ValueError:
         try:
-            return raw.encode("idna").decode("ascii").lower()
+            hostname = raw.encode("idna").decode("ascii").lower()
         except UnicodeError as exc:
             raise ValueError("target must be a valid IP address or hostname") from exc
+        labels = hostname.split(".")
+        if (
+            len(hostname) > 253
+            or any(
+                not label
+                or len(label) > 63
+                or label.startswith("-")
+                or label.endswith("-")
+                or re.fullmatch(r"[a-z0-9-]+", label) is None
+                for label in labels
+            )
+        ):
+            raise ValueError("target must be a valid IP address or hostname")
+        return hostname
 
 
 def _normalize_observation(
@@ -303,8 +320,8 @@ class BehavioralAnomalyEngine:
                         "rationale": rule.note,
                         "confidence_rationale": (
                             "Fixed rule-based confidence; not a calibrated probability. "
-                            "Confidence is reduced in interpretation when evidence is "
-                            "incomplete or sources disagree."
+                            "It is not adjusted for sample count, collector independence, "
+                            "or environmental context."
                         ),
                         "observed_at": observed_at,
                         "evidence_refs": evidence_refs,
