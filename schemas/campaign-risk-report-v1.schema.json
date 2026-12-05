@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helios-net.invalid/schemas/campaign-risk-report-v1.schema.json",
+  "title": "HELIOS-NET Campaign Risk Report v1.0",
+  "type": "object",
+  "required": ["schema_version", "campaign_id", "target", "analysis", "risk_assessments", "limitations"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "campaign_id": {"type": "string", "minLength": 1},
+    "target": {"type": "string", "minLength": 1},
+    "analysis": {
+      "type": "object",
+      "required": ["graph_schema_version", "graph_assets", "graph_relationships", "observation_count", "observations_skipped_during_ingest", "anomaly_result"],
+      "properties": {
+        "graph_schema_version": {"type": "string", "minLength": 1},
+        "graph_assets": {"type": "integer", "minimum": 0},
+        "graph_relationships": {"type": "integer", "minimum": 0},
+        "observation_count": {"type": "integer", "minimum": 0},
+        "observations_skipped_during_ingest": {"type": "integer", "minimum": 0},
+        "anomaly_result": {"$ref": "anomaly-result-v1.schema.json"}
+      },
+      "additionalProperties": true
+    },
+    "risk_assessments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["finding", "assessment"],
+        "properties": {
+          "finding": {"type": "object"},
+          "assessment": {"$ref": "risk-assessment-v1.schema.json"}
+        },
+        "additionalProperties": true
+      }
+    },
+    "limitations": {"type": "array", "items": {"type": "string"}}
+  },
+  "additionalProperties": true
+}
