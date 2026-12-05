@@ -142,6 +142,10 @@ def test_typed_graph_and_evidence_correlation_producers_match_their_schemas():
 def test_risk_assessment_v1_serialization_remains_backward_compatible():
     from engine.risk import RiskScorer
 
+    legacy_payload = _fixture("api_contracts/risk-assessment-v1-legacy.json")
+    _validator("risk-assessment-v1.schema.json").validate(legacy_payload)
+    assert legacy_payload["scoring_version"] == "1.0"
+
     result = RiskScorer().assess(
         {
             "host": "192.0.2.10",
@@ -162,6 +166,9 @@ def test_risk_assessment_v1_serialization_remains_backward_compatible():
         "scoring_version",
     }
     assert result["scoring_version"] == "1.0"
+
+    invalid_legacy = dict(legacy_payload, scoring_version="2.0")
+    assert list(_validator("risk-assessment-v1.schema.json").iter_errors(invalid_legacy))
 
 
 def test_campaign_report_producer_matches_nested_report_and_risk_schemas():
