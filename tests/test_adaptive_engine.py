@@ -20,8 +20,8 @@ from core import async_engine
 from core.async_engine import (
     AIMDController,
     adaptive_banner_probe,
+    bounded_backoff,
     enterprise_adaptive_recon,
-    jittered_backoff,
 )
 from core.daemon import AutonomousDaemon
 from core.input_guard import MAX_BANNER_BYTES
@@ -125,7 +125,7 @@ def test_concurrent_updates_do_not_lose_a_step(monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
-# jittered backoff
+# deterministic bounded backoff
 # --------------------------------------------------------------------------- #
 
 
@@ -139,13 +139,10 @@ def test_backoff_doubles_per_attempt(monkeypatch):
 
     async def run() -> None:
         for attempt in range(1, 5):
-            await jittered_backoff(base_delay=0.1, max_delay=100.0, attempt=attempt)
+            await bounded_backoff(base_delay=0.1, max_delay=100.0, attempt=attempt)
 
     asyncio.run(run())
-    # Each call sleeps base * 2**(attempt-1) plus a jitter of up to half of it.
-    for index, actual in enumerate(slept):
-        expected = 0.1 * (2**index)
-        assert expected <= actual <= expected * 1.5, (expected, actual)
+    assert slept == [0.1, 0.2, 0.4, 0.8]
 
 
 def test_backoff_is_capped(monkeypatch):
@@ -157,10 +154,26 @@ def test_backoff_is_capped(monkeypatch):
     monkeypatch.setattr(asyncio, "sleep", fake_sleep)
 
     async def run() -> None:
-        await jittered_backoff(base_delay=1.0, max_delay=5.0, attempt=20)
+        await bounded_backoff(base_delay=1.0, max_delay=5.0, attempt=20)
 
     asyncio.run(run())
-    assert slept[0] <= 5.0 * 1.5, "the cap must bound the sleep, jitter included"
+    assert slept == [5.0], "the configured cap must bound the sleep exactly"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"attempt": 0}, "attempt"),
+        ({"attempt": True}, "attempt"),
+        ({"base_delay": -0.1}, "base_delay"),
+        ({"base_delay": float("inf")}, "base_delay"),
+        ({"max_delay": -1.0}, "max_delay"),
+        ({"max_delay": float("nan")}, "max_delay"),
+    ],
+)
+def test_backoff_rejects_invalid_parameters(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        asyncio.run(bounded_backoff(**kwargs))
 
 
 # --------------------------------------------------------------------------- #
@@ -381,7 +394,7 @@ def test_a_closed_port_makes_the_controller_back_off(monkeypatch):
 
     monkeypatch.setattr(async_engine, "adaptive_banner_probe", fake_probe)
     monkeypatch.setattr(async_engine, "AIMDController", Recording)
-    monkeypatch.setattr(async_engine, "jittered_backoff", _no_backoff)
+    monkeypatch.setattr(async_engine, "bounded_backoff", _no_backoff)
 
     asyncio.run(
         enterprise_adaptive_recon("10.0.0.1", [1, 2, 3, 4], scope=_probe_scope())
@@ -407,7 +420,7 @@ def test_an_open_port_makes_the_controller_grow(monkeypatch):
 
     monkeypatch.setattr(async_engine, "adaptive_banner_probe", fake_probe)
     monkeypatch.setattr(async_engine, "AIMDController", Recording)
-    monkeypatch.setattr(async_engine, "jittered_backoff", _no_backoff)
+    monkeypatch.setattr(async_engine, "bounded_backoff", _no_backoff)
 
     asyncio.run(
         enterprise_adaptive_recon("10.0.0.1", [1, 2, 3, 4], scope=_probe_scope())
