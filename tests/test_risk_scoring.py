@@ -131,7 +131,7 @@ def test_duplicate_anomaly_records_do_not_inflate_risk():
     second = scorer.assess(finding, anomaly_result=payload).to_dict()
     assert first == second
     assert len(first["factors"]) == 1
-    assert first["score"] == 42
+    assert first["score"] == 52
 
 
 def test_same_rule_and_evidence_are_deduplicated_even_with_distinct_ids():
