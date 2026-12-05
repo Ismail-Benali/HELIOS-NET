@@ -20,8 +20,8 @@ from core import async_engine
 from core.async_engine import (
     AIMDController,
     adaptive_banner_probe,
-    enterprise_adaptive_recon,
     bounded_backoff,
+    enterprise_adaptive_recon,
 )
 from core.daemon import AutonomousDaemon
 from core.input_guard import MAX_BANNER_BYTES
