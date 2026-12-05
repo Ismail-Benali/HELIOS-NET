@@ -121,7 +121,10 @@ class EliteDNSResolver:
                     "!HH", data[pos : pos + 4]
                 )
                 pos += 4
-                if expected_name is not None and question_name != expected_name.lower().rstrip("."):
+                if (
+                    expected_name is not None
+                    and question_name != expected_name.lower().rstrip(".")
+                ):
                     return []
                 if expected_qtype is not None and question_type != expected_qtype:
                     return []
@@ -221,7 +224,9 @@ class EliteDNSResolver:
                 if server_ip.version == 6
                 else (str(server_ip), 53)
             )
-            candidates = [(family, socket.SOCK_DGRAM, socket.IPPROTO_UDP, "", sockaddr)]
+            candidates = [
+                (family, socket.SOCK_DGRAM, socket.IPPROTO_UDP, "", sockaddr)
+            ]
 
         expected_id = struct.unpack("!H", query[:2])[0]
         for family, socktype, proto, _, destination in candidates:
