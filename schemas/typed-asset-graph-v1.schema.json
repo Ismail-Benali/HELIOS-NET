@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helios-net.invalid/schemas/typed-asset-graph-v1.schema.json",
+  "title": "HELIOS-NET Typed Asset Graph v1.0",
+  "type": "object",
+  "required": ["schema_version", "assets", "relationships"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "value", "metadata", "evidence"],
+        "properties": {
+          "id": {"type": "string"},
+          "type": {"enum": ["domain", "host", "ip", "service", "url", "certificate"]},
+          "value": {"type": "string"},
+          "metadata": {"type": "object"},
+          "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}}
+        },
+        "additionalProperties": true
+      }
+    },
+    "relationships": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "source", "target", "type", "metadata", "evidence"],
+        "properties": {
+          "id": {"type": "string"},
+          "source": {"type": "string"},
+          "target": {"type": "string"},
+          "type": {"enum": ["subdomain_of", "resolves_to", "cname_to", "discovers_service", "hosts_service", "hosted_on", "certificate_for", "redirects_to"]},
+          "metadata": {"type": "object"},
+          "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}}
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "$defs": {
+    "evidence": {
+      "type": "object",
+      "required": ["id", "source", "observed_at", "reference", "attributes"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "source": {"type": "string", "minLength": 1},
+        "observed_at": {"type": "string", "format": "date-time"},
+        "reference": {"type": "string"},
+        "attributes": {"type": "object"}
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}
