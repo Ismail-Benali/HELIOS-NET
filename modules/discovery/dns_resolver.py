@@ -257,9 +257,7 @@ class EliteDNSResolver:
                     expected_qclass=1,
                 )
                 return [
-                    str(record["value"])
-                    for record in records
-                    if record["type"] == "A"
+                    str(record["value"]) for record in records if record["type"] == "A"
                 ]
             except (OSError, ValueError, IndexError):
                 continue
