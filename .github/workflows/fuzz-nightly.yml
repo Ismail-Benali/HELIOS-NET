@@ -2,6 +2,8 @@
 name: Fuzz (Nightly)
 
 on:
+  schedule:
+    - cron: '17 3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -37,7 +39,9 @@ jobs:
 
       - name: Run extended Go fuzz
         working-directory: transport/goscan
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p testdata/fuzz/${{ matrix.target }}
           go test -fuzz=${{ matrix.target }} -fuzztime=600s ./...
 
@@ -68,9 +72,20 @@ jobs:
             transport/c_core/src/helios_dll.c \
             -o transport/c_core/build/fuzz_harness
 
-      - name: Run fuzz (600s)
+      - name: Verify pipeline failure propagation
+        shell: bash
         run: |
-          transport/c_core/build/fuzz_harness 600 2>&1 | tail -30
+          set -euo pipefail
+          if (printf 'intentional harness failure\\n' >&2; exit 23) 2>&1 | tail -n1; then
+            echo "A failing harness was masked by the output pipeline." >&2
+            exit 1
+          fi
+
+      - name: Run fuzz (600s)
+        shell: bash
+        run: |
+          set -euo pipefail
+          transport/c_core/build/fuzz_harness 600 2>&1 | tee "$RUNNER_TEMP/c-fuzz.log" | tail -30
 
       - name: Build signature loader fuzzer (with sanitizers)
         run: |
@@ -85,5 +100,7 @@ jobs:
             -o transport/c_core/build/fuzz_sig_harness
 
       - name: Run signature loader fuzz (20000 iterations)
+        shell: bash
         run: |
-          transport/c_core/build/fuzz_sig_harness 20000 2>&1 | tail -10
+          set -euo pipefail
+          transport/c_core/build/fuzz_sig_harness 20000 2>&1 | tee "$RUNNER_TEMP/signature-fuzz.log" | tail -10
