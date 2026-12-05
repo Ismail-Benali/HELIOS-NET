@@ -473,6 +473,70 @@ def cmd_graph(args: Any) -> int:
     return 0
 
 
+def cmd_anomalies(args: Any) -> int:
+    """Analyze a saved observation bundle or typed asset graph entirely offline."""
+    import json
+
+    from engine.anomalies import BehavioralAnomalyEngine, observations_from_graph
+    from engine.graph.native import load_typed_graph
+
+    input_path = Path(args.input)
+    try:
+        payload = json.loads(input_path.read_text(encoding="utf-8-sig"))
+        if isinstance(payload, dict) and "observations" in payload:
+            observation_payload = payload
+        else:
+            graph = load_typed_graph(payload)
+            observation_payload = observations_from_graph(graph)
+        result = BehavioralAnomalyEngine().analyze(observation_payload)
+    except (
+        OSError,
+        json.JSONDecodeError,
+        TypeError,
+        ValueError,
+        KeyError,
+        RuntimeError,
+    ) as exc:
+        print(f"[HELIOS] behavioral analysis failed: {exc}")
+        return 2
+
+    print("HELIOS-NET :: BEHAVIORAL ANOMALIES")
+    print(
+        f"observations={result['observations_analyzed']} "
+        f"skipped={result['observations_skipped']} "
+        f"anomalies={len(result['anomalies'])}"
+    )
+    for anomaly in result["anomalies"]:
+        print(
+            f"  [{anomaly['severity'].upper()}] {anomaly['target']}:"
+            f"{anomaly['port']}/{anomaly['protocol']} "
+            f"{anomaly['rule']} score={anomaly['score']} "
+            f"confidence={anomaly['confidence']:.2f}"
+        )
+        print(f"    evidence: {', '.join(anomaly['evidence_refs'])}")
+        print(f"    rationale: {anomaly['rationale']}")
+    for diagnostic in result["diagnostics"]:
+        print(
+            f"  [SKIPPED] observation[{diagnostic['index']}]: "
+            f"{diagnostic['reason']}"
+        )
+
+    output_path = getattr(args, "json_output", None)
+    if output_path:
+        destination = Path(output_path)
+        try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(
+                json.dumps(result, ensure_ascii=False, indent=2) + "\\n",
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            print(f"[HELIOS] behavioral analysis export failed: {exc}")
+            return 1
+        print(f"[HELIOS] analysis exported: {destination}")
+    return 0
+
+
 def cmd_recover(args: Any) -> int:
     orch = _build_orchestrator(args.data)
     try:
@@ -885,6 +949,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_runtime_options(g)
     g.set_defaults(fn=cmd_graph)
+
+    anomaly = sub.add_parser(
+        "anomalies",
+        help="Analyze saved service observations or a typed asset graph offline",
+    )
+    anomaly.add_argument(
+        "--input",
+        required=True,
+        help="Versioned observations JSON or typed asset graph JSON",
+    )
+    anomaly.add_argument(
+        "--json-output", default=None, help="Write the full analysis result as JSON"
+    )
+    anomaly.set_defaults(fn=cmd_anomalies)
 
     rc = sub.add_parser("recover", help="Recover campaign state from disk")
     rc.add_argument("campaign_id")
