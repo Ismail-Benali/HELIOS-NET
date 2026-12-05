@@ -516,10 +516,7 @@ def cmd_anomalies(args: Any) -> int:
         print(f"    evidence: {', '.join(anomaly['evidence_refs'])}")
         print(f"    rationale: {anomaly['rationale']}")
     for diagnostic in result["diagnostics"]:
-        print(
-            f"  [SKIPPED] observation[{diagnostic['index']}]: "
-            f"{diagnostic['reason']}"
-        )
+        print(f"  [SKIPPED] observation[{diagnostic['index']}]: {diagnostic['reason']}")
 
     output_path = getattr(args, "json_output", None)
     if output_path:
