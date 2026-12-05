@@ -1,7 +1,5 @@
 """Offline end-to-end tests for campaign graph, anomaly, risk, and report flow."""
 
-import json
-
 from core.orchestrator import Orchestrator
 from core.scope import ScopeEnforcer, ScopeError
 from core.state import StateStore
@@ -34,6 +32,8 @@ def _observation_summary(state: bool, observed_at: str, source: str) -> dict:
 def test_campaign_to_report_preserves_graph_anomaly_risk_and_evidence(
     tmp_path, monkeypatch
 ):
+    import json
+
     scope = ScopeEnforcer(
         allowed_cidrs=["10.0.0.0/8"],
         allowed_domains=["example.test"],
@@ -102,6 +102,8 @@ def test_campaign_to_report_preserves_graph_anomaly_risk_and_evidence(
 
 
 def test_empty_and_incomplete_observations_produce_a_valid_empty_analysis():
+    import json
+
     from engine.campaign_pipeline import build_campaign_risk_report
 
     report = build_campaign_risk_report(
@@ -128,6 +130,8 @@ def test_empty_and_incomplete_observations_produce_a_valid_empty_analysis():
 
 
 def test_same_time_conflicting_observations_are_reported_as_contradictory():
+    import json
+
     from engine.campaign_pipeline import build_campaign_risk_report
 
     timestamp = "2026-01-01T00:00:00Z"
