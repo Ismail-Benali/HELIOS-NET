@@ -18,7 +18,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from engine.anomalies import BehavioralAnomalyEngine  # noqa: E402
+from engine.anomalies import (  # noqa: E402
+    ANALYSIS_VERSION,
+    BehavioralAnomalyEngine,
+    default_anomaly_rules,
+)
 
 DEFAULT_CORPUS = ROOT / "tests" / "fixtures" / "anomaly_benchmark" / "v1.json"
 
@@ -90,6 +94,16 @@ def _load_corpus(path: Path) -> dict[str, Any]:
         raise ValueError("rules must be a non-empty list of unique names")
     if not isinstance(scenarios, list) or not scenarios:
         raise ValueError("scenarios must be a non-empty list")
+    supported_rules = {rule.name for rule in default_anomaly_rules()}
+    if set(rules) != supported_rules:
+        raise ValueError(
+            "corpus rules must exactly match the active anomaly engine rules"
+        )
+    limitations = payload.get("limitations", [])
+    if not isinstance(limitations, list) or any(
+        not isinstance(item, str) for item in limitations
+    ):
+        raise ValueError("limitations must be a list of strings")
     seen_ids: set[str] = set()
     for index, scenario in enumerate(scenarios):
         if not isinstance(scenario, dict):
@@ -174,7 +188,7 @@ def evaluate_corpus(corpus: dict[str, Any]) -> dict[str, Any]:
         "benchmark_id": corpus["benchmark_id"],
         "benchmark_version": corpus["benchmark_version"],
         "dataset_type": corpus.get("dataset_type", "unspecified"),
-        "analysis_version": "1.0",
+        "analysis_version": ANALYSIS_VERSION,
         "scenario_count": len(scenario_results),
         "rule_count": len(rules),
         "evaluation_unit": "scenario-rule pair",
