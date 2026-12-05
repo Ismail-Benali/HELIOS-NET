@@ -48,8 +48,8 @@ def _timestamp(value: Any) -> str:
         raise ValueError("observed_at must be an ISO-8601 timestamp") from exc
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError("observed_at must include a timezone")
-    return parsed.astimezone(UTC).isoformat(timespec="microseconds").replace(
-        "+00:00", "Z"
+    return (
+        parsed.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
     )
 
 
@@ -66,7 +66,9 @@ def _target(value: Any) -> str:
             raise ValueError("target must be a valid IP address or hostname") from exc
 
 
-def _normalize_observation(raw: Any, index: int) -> tuple[dict[str, Any] | None, str | None]:
+def _normalize_observation(
+    raw: Any, index: int
+) -> tuple[dict[str, Any] | None, str | None]:
     if not isinstance(raw, dict):
         return None, "observation must be an object"
     missing = [key for key in _REQUIRED_FIELDS if key not in raw]
@@ -76,7 +78,11 @@ def _normalize_observation(raw: Any, index: int) -> tuple[dict[str, Any] | None,
     try:
         target = _target(raw["target"])
         port = raw["port"]
-        if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        if (
+            isinstance(port, bool)
+            or not isinstance(port, int)
+            or not 1 <= port <= 65535
+        ):
             raise ValueError("port must be an integer from 1 to 65535")
         protocol = raw["protocol"]
         if not isinstance(protocol, str) or protocol.strip().lower() not in {
@@ -211,9 +217,7 @@ class BehavioralAnomalyEngine:
             raise TypeError("anomaly input must be an object")
         version = payload.get("schema_version")
         if version != INPUT_SCHEMA_VERSION:
-            raise ValueError(
-                f"unsupported anomaly input schema_version: {version!r}"
-            )
+            raise ValueError(f"unsupported anomaly input schema_version: {version!r}")
         raw_observations = payload.get("observations")
         if not isinstance(raw_observations, list):
             raise ValueError("observations must be a list")
@@ -223,15 +227,14 @@ class BehavioralAnomalyEngine:
         for index, raw in enumerate(raw_observations):
             item, reason = _normalize_observation(raw, index)
             if reason is not None:
-                diagnostics.append({"index": index, "status": "skipped", "reason": reason})
+                diagnostics.append(
+                    {"index": index, "status": "skipped", "reason": reason}
+                )
             elif item is not None:
                 normalized.append(item)
 
         # Exact duplicate records add no evidence and must not inflate a result.
-        unique = {
-            _canonical_json(item): item
-            for item in normalized
-        }
+        unique = {_canonical_json(item): item for item in normalized}
         observations = sorted(
             unique.values(),
             key=lambda item: (
@@ -256,7 +259,9 @@ class BehavioralAnomalyEngine:
                 "protocol": endpoint[2],
                 "observations": group_observations,
             }
-            evidence_refs = sorted({item["evidence_ref"] for item in group_observations})
+            evidence_refs = sorted(
+                {item["evidence_ref"] for item in group_observations}
+            )
             observed_at = sorted({item["observed_at"] for item in group_observations})
             for rule in self._rules:
                 if not rule.applies(context):
@@ -267,7 +272,9 @@ class BehavioralAnomalyEngine:
                     or not isinstance(weight, (int, float))
                     or not 0.0 <= weight <= 1.0
                 ):
-                    raise ValueError(f"anomaly rule {rule.name!r} weight must be in [0, 1]")
+                    raise ValueError(
+                        f"anomaly rule {rule.name!r} weight must be in [0, 1]"
+                    )
                 score = round(float(weight) * 100)
                 severity = "high" if score >= 70 else "medium" if score >= 40 else "low"
                 identity = {
@@ -277,9 +284,12 @@ class BehavioralAnomalyEngine:
                     "observed_at": observed_at,
                     "evidence_refs": evidence_refs,
                 }
-                anomaly_id = "anomaly:" + hashlib.sha256(
-                    _canonical_json(identity).encode("utf-8")
-                ).hexdigest()[:24]
+                anomaly_id = (
+                    "anomaly:"
+                    + hashlib.sha256(
+                        _canonical_json(identity).encode("utf-8")
+                    ).hexdigest()[:24]
+                )
                 anomalies.append(
                     {
                         "id": anomaly_id,
@@ -302,7 +312,14 @@ class BehavioralAnomalyEngine:
                     }
                 )
 
-        anomalies.sort(key=lambda item: (item["target"], item["port"], item["protocol"], item["rule"]))
+        anomalies.sort(
+            key=lambda item: (
+                item["target"],
+                item["port"],
+                item["protocol"],
+                item["rule"],
+            )
+        )
         diagnostics.sort(key=lambda item: item["index"])
         return {
             "schema_version": OUTPUT_SCHEMA_VERSION,
@@ -336,8 +353,10 @@ def observations_from_graph(graph: Any) -> dict[str, Any]:
             attrs = evidence.attributes
             open_value = attrs.get("open")
             state = (
-                "open" if open_value is True
-                else "closed" if open_value is False
+                "open"
+                if open_value is True
+                else "closed"
+                if open_value is False
                 else "unknown"
             )
             observations.append(
