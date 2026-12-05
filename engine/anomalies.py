@@ -68,16 +68,13 @@ def _target(value: Any) -> str:
         except UnicodeError as exc:
             raise ValueError("target must be a valid IP address or hostname") from exc
         labels = hostname.split(".")
-        if (
-            len(hostname) > 253
-            or any(
-                not label
-                or len(label) > 63
-                or label.startswith("-")
-                or label.endswith("-")
-                or re.fullmatch(r"[a-z0-9-]+", label) is None
-                for label in labels
-            )
+        if len(hostname) > 253 or any(
+            not label
+            or len(label) > 63
+            or label.startswith("-")
+            or label.endswith("-")
+            or re.fullmatch(r"[a-z0-9-]+", label) is None
+            for label in labels
         ):
             raise ValueError("target must be a valid IP address or hostname")
         return hostname
