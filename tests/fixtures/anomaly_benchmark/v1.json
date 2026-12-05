@@ -1,0 +1,102 @@
+{
+  "schema_version": "1.0",
+  "benchmark_id": "helios-behavioral-anomalies-controlled-v1",
+  "benchmark_version": "1.0.0",
+  "dataset_type": "synthetic_controlled",
+  "description": "Synthetic, labeled endpoint-observation scenarios for measuring the current deterministic behavioral anomaly rules.",
+  "rules": [
+    "service_state_flapping",
+    "contradictory_endpoint_observations"
+  ],
+  "scenarios": [
+    {
+      "id": "normal-stable-service",
+      "category": "normal",
+      "expected_anomalies": [],
+      "rationale": "Three consistent observations of the same endpoint across separate timestamps are normal.",
+      "provenance": "Synthetic fixture authored for this benchmark; reserved .test hostname; no real target data.",
+      "observations": [
+        {"target": "normal.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "open", "observed_at": "2026-01-01T10:00:00Z", "source": "collector-a", "evidence_ref": "normal-1"},
+        {"target": "normal.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "open", "observed_at": "2026-01-01T10:05:00Z", "source": "collector-b", "evidence_ref": "normal-2"},
+        {"target": "normal.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "open", "observed_at": "2026-01-01T10:10:00Z", "source": "collector-a", "evidence_ref": "normal-3"}
+      ]
+    },
+    {
+      "id": "service-state-flapping",
+      "category": "flapping",
+      "expected_anomalies": ["service_state_flapping"],
+      "rationale": "The same endpoint alternates open, closed, and open across three distinct observation times.",
+      "provenance": "Synthetic fixture authored for this benchmark; reserved .test hostname; no real target data.",
+      "observations": [
+        {"target": "flap.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "open", "observed_at": "2026-01-02T10:00:00Z", "source": "collector-a", "evidence_ref": "flap-1"},
+        {"target": "flap.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "closed", "observed_at": "2026-01-02T10:05:00Z", "source": "collector-b", "evidence_ref": "flap-2"},
+        {"target": "flap.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "open", "observed_at": "2026-01-02T10:10:00Z", "source": "collector-a", "evidence_ref": "flap-3"}
+      ]
+    },
+    {
+      "id": "same-time-contradiction",
+      "category": "contradictory",
+      "expected_anomalies": ["contradictory_endpoint_observations"],
+      "rationale": "Two collectors report opposite states for the same endpoint at the exact same timestamp.",
+      "provenance": "Synthetic fixture authored for this benchmark; reserved .test hostname; no real target data.",
+      "observations": [
+        {"target": "conflict.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "open", "observed_at": "2026-01-03T10:00:00Z", "source": "collector-a", "evidence_ref": "conflict-open"},
+        {"target": "conflict.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "closed", "observed_at": "2026-01-03T10:00:00Z", "source": "collector-b", "evidence_ref": "conflict-closed"}
+      ]
+    },
+    {
+      "id": "scheduled-maintenance",
+      "category": "maintenance",
+      "expected_anomalies": [],
+      "rationale": "A planned maintenance window explains the temporary closure. The current engine has no maintenance-window context, so this is a deliberate false-positive challenge.",
+      "provenance": "Synthetic fixture authored for this benchmark; maintenance schedule is fictional; no real target data.",
+      "observations": [
+        {"target": "maintenance.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "open", "observed_at": "2026-01-04T09:55:00Z", "source": "collector-a", "evidence_ref": "maintenance-before"},
+        {"target": "maintenance.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "closed", "observed_at": "2026-01-04T10:30:00Z", "source": "collector-b", "evidence_ref": "maintenance-window"},
+        {"target": "maintenance.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "open", "observed_at": "2026-01-04T11:05:00Z", "source": "collector-a", "evidence_ref": "maintenance-after"}
+      ]
+    },
+    {
+      "id": "planned-failover",
+      "category": "failover",
+      "expected_anomalies": [],
+      "rationale": "A primary endpoint closes while a distinct backup endpoint opens. Per-endpoint observations do not show repeated state changes.",
+      "provenance": "Synthetic fixture authored for this benchmark; reserved .test hostnames; no real target data.",
+      "observations": [
+        {"target": "primary.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "open", "observed_at": "2026-01-05T10:00:00Z", "source": "collector-a", "evidence_ref": "primary-before"},
+        {"target": "primary.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "closed", "observed_at": "2026-01-05T10:05:00Z", "source": "collector-a", "evidence_ref": "primary-after"},
+        {"target": "backup.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "closed", "observed_at": "2026-01-05T10:00:00Z", "source": "collector-b", "evidence_ref": "backup-before"},
+        {"target": "backup.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "open", "observed_at": "2026-01-05T10:05:00Z", "source": "collector-b", "evidence_ref": "backup-after"}
+      ]
+    },
+    {
+      "id": "collector-clock-skew",
+      "category": "clock_skew",
+      "expected_anomalies": [],
+      "rationale": "A stale collector result and unsynchronized clocks create an apparent open-closed-open timeline. The current engine does not model clock uncertainty, so this is a deliberate false-positive challenge.",
+      "provenance": "Synthetic fixture authored for this benchmark; clock offsets are fictional; no real target data.",
+      "observations": [
+        {"target": "clock.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "open", "observed_at": "2026-01-06T10:02:00Z", "source": "collector-a", "evidence_ref": "clock-a"},
+        {"target": "clock.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "closed", "observed_at": "2026-01-06T10:01:00Z", "source": "collector-b", "evidence_ref": "clock-b-stale"},
+        {"target": "clock.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "open", "observed_at": "2026-01-06T10:00:00Z", "source": "collector-c", "evidence_ref": "clock-c"}
+      ]
+    },
+    {
+      "id": "fingerprint-ambiguity",
+      "category": "fingerprint_ambiguity",
+      "expected_anomalies": [],
+      "rationale": "Two fingerprints disagree on service naming at the same time while the endpoint state agrees. The current rule treats differing service strings as a contradiction; this is a deliberate false-positive challenge.",
+      "provenance": "Synthetic fixture authored for this benchmark; service labels are fictional; no real target data.",
+      "observations": [
+        {"target": "fingerprint.example.test", "port": 443, "protocol": "tcp", "service": "https", "state": "open", "observed_at": "2026-01-07T10:00:00Z", "source": "collector-a", "evidence_ref": "fingerprint-a"},
+        {"target": "fingerprint.example.test", "port": 443, "protocol": "tcp", "service": "http-proxy", "state": "open", "observed_at": "2026-01-07T10:00:00Z", "source": "collector-b", "evidence_ref": "fingerprint-b"}
+      ]
+    }
+  ],
+  "limitations": [
+    "All scenarios are synthetic and controlled; metrics do not estimate field accuracy or statistical generalization.",
+    "Maintenance, clock skew, and fingerprint ambiguity are intentionally labeled as non-anomalous to expose current rule limitations.",
+    "Source labels do not prove independent collection or independent evidence.",
+    "Scenario labels represent the documented ground truth for this corpus only."
+  ]
+}
