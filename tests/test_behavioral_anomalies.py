@@ -45,6 +45,7 @@ def test_flapping_fixture_produces_explainable_deterministic_anomaly():
     assert anomaly["severity"] == "medium"
     assert anomaly["confidence"] == 0.8
     assert anomaly["rationale"]
+    assert anomaly["severity_rationale"] == "Medium: score is between 40 and 69."
     assert anomaly["confidence_rationale"]
     assert anomaly["evidence_refs"] == [
         "ev-flap-1",
