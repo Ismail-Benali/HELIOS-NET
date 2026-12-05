@@ -64,7 +64,9 @@ def build_campaign_risk_report(
         observed_at = item.get("observed_at")
         reference = item.get("reference", f"campaign:{campaign_id}:observation:{index}")
         if not isinstance(summary, dict):
-            raise ValueError(f"observation_summaries[{index}].summary must be an object")
+            raise ValueError(
+                f"observation_summaries[{index}].summary must be an object"
+            )
         if not isinstance(observed_at, str) or not observed_at.strip():
             raise ValueError(
                 f"observation_summaries[{index}].observed_at must be explicit"
