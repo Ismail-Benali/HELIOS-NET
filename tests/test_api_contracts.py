@@ -234,3 +234,15 @@ def test_v1_schema_rejects_missing_versions_and_invalid_ports():
     invalid_port = dict(observations)
     invalid_port["observations"] = [dict(observations["observations"][0], port=0)]
     assert list(validator.iter_errors(invalid_port))
+
+
+
+def test_v1_schema_accepts_case_insensitive_normalized_protocols():
+    from engine.anomalies import BehavioralAnomalyEngine
+
+    observations = _fixture("behavioral_anomalies/normal.json")
+    _validator("observations-v1.schema.json").validate(observations)
+    result = BehavioralAnomalyEngine().analyze(observations)
+    _validator("anomaly-result-v1.schema.json").validate(result)
+    assert result["observations_analyzed"] == 3
+    assert result["anomalies"] == []
