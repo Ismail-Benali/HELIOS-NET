@@ -2,8 +2,6 @@
 
 import json
 
-import pytest
-
 from core.orchestrator import Orchestrator
 from core.scope import ScopeEnforcer, ScopeError
 from core.state import StateStore
@@ -162,6 +160,8 @@ def test_same_time_conflicting_observations_are_reported_as_contradictory():
 def test_out_of_scope_campaign_is_refused_before_dns_or_socket_activity(
     tmp_path, monkeypatch
 ):
+    import pytest
+
     calls: list[str] = []
 
     def forbidden_network(*args, **kwargs):
