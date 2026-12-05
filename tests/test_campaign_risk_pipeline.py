@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import socket
 
 import pytest
 
@@ -171,8 +170,8 @@ def test_out_of_scope_campaign_is_refused_before_dns_or_socket_activity(
         calls.append("network")
         raise AssertionError("network activity must not occur for a refused target")
 
-    monkeypatch.setattr(socket, "getaddrinfo", forbidden_network)
-    monkeypatch.setattr(socket, "socket", forbidden_network)
+    monkeypatch.setattr("socket.getaddrinfo", forbidden_network)
+    monkeypatch.setattr("socket.socket", forbidden_network)
     orchestrator = Orchestrator(
         StateStore(tmp_path / "campaign-data"),
         reg={
