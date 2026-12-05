@@ -294,6 +294,13 @@ class BehavioralAnomalyEngine:
                     )
                 score = round(float(weight) * 100)
                 severity = "high" if score >= 70 else "medium" if score >= 40 else "low"
+                severity_rationale = (
+                    "High: score is at least 70."
+                    if severity == "high"
+                    else "Medium: score is between 40 and 69."
+                    if severity == "medium"
+                    else "Low: score is below 40."
+                )
                 identity = {
                     "analysis_version": ANALYSIS_VERSION,
                     "rule": rule.name,
@@ -316,6 +323,7 @@ class BehavioralAnomalyEngine:
                         "protocol": endpoint[2],
                         "score": score,
                         "severity": severity,
+                        "severity_rationale": severity_rationale,
                         "confidence": round(self._confidence, 3),
                         "rationale": rule.note,
                         "confidence_rationale": (
