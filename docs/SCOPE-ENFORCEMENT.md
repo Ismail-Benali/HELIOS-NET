@@ -112,6 +112,15 @@ network before host expansion and remain under the configured host, task, and
 concurrency budgets. No tunnel helper may infer authorization from the proxy
 being local or from the destination being described as an internal subnet.
 
+## Transparent rate control
+
+Retry pacing uses deterministic, bounded exponential backoff. For a given
+attempt number and configuration, the delay is fixed and never exceeds the
+configured maximum. The purpose is to limit request bursts and reduce load on
+authorized systems; it is not intended to conceal traffic, evade monitoring, or
+bypass security controls. Operators should configure pacing to match the
+engagement's approved rate limits.
+
 ## Required regression coverage
 
 Changes to scope handling must cover:
