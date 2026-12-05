@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
-import random
+import math
 import time
 from typing import Any
 
@@ -19,13 +19,31 @@ from core.input_guard import sanitize_banner
 from core.scope import ScopeEnforcer, ScopeError
 
 
-async def jittered_backoff(
+async def bounded_backoff(
     base_delay: float = 0.05, max_delay: float = 1.0, attempt: int = 1
 ) -> None:
-    """Applies exponential backoff with random jitter to defeat IDS/SIEM periodicity detection."""
-    delay = min(max_delay, base_delay * (2 ** max(0, attempt - 1)))
-    jitter = random.uniform(0, 0.5 * delay)  # nosec B311 - jitter on a retry delay, not a security value
-    await asyncio.sleep(delay + jitter)
+    """Apply deterministic exponential backoff to protect target availability.
+
+    This is load protection, not traffic concealment. Every attempt at the same
+    index waits for the same bounded interval.
+    """
+    if isinstance(attempt, bool) or not isinstance(attempt, int) or attempt < 1:
+        raise ValueError("attempt must be a positive integer")
+    if not math.isfinite(base_delay) or base_delay < 0:
+        raise ValueError("base_delay must be finite and non-negative")
+    if not math.isfinite(max_delay) or max_delay < 0:
+        raise ValueError("max_delay must be finite and non-negative")
+
+    if base_delay == 0 or max_delay == 0:
+        delay = 0.0
+    else:
+        exponent = attempt - 1
+        saturation_exponent = math.log2(max_delay) - math.log2(base_delay)
+        if exponent >= saturation_exponent:
+            delay = max_delay
+        else:
+            delay = math.ldexp(base_delay, exponent)
+    await asyncio.sleep(delay)
 
 
 class AIMDController:
@@ -143,7 +161,7 @@ async def enterprise_adaptive_recon(
                 await controller.onError()
             results.append(res)
             queue.task_done()
-            await jittered_backoff()
+            await bounded_backoff()
 
     workers = [asyncio.create_task(worker()) for _ in range(5)]
     await queue.join()
