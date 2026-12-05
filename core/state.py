@@ -50,6 +50,7 @@ def _validate_timestamp(value: Any, field: str) -> float:
         raise ValueError(f"{field} must be a finite number")
     return float(value)
 
+
 _CAMPAIGN_ID_RE = re.compile(r"[0-9a-f]{32}", re.ASCII)
 
 
