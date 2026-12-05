@@ -153,9 +153,7 @@ class RiskScorer:
         if not isinstance(anomalies, list):
             raise ValueError("anomaly_result.anomalies must be a list")
 
-        target_value = (
-            finding.get("target") or finding.get("host") or finding.get("ip")
-        )
+        target_value = finding.get("target") or finding.get("host") or finding.get("ip")
         target = self._canonical_target(target_value)
         port = finding.get("port")
         protocol = finding.get("protocol")
@@ -227,14 +225,18 @@ class RiskScorer:
                 or not math.isfinite(score)
             ):
                 raise ValueError("anomaly score must be a finite number in [0, 100]")
-            confidence = self._unit_interval(anomaly["confidence"], "anomaly confidence")
+            confidence = self._unit_interval(
+                anomaly["confidence"], "anomaly confidence"
+            )
             refs = anomaly["evidence_refs"]
             if (
                 not isinstance(refs, list)
                 or not refs
                 or any(not isinstance(ref, str) or not ref.strip() for ref in refs)
             ):
-                raise ValueError("anomaly evidence_refs must be a non-empty list of strings")
+                raise ValueError(
+                    "anomaly evidence_refs must be a non-empty list of strings"
+                )
             evidence_refs = tuple(sorted(set(ref.strip() for ref in refs)))
             identity = (rule_name, evidence_refs)
             if anomaly_id in seen_ids or identity in seen_rule_evidence:
@@ -248,16 +250,16 @@ class RiskScorer:
             severity = anomaly["severity"]
             analysis_version = anomaly["analysis_version"]
             if not isinstance(severity, str) or not isinstance(analysis_version, str):
-                raise ValueError("anomaly severity and analysis_version must be strings")
+                raise ValueError(
+                    "anomaly severity and analysis_version must be strings"
+                )
             factors.append(
                 RiskFactor(
                     rule=f"behavioral_anomaly:{rule_name}",
                     weight=weight,
                     confidence=confidence,
                     contribution=contribution,
-                    note=str(
-                        anomaly.get("rationale", "Behavioral anomaly detected.")
-                    ),
+                    note=str(anomaly.get("rationale", "Behavioral anomaly detected.")),
                     evidence_refs=evidence_refs,
                     anomaly_ids=(anomaly_id,),
                     analysis_version=analysis_version,
