@@ -116,6 +116,7 @@ class Orchestrator:
                     target=state.target,
                     findings=state.meta["findings"],
                     observation_summaries=observation_summaries,
+                    scope=self.scope,
                 )
             except (TypeError, ValueError, KeyError) as exc:
                 state.transition("failed")
