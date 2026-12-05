@@ -118,6 +118,27 @@ def test_input_schema_version_is_required():
         BehavioralAnomalyEngine().analyze({"observations": []})
 
 
+def test_malformed_hostname_is_skipped_instead_of_becoming_an_empty_target():
+    payload = {
+        "schema_version": "1.0",
+        "observations": [
+            {
+                "target": ".",
+                "port": 443,
+                "protocol": "tcp",
+                "service": "https",
+                "state": "open",
+                "observed_at": "2026-12-01T10:00:00Z",
+                "source": "asset-discovery",
+                "evidence_ref": "ev-invalid-target",
+            }
+        ],
+    }
+    result = BehavioralAnomalyEngine().analyze(payload)
+    assert result["observations_analyzed"] == 0
+    assert result["observations_skipped"] == 1
+
+
 def test_custom_existing_rule_contract_can_be_used():
     custom = Rule(
         name="operator_defined_signal",
