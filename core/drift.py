@@ -74,9 +74,12 @@ def compute_surface_drift(
         for identity in (_endpoint_identity(f) for f in current_findings)
     }
 
-    sort_key = lambda identity: tuple(
-        "" if part is None else str(part).lower() for part in identity
-    )
+    def sort_key(
+        identity: tuple[str, str | None, int | str | None, str],
+    ) -> tuple[str, ...]:
+        return tuple(
+            "" if part is None else str(part).lower() for part in identity
+        )
     previous_keys = set(previous)
     current_keys = set(current)
     new_keys = sorted(current_keys - previous_keys, key=sort_key)
