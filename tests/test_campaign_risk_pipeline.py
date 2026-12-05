@@ -1,15 +1,12 @@
 """Offline end-to-end tests for campaign graph, anomaly, risk, and report flow."""
 
-from core.orchestrator import Orchestrator
-from core.scope import ScopeEnforcer, ScopeError
-from core.state import StateStore
-
-
 _TARGET = "app.example.test"
 _IP = "10.2.3.4"
 
 
-def _scope() -> ScopeEnforcer:
+def _scope():
+    from core.scope import ScopeEnforcer
+
     return ScopeEnforcer(
         allowed_cidrs=["10.0.0.0/8"],
         allowed_domains=["example.test"],
@@ -42,11 +39,10 @@ def test_campaign_to_report_preserves_graph_anomaly_risk_and_evidence(
 ):
     import json
 
-    scope = ScopeEnforcer(
-        allowed_cidrs=["10.0.0.0/8"],
-        allowed_domains=["example.test"],
-        ports=[443],
-    )
+    from core.orchestrator import Orchestrator
+    from core.state import StateStore
+
+    scope = _scope()
     monkeypatch.setattr(scope, "resolve_authorized_ips", lambda target: [_IP])
     observations = [
         _observation_summary(True, "2026-01-01T00:00:00Z", "collector-a"),
@@ -139,14 +135,13 @@ def test_empty_and_incomplete_observations_produce_a_valid_empty_analysis():
 
 
 def test_same_time_conflicting_observations_are_reported_as_contradictory():
-    import json
-
     from engine.campaign_pipeline import build_campaign_risk_report
 
     timestamp = "2026-01-01T00:00:00Z"
     report = build_campaign_risk_report(
         campaign_id="b" * 32,
         target=_TARGET,
+        scope=_scope(),
         findings=[
             {
                 "host": _TARGET,
@@ -174,6 +169,10 @@ def test_out_of_scope_campaign_is_refused_before_dns_or_socket_activity(
     tmp_path, monkeypatch
 ):
     import pytest
+
+    from core.orchestrator import Orchestrator
+    from core.scope import ScopeEnforcer, ScopeError
+    from core.state import StateStore
 
     calls: list[str] = []
 
