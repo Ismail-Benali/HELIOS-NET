@@ -279,50 +279,182 @@ def test_an_exploded_probe_failure_does_not_abort_the_sweep(monkeypatch, writers
 # --------------------------------------------------------------------------- #
 
 
+def _tunnel_scope() -> ScopeEnforcer:
+    return ScopeEnforcer(
+        allowed_cidrs=["10.1.0.0/24", "127.0.0.1/32"],
+        ports=[22, 80, 1080, 3389, 9050],
+    )
+
+
 def test_tunnel_request_is_a_host_port_line(monkeypatch, writers):
     _open_ok(monkeypatch, writers)
     result = asyncio.run(
         tunneled_scanner.tunneled_tcp_probe(
-            "10.1.0.5", 3389, proxy_host="127.0.0.1", proxy_port=1080
+            "10.1.0.5",
+            3389,
+            proxy_host="127.0.0.1",
+            proxy_port=1080,
+            scope=_tunnel_scope(),
         )
     )
 
     assert result["open"] is True
     assert result["tunneled"] is True
+    assert result["target"] == "10.1.0.5"
+    assert result["proxy"] == "127.0.0.1"
     assert writers[0].written == b"10.1.0.5:3389\n"
 
 
-def test_tunnel_dials_the_proxy_not_the_target(monkeypatch, writers):
-    """A tunnel must never connect straight to the internal target."""
+def test_tunnel_dials_only_the_authorized_proxy_ip(monkeypatch, writers):
     dialled: list[tuple] = []
+
+    async def fake_open_connection(host, port, **kwargs):
+        dialled.append((host, port))
+        writer = FakeWriter()
+        writers.append(writer)
+        return asyncio.StreamReader(), writer
+
+    monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
+    asyncio.run(
+        tunneled_scanner.tunneled_tcp_probe(
+            "10.1.0.5",
+            22,
+            proxy_host="127.0.0.1",
+            proxy_port=9050,
+            scope=_tunnel_scope(),
+        )
+    )
+    assert dialled == [("127.0.0.1", 9050)]
+
+
+def test_tunnel_pins_an_authorized_proxy_hostname_to_an_ip(monkeypatch):
+    dialled = []
+
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        assert host == "pivot.lab"
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.9", 0)),
+        ]
 
     async def fake_open_connection(host, port, **kwargs):
         dialled.append((host, port))
         return asyncio.StreamReader(), FakeWriter()
 
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
     monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
+    scope = ScopeEnforcer(
+        allowed_domains=["pivot.lab"],
+        allowed_cidrs=["10.1.0.0/24", "127.0.0.1/32"],
+        ports=[22, 1080],
+    )
+
     asyncio.run(
         tunneled_scanner.tunneled_tcp_probe(
-            "10.1.0.5", 22, proxy_host="pivot.local", proxy_port=9050
+            "10.1.0.5", 22, "pivot.lab", 1080, scope=scope
         )
     )
-    assert dialled == [("pivot.local", 9050)]
+
+    assert dialled == [("127.0.0.1", 1080)]
+
+
+def test_tunnel_frames_ipv6_destinations_with_brackets(monkeypatch, writers):
+    _open_ok(monkeypatch, writers)
+    scope = ScopeEnforcer(
+        allowed_cidrs=["2001:db8::/64", "127.0.0.1/32"],
+        ports=[22, 1080],
+    )
+
+    asyncio.run(
+        tunneled_scanner.tunneled_tcp_probe(
+            "2001:db8::5", 22, "127.0.0.1", 1080, scope=scope
+        )
+    )
+
+    assert writers[0].written == b"[2001:db8::5]:22\n"
+
+
+def test_tunnel_without_scope_performs_no_proxy_connection(monkeypatch):
+    calls = []
+
+    async def fake_open_connection(host, port, **kwargs):
+        calls.append((host, port))
+        return asyncio.StreamReader(), FakeWriter()
+
+    monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        asyncio.run(
+            tunneled_scanner.tunneled_tcp_probe("10.1.0.5", 22, "127.0.0.1", 1080)
+        )
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("target", "port", "proxy", "proxy_port"),
+    [
+        ("192.0.2.5", 22, "127.0.0.1", 1080),
+        ("10.1.0.5", 443, "127.0.0.1", 1080),
+        ("10.1.0.5", 22, "192.0.2.10", 1080),
+        ("10.1.0.5", 22, "127.0.0.1", 9999),
+    ],
+)
+def test_tunnel_rejects_out_of_scope_proxy_target_or_port_before_connect(
+    monkeypatch, target, port, proxy, proxy_port
+):
+    calls = []
+
+    async def fake_open_connection(host, port, **kwargs):
+        calls.append((host, port))
+        return asyncio.StreamReader(), FakeWriter()
+
+    monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
+    with pytest.raises(ScopeError):
+        asyncio.run(
+            tunneled_scanner.tunneled_tcp_probe(
+                target,
+                port,
+                proxy,
+                proxy_port,
+                scope=_tunnel_scope(),
+            )
+        )
+    assert calls == []
+
+
+def test_tunnel_rejects_hostname_targets_before_proxy_connection(monkeypatch):
+    calls = []
+
+    async def fake_open_connection(host, port, **kwargs):
+        calls.append((host, port))
+        return asyncio.StreamReader(), FakeWriter()
+
+    monkeypatch.setattr(asyncio, "open_connection", fake_open_connection)
+    scope = ScopeEnforcer(
+        allowed_domains=["internal.lab"],
+        allowed_cidrs=["10.1.0.0/24", "127.0.0.1/32"],
+        ports=[22, 1080],
+    )
+    with pytest.raises(ScopeError, match="pre-resolved IP literal"):
+        asyncio.run(
+            tunneled_scanner.tunneled_tcp_probe(
+                "internal.lab", 22, "127.0.0.1", 1080, scope=scope
+            )
+        )
+    assert calls == []
 
 
 def test_tunnel_reports_a_dead_proxy_as_closed(monkeypatch):
     _open_refused(monkeypatch)
-    result = asyncio.run(tunneled_scanner.tunneled_tcp_probe("10.1.0.5", 22))
+    result = asyncio.run(
+        tunneled_scanner.tunneled_tcp_probe(
+            "10.1.0.5", 22, "127.0.0.1", 1080, scope=_tunnel_scope()
+        )
+    )
     assert result["open"] is False
-    assert result["tunneled"] is True, "the attempt was still made through the tunnel"
+    assert result["tunneled"] is True
 
 
 def test_tunnel_sweep_only_returns_open_hosts(monkeypatch):
-    """The sweep is tested at the probe boundary.
-
-    The connection itself only ever reaches the proxy, so host-based decisions
-    have to be made where the target is still visible.
-    """
-
     async def fake_probe(target_host, target_port, proxy_host, proxy_port, **kwargs):
         return {
             "target": target_host,
@@ -334,7 +466,14 @@ def test_tunnel_sweep_only_returns_open_hosts(monkeypatch):
 
     monkeypatch.setattr(tunneled_scanner, "tunneled_tcp_probe", fake_probe)
     results = asyncio.run(
-        tunneled_scanner.tunneled_subnet_scan("10.1.0.", [22], concurrency=32)
+        tunneled_scanner.tunneled_subnet_scan(
+            "10.1.0.0/24",
+            [22],
+            proxy_host="127.0.0.1",
+            proxy_port=1080,
+            concurrency=32,
+            scope=_tunnel_scope(),
+        )
     )
 
     assert results == [
@@ -348,7 +487,84 @@ def test_tunnel_sweep_only_returns_open_hosts(monkeypatch):
     ]
 
 
-def test_tunnel_sweep_covers_a_quarter_of_a_class_c_network(monkeypatch):
+def test_tunnel_sweep_rejects_large_ipv6_network_before_expansion(monkeypatch):
+    calls = []
+
+    async def fake_probe(*args, **kwargs):
+        calls.append(args)
+        return {"open": True}
+
+    monkeypatch.setattr(tunneled_scanner, "tunneled_tcp_probe", fake_probe)
+    scope = ScopeEnforcer(
+        allowed_cidrs=["2001:db8::/32", "127.0.0.1/32"],
+        ports=[22, 1080],
+    )
+    with pytest.raises(ValueError, match="limit"):
+        asyncio.run(
+            tunneled_scanner.tunneled_subnet_scan(
+                "2001:db8::/64",
+                [22],
+                "127.0.0.1",
+                1080,
+                scope=scope,
+            )
+        )
+    assert calls == []
+
+
+def test_tunnel_sweep_enforces_task_budget_before_creating_tasks(monkeypatch):
+    calls = []
+
+    async def fake_probe(*args, **kwargs):
+        calls.append(args)
+        return {"open": True}
+
+    monkeypatch.setattr(tunneled_scanner, "tunneled_tcp_probe", fake_probe)
+    scope = ScopeEnforcer(
+        allowed_cidrs=["10.1.0.0/24", "127.0.0.1/32"],
+        ports=[],
+    )
+    with pytest.raises(ValueError, match="tasks; limit"):
+        asyncio.run(
+            tunneled_scanner.tunneled_subnet_scan(
+                "10.1.0.0/24",
+                list(range(1, 300)),
+                "127.0.0.1",
+                1080,
+                scope=scope,
+            )
+        )
+    assert calls == []
+
+
+def test_tunnel_sweep_requires_scope_and_validates_cidr_before_probing(monkeypatch):
+    calls = []
+
+    async def fake_probe(*args, **kwargs):
+        calls.append(args)
+        return {"open": True}
+
+    monkeypatch.setattr(tunneled_scanner, "tunneled_tcp_probe", fake_probe)
+    with pytest.raises(ScopeError, match="explicit ScopeEnforcer"):
+        asyncio.run(
+            tunneled_scanner.tunneled_subnet_scan(
+                "10.1.0.0/24", [22], "127.0.0.1", 1080
+            )
+        )
+    with pytest.raises(ScopeError):
+        asyncio.run(
+            tunneled_scanner.tunneled_subnet_scan(
+                "192.0.2.0/24",
+                [22],
+                "127.0.0.1",
+                1080,
+                scope=_tunnel_scope(),
+            )
+        )
+    assert calls == []
+
+
+def test_tunnel_sweep_covers_only_hosts_in_the_authorized_cidr(monkeypatch):
     seen: set[tuple] = set()
     proxies: set[tuple] = set()
 
@@ -360,7 +576,12 @@ def test_tunnel_sweep_covers_a_quarter_of_a_class_c_network(monkeypatch):
     monkeypatch.setattr(tunneled_scanner, "tunneled_tcp_probe", fake_probe)
     asyncio.run(
         tunneled_scanner.tunneled_subnet_scan(
-            "10.1.0.", [22, 3389], proxy_host="p.local", proxy_port=9050
+            "10.1.0.0/24",
+            [22, 3389],
+            proxy_host="127.0.0.1",
+            proxy_port=9050,
+            concurrency=32,
+            scope=_tunnel_scope(),
         )
     )
 
@@ -368,10 +589,9 @@ def test_tunnel_sweep_covers_a_quarter_of_a_class_c_network(monkeypatch):
     assert ("10.1.0.1", 22) in seen
     assert ("10.1.0.254", 3389) in seen
     assert not any(h.endswith(".0") or h.endswith(".255") for h, _ in seen)
-    assert proxies == {("p.local", 9050)}, "the pivot must be threaded to every probe"
+    assert proxies == {("127.0.0.1", 9050)}
 
 
-# --------------------------------------------------------------------------- #
 # fingerprint algorithms
 # --------------------------------------------------------------------------- #
 

@@ -124,7 +124,10 @@ def test_the_caller_port_list_reaches_the_go_core_not_its_own_default():
 
     seen: list[str] = []
 
-    def capture(target, port_arg="common", strict=False):
+    def capture(target, port_arg="common", strict=False, *, scope):
+        # Mirror the scoped Go bridge contract: the dispatcher must pass the
+        # campaign authorization object through to the native worker.
+        assert scope is not None
         seen.append(port_arg)
         return []
 

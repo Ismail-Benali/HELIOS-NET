@@ -200,6 +200,16 @@ func httpHost(host string, port int) string {
 	return net.JoinHostPort(host, strconv.Itoa(port))
 }
 
+// validateTargetIP enforces the internal-worker contract: Python must
+// authorize and pin the destination before it reaches Go. The Go dial boundary
+// accepts only IP literals and never performs hostname resolution.
+func validateTargetIP(target string) error {
+	if net.ParseIP(target) == nil {
+		return fmt.Errorf("target must be a pre-resolved IP literal")
+	}
+	return nil
+}
+
 // safeHostValue rejects targets that would let a crafted hostname inject a new
 // header line into the HTTP probe. Dialling would usually fail later, but the
 // request is built as a string, so this is checked before it is built.
@@ -621,8 +631,8 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
-	if !safeHostValue(targetIP) {
-		emitEnvelope("PARSE_ERROR", "target contains characters that cannot be dialled or probed", "goscan")
+	if err := validateTargetIP(targetIP); err != nil {
+		emitEnvelope("PARSE_ERROR", err.Error(), "goscan")
 		os.Exit(2)
 	}
 	ports := parsePorts(portArg)
@@ -698,8 +708,8 @@ func runServe() int {
 			_ = encoder.Encode(scanResponse{ID: req.ID, Error: "missing target"})
 			continue
 		}
-		if !safeHostValue(req.Target) {
-			_ = encoder.Encode(scanResponse{ID: req.ID, Error: "target contains unsafe characters"})
+		if err := validateTargetIP(req.Target); err != nil {
+			_ = encoder.Encode(scanResponse{ID: req.ID, Error: err.Error()})
 			continue
 		}
 		ports := parsePorts(req.Ports)
