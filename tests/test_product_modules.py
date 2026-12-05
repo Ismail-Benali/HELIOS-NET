@@ -632,6 +632,8 @@ def test_drift_from_an_empty_baseline_is_all_new():
 
 def test_briefing_reports_the_state_it_was_given():
     state = CampaignState(target="10.0.0.1")
+    state.transition("planning")
+    state.transition("scanning")
     state.transition("done")
     state.meta.update(
         {

@@ -208,6 +208,8 @@ def test_transition_to_the_same_status_is_a_no_op():
 @pytest.mark.parametrize("terminal", ["done", "failed", "aborted"])
 def test_terminal_statuses_stamp_completion(terminal):
     state = CampaignState(target="10.0.0.1")
+    state.transition("planning")
+    state.transition("scanning")
     assert state.completed_at is None
     state.transition(terminal)
     assert state.completed_at is not None
@@ -216,13 +218,115 @@ def test_terminal_statuses_stamp_completion(terminal):
 
 def test_non_terminal_status_does_not_stamp_completion():
     state = CampaignState(target="10.0.0.1")
+    state.transition("planning")
     state.transition("scanning")
     assert state.completed_at is None
+
+
+def test_valid_campaign_lifecycle_transitions_are_accepted():
+    state = CampaignState(target="10.0.0.1")
+    for status in ("planning", "scanning", "analyzing", "executing", "done"):
+        state.transition(status)
+    assert state.status == "done"
+    assert state.completed_at == pytest.approx(state.updated_at)
+
+
+@pytest.mark.parametrize("terminal", ["done", "failed", "aborted"])
+def test_terminal_states_cannot_transition_back_to_active_states(terminal):
+    state = CampaignState(target="10.0.0.1")
+    state.transition("planning")
+    state.transition("scanning")
+    state.transition(terminal)
+    stamp = state.updated_at
+
+    for active in ("planning", "scanning", "executing"):
+        with pytest.raises(ValueError, match="invalid campaign transition"):
+            state.transition(active)
+
+    assert state.status == terminal
+    assert state.updated_at == stamp
+
+
+@pytest.mark.parametrize("terminal_path", ["failed", "aborted"])
+def test_retry_is_an_explicit_transition_from_failed_or_aborted(terminal_path):
+    state = CampaignState(target="10.0.0.1")
+    if terminal_path == "failed":
+        state.transition("planning")
+        state.transition("failed")
+    else:
+        state.transition("aborted")
+
+    state.retry()
+
+    assert state.status == "planning"
+    assert state.completed_at is None
+    assert state.meta["retry_count"] == 1
+
+
+def test_successful_campaign_cannot_be_retried():
+    state = CampaignState(target="10.0.0.1")
+    state.transition("planning")
+    state.transition("scanning")
+    state.transition("done")
+
+    with pytest.raises(ValueError, match="only failed or aborted"):
+        state.retry()
+
+
+def test_persisted_state_rejects_unknown_status_and_wrong_field_types():
+    state = CampaignState(target="10.0.0.1")
+    valid = state.to_dict()
+
+    invalid_status = dict(valid, status="running")
+    invalid_meta = dict(valid, meta=[])
+    invalid_timestamp = dict(valid, updated_at="yesterday")
+    invalid_completion = dict(valid, completed_at=1.0)
+
+    for invalid in (
+        invalid_status,
+        invalid_meta,
+        invalid_timestamp,
+        invalid_completion,
+    ):
+        with pytest.raises(ValueError):
+            CampaignState.from_dict(invalid)
+
+
+def test_invalid_persisted_record_is_rejected_without_rewriting_file(tmp_path):
+    store = StateStore(tmp_path)
+    state = CampaignState(target="10.0.0.1")
+    store.save(state)
+    path = store._state_path(state.campaign_id)
+
+    invalid = state.to_dict()
+    invalid["status"] = "not-a-state"
+    path.write_text(json.dumps(invalid), encoding="utf-8")
+    before = path.read_bytes()
+
+    with pytest.raises(ValueError, match="invalid persisted campaign status"):
+        store.load(state.campaign_id)
+
+    assert path.read_bytes() == before
+
+
+def test_save_rejects_invalid_state_without_overwriting_existing_file(tmp_path):
+    store = StateStore(tmp_path)
+    state = CampaignState(target="10.0.0.1")
+    store.save(state)
+    path = store._state_path(state.campaign_id)
+    before = path.read_bytes()
+
+    state.status = "done"  # terminal state without a completion timestamp
+    with pytest.raises(ValueError, match="requires completed_at"):
+        store.save(state)
+
+    assert path.read_bytes() == before
 
 
 def test_state_survives_a_disk_round_trip(tmp_path):
     store = StateStore(tmp_path)
     state = CampaignState(target="  10.0.0.1  ")
+    state.transition("planning")
     state.transition("scanning")
     state.meta["findings_count"] = 3
     state.meta["nested"] = {"a": [1, 2, {"b": True}]}
