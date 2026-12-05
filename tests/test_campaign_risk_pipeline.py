@@ -36,12 +36,15 @@ def _observation_summary(state: bool, observed_at: str, source: str) -> dict:
     }
 
 
-def test_campaign_to_report_preserves_graph_anomaly_risk_and_evidence(tmp_path):
+def test_campaign_to_report_preserves_graph_anomaly_risk_and_evidence(
+    tmp_path, monkeypatch
+):
     scope = ScopeEnforcer(
         allowed_cidrs=["10.0.0.0/8"],
         allowed_domains=["example.test"],
         ports=[443],
     )
+    monkeypatch.setattr(scope, "resolve_authorized_ips", lambda target: [_IP])
     observations = [
         _observation_summary(True, "2026-01-01T00:00:00Z", "collector-a"),
         _observation_summary(False, "2026-01-01T00:01:00Z", "collector-b"),
