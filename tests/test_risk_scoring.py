@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
+
+from engine.anomalies import BehavioralAnomalyEngine
 
 from engine.risk import DEFAULT_CONFIDENCE, RiskScorer
 from engine.verdict import Rule
@@ -191,3 +196,28 @@ def test_legacy_finding_only_factor_shape_is_unchanged():
         "evidence",
         "scoring_version",
     }
+
+
+def test_risk_scorer_accepts_real_anomaly_engine_output():
+    fixture_path = (
+        Path(__file__).parent / "fixtures" / "behavioral_anomalies" / "flapping.json"
+    )
+    observations = json.loads(fixture_path.read_text(encoding="utf-8"))
+    anomaly_result = BehavioralAnomalyEngine().analyze(observations)
+    finding = {
+        "host": "API.EXAMPLE.TEST.",
+        "port": 443,
+        "protocol": "TCP",
+        "confidence": 1.0,
+    }
+
+    result = RiskScorer([]).assess(
+        finding, anomaly_result=anomaly_result
+    ).to_dict()
+
+    assert result["score"] == 52
+    assert result["factors"][0]["evidence_refs"] == [
+        "ev-flap-1",
+        "ev-flap-2",
+        "ev-flap-3",
+    ]
