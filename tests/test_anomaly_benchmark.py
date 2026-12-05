@@ -3,12 +3,7 @@
 def _corpus_path():
     from pathlib import Path
 
-    return (
-        Path(__file__).parent
-        / "fixtures"
-        / "anomaly_benchmark"
-        / "v1.json"
-    )
+    return Path(__file__).parent / "fixtures" / "anomaly_benchmark" / "v1.json"
 
 
 def test_labeled_corpus_metrics_and_confusion_matrix_are_reproducible():
