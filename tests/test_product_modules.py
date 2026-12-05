@@ -625,6 +625,104 @@ def test_drift_from_an_empty_baseline_is_all_new():
     assert len(report["new_assets"]) == 1
 
 
+def test_drift_detects_a_changed_ip_for_the_same_hostname_and_port():
+    previous = [{"host": "app.example.test", "ip": "10.0.0.1", "port": 443}]
+    current = [{"host": "app.example.test", "ip": "10.0.0.2", "port": 443}]
+
+    report = compute_surface_drift(previous, current)
+
+    assert report["drift_detected"] is True
+    assert report["new_assets"] == [
+        {
+            "host": "app.example.test",
+            "port": 443,
+            "protocol": "tcp",
+            "ip": "10.0.0.2",
+        }
+    ]
+    assert report["removed_assets"] == [
+        {
+            "host": "app.example.test",
+            "port": 443,
+            "protocol": "tcp",
+            "ip": "10.0.0.1",
+        }
+    ]
+
+
+def test_drift_tracks_multiple_ips_for_one_hostname_independently():
+    previous = [{"host": "app.example.test", "ip": "10.0.0.1", "port": 443}]
+    current = [
+        {"host": "app.example.test", "ip": "10.0.0.1", "port": 443},
+        {"host": "app.example.test", "ip": "10.0.0.2", "port": 443},
+    ]
+
+    report = compute_surface_drift(previous, current)
+
+    assert len(report["stable_assets"]) == 1
+    assert report["stable_assets"][0]["ip"] == "10.0.0.1"
+    assert len(report["new_assets"]) == 1
+    assert report["new_assets"][0]["ip"] == "10.0.0.2"
+    assert report["removed_assets"] == []
+
+
+def test_historical_findings_without_ip_remain_deterministic():
+    previous = [
+        {"host": "APP.EXAMPLE.TEST.", "port": "443"},
+        {"host": "10.0.0.7", "port": 22},
+    ]
+    current = [
+        {"host": "app.example.test", "port": 443, "service": "nginx"},
+        {"host": "10.0.0.7", "ip": "10.0.0.7", "port": 22},
+    ]
+
+    first = compute_surface_drift(previous, current)
+    second = compute_surface_drift(list(reversed(previous)), list(reversed(current)))
+
+    assert first == second
+    assert first["drift_detected"] is False
+    assert len(first["stable_assets"]) == 2
+
+
+def test_protocol_is_part_of_drift_identity_but_service_fingerprint_is_not():
+    previous = [
+        {
+            "host": "app.example.test",
+            "ip": "10.0.0.1",
+            "port": 53,
+            "protocol": "udp",
+            "service": "dns",
+        }
+    ]
+    same_endpoint_new_fingerprint = [
+        {
+            "host": "app.example.test",
+            "ip": "10.0.0.1",
+            "port": 53,
+            "protocol": "UDP",
+            "service": "dns-over-tls",
+        }
+    ]
+    changed_transport = [
+        {
+            "host": "app.example.test",
+            "ip": "10.0.0.1",
+            "port": 53,
+            "protocol": "tcp",
+            "service": "dns",
+        }
+    ]
+
+    stable = compute_surface_drift(previous, same_endpoint_new_fingerprint)
+    changed = compute_surface_drift(previous, changed_transport)
+
+    assert stable["drift_detected"] is False
+    assert len(stable["stable_assets"]) == 1
+    assert changed["drift_detected"] is True
+    assert changed["new_assets"][0]["protocol"] == "tcp"
+    assert changed["removed_assets"][0]["protocol"] == "udp"
+
+
 # --------------------------------------------------------------------------- #
 # executive briefing
 # --------------------------------------------------------------------------- #
