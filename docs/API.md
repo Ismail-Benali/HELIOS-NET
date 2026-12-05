@@ -2,7 +2,8 @@
 
 This guide describes the contracts implemented by the current source tree. The
 polyglot component map and native-core health model are documented in
-[Architecture](Architecture.md). The scope boundary is specified in
+[Architecture](Architecture.md). Deterministic behavioral analysis is specified in
+[Behavioral Anomaly Analysis](BEHAVIORAL-ANOMALIES.md). The scope boundary is specified in
 [Scope Enforcement](SCOPE-ENFORCEMENT.md), and the byte-level process protocol
 is specified in [IPC Contract](IPC-CONTRACT.md).
 
@@ -11,7 +12,7 @@ is specified in [IPC Contract](IPC-CONTRACT.md).
 | Component | Responsibility | Boundary |
 |---|---|---|
 | `core/` | Campaign lifecycle, policy checks, planning, state, WAL, bridges | Owns orchestration and policy decisions |
-| `engine/` | Asset graph, algorithms, verdicts, scanning utilities | Consumes findings; graph analysis itself is network-free |
+| `engine/` | Asset graph, algorithms, verdicts, behavioral analysis, scanning utilities | Consumes findings and recorded evidence; analysis itself is network-free |
 | `modules/` | Discovery, asset metadata, recon, collection and extension runners | Must receive the campaign scope context before network work |
 | `transport/goscan/` | Go TCP discovery worker | Process boundary; UTF-8 NDJSON |
 | `transport/c_core/` | C signature/fingerprint core | Line-oriented JSON process interface or in-process shared-library FFI |
@@ -51,6 +52,16 @@ Rules for module authors:
 This in-process runner contract is not a claim that every Python module is an
 independent stdin/stdout executable. Native process protocols are defined
 separately below.
+
+## Behavioral anomaly analysis
+
+`engine.anomalies.BehavioralAnomalyEngine` consumes versioned, timestamped
+observations with stable evidence references. It reuses the existing
+`engine.verdict.Rule` contract and can adapt service observations from the
+typed asset graph through `observations_from_graph()`. It is offline and does
+not authorize targets or perform network operations. See
+[BEHAVIORAL-ANOMALIES.md](BEHAVIORAL-ANOMALIES.md) for the input/output
+contract, built-in rules, confidence semantics, and false-positive limitations.
 
 ## Standardized Error Envelope (SEE)
 
