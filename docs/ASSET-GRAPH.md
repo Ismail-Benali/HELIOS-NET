@@ -1,5 +1,11 @@
 # Typed Asset Graph Contract
 
+DNS responses accepted by `EliteDNSResolver.resolve()` are tied to the
+outstanding query: the UDP source address and port must match the selected
+nameserver, the transaction ID must match, and the question name, type, and
+class must match the request. Truncated, malformed, unsolicited, or mismatched
+responses are discarded and are not cached as positive answers.
+
 ## Purpose and boundary
 
 `engine.graph.model.TypedAssetGraph` is a network-free normalization layer for
