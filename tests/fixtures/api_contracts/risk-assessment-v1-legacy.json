@@ -1,0 +1,30 @@
+{
+  "score": 90,
+  "severity": "critical",
+  "confidence": 1.0,
+  "factors": [
+    {
+      "rule": "open_service",
+      "weight": 0.8,
+      "confidence": 1.0,
+      "contribution": 0.8,
+      "note": "A sensitive service is exposed.",
+      "evidence_refs": ["host", "port", "service"]
+    },
+    {
+      "rule": "plaintext_telnet_risk",
+      "weight": 0.5,
+      "confidence": 1.0,
+      "contribution": 0.5,
+      "note": "Telnet is an unencrypted remote access service.",
+      "evidence_refs": ["host", "port", "service"]
+    }
+  ],
+  "evidence": {
+    "host": "192.0.2.10",
+    "port": 23,
+    "service": "telnet",
+    "open": true
+  },
+  "scoring_version": "1.0"
+}
