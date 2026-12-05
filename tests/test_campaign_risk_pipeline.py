@@ -197,3 +197,34 @@ def test_out_of_scope_campaign_is_refused_before_dns_or_socket_activity(
         orchestrator.run_campaign("192.0.2.10")
 
     assert calls == []
+
+
+def test_pipeline_rejects_out_of_scope_evidence_before_report_assembly():
+    import pytest
+
+    from core.scope import ScopeError
+    from engine.campaign_pipeline import build_campaign_risk_report
+
+    with pytest.raises(ScopeError, match="outside the authorized scope"):
+        build_campaign_risk_report(
+            campaign_id="c" * 32,
+            target=_TARGET,
+            scope=_scope(),
+            findings=[],
+            observation_summaries=[
+                {
+                    "observed_at": "2026-01-01T00:00:00Z",
+                    "summary": {
+                        "findings": [
+                            {
+                                "host": "outside.example.net",
+                                "ip": "192.0.2.10",
+                                "port": 443,
+                                "service": "https",
+                                "open": True,
+                            }
+                        ]
+                    },
+                }
+            ],
+        )
