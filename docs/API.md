@@ -74,7 +74,7 @@ provenance in additive factor fields. Duplicate anomaly IDs and duplicate
 (rule, evidence-reference) pairs do not increase the score. See
 [Risk Scoring](RISK-SCORING.md) for aggregation semantics and examples.
 
-## Standardized Error Envelope (SEE)
+## Evidence correlation\n\n`engine.evidence_correlation.EvidenceCorrelationEngine.correlate(graph, window_seconds=300)`\naccepts an existing `TypedAssetGraph` and returns a versioned `schema_version: "1.0"`\ncorrelation document. It compares evidence only after typed asset or relationship\nidentity has already been established by the graph; it does not join separate\nsubjects from matching hostnames, timestamps, or banner attributes.\n\nOutput preserves original evidence IDs, sources, timestamps, references, and\nattributes. It reports exact evidence IDs reused across graph subjects,\ncross-source corroboration when independent sources agree on shared attributes\ninside the configured UTC time window, and conflicting observations when\nshared attributes disagree at the same UTC instant. Same-source observations\nare not described as independent corroboration. The engine does not mutate the\ninput graph and performs no network activity. `window_seconds` is bounded to\n0–2,592,000 seconds.\n\n## Standardized Error Envelope (SEE)
 
 A native component reports a machine-readable failure on stderr as one JSON
 object per line:
