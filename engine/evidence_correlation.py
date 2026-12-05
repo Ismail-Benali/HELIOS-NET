@@ -96,9 +96,9 @@ class EvidenceCorrelationEngine:
             for evidence_id, evidence in subject["evidence"].items():
                 record = evidence.to_dict()
                 observed = _timestamp(record["observed_at"])
-                record["observed_at_utc"] = (
-                    observed.isoformat(timespec="microseconds").replace("+00:00", "Z")
-                )
+                record["observed_at_utc"] = observed.isoformat(
+                    timespec="microseconds"
+                ).replace("+00:00", "Z")
                 records.append(record)
                 occurrences.setdefault(evidence_id, []).append(
                     {"subject_kind": subject["kind"], "subject_id": subject["id"]}
