@@ -40,6 +40,7 @@ class Orchestrator:
             "timestamps": {},
             "findings": [],
             "reports": [],
+            "observation_summaries": [],
             "meta": {},
             "scope": self.scope,
             "scope_ports": list(self.scope.ports),
@@ -63,6 +64,7 @@ class Orchestrator:
             "timestamps": {},
             "findings": [],
             "reports": [],
+            "observation_summaries": [],
             "meta": {},
             "scope": self.scope,
             "scope_ports": list(self.scope.ports),
@@ -96,11 +98,41 @@ class Orchestrator:
             self.store.log_event(state, "campaign_failed", error=str(exc))
             raise
 
-        state.transition("done")
-        state.meta["findings_count"] = len(self._context.get("findings", []))
-        state.meta["report_count"] = len(self._context.get("reports", []))
+        state.transition("analyzing")
+        state.meta["findings"] = list(self._context.get("findings", []))
+        state.meta["reports"] = list(self._context.get("reports", []))
+        state.meta["findings_count"] = len(state.meta["findings"])
+        state.meta["report_count"] = len(state.meta["reports"])
         state.meta["plan"] = plan_hash
         self._finalize_graph(state)
+
+        observation_summaries = self._context.get("observation_summaries", [])
+        if observation_summaries:
+            try:
+                from engine.campaign_pipeline import build_campaign_risk_report
+
+                state.meta["risk_report"] = build_campaign_risk_report(
+                    campaign_id=state.campaign_id,
+                    target=state.target,
+                    findings=state.meta["findings"],
+                    observation_summaries=observation_summaries,
+                    scope=self.scope,
+                )
+            except (TypeError, ValueError, KeyError) as exc:
+                state.transition("failed")
+                self.store.save(state)
+                self.store.log_event(state, "campaign_analysis_failed", error=str(exc))
+                raise
+            self.store.log_event(
+                state,
+                "campaign_analysis_done",
+                anomalies=len(
+                    state.meta["risk_report"]["analysis"]["anomaly_result"]["anomalies"]
+                ),
+                assessments=len(state.meta["risk_report"]["risk_assessments"]),
+            )
+
+        state.transition("done")
         self.store.save(state)
         self.store.log_event(
             state, "campaign_done", findings=state.meta["findings_count"]
