@@ -1,7 +1,5 @@
 """Offline end-to-end tests for campaign graph, anomaly, risk, and report flow."""
 
-from __future__ import annotations
-
 import json
 
 import pytest
