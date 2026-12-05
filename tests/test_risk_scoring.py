@@ -210,9 +210,7 @@ def test_risk_scorer_accepts_real_anomaly_engine_output():
         "confidence": 1.0,
     }
 
-    result = RiskScorer([]).assess(
-        finding, anomaly_result=anomaly_result
-    ).to_dict()
+    result = RiskScorer([]).assess(finding, anomaly_result=anomaly_result).to_dict()
 
     assert result["score"] == 52
     assert result["factors"][0]["evidence_refs"] == [
