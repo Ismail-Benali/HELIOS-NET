@@ -1,5 +1,6 @@
 """Quality benchmark regression tests for the labeled synthetic corpus."""
 
+
 def _corpus_path():
     from pathlib import Path
 
