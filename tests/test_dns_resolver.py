@@ -39,12 +39,22 @@ def build_response(
     ancount: int | None = None,
     qdcount: int = 1,
     truncation: bytes = b"",
+    *,
+    tx_id: int = 0x1234,
+    question_name: str | None = None,
+    qtype: int = 1,
+    qclass: int = 1,
+    flags: int | None = None,
 ) -> bytes:
-    """A minimal but well-formed A-record response."""
-    flags = 0x8180 | (rcode & 0x000F)
+    """A minimal DNS response with configurable identity fields."""
+    response_flags = 0x8180 | (rcode & 0x000F) if flags is None else flags
     count = len(addresses) if ancount is None else ancount
-    header = struct.pack("!HHHHHH", 0x1234, flags, qdcount, count, 0, 0)
-    body = encode_name(domain) + struct.pack("!HH", 1, 1) if qdcount else b""
+    header = struct.pack("!HHHHHH", tx_id, response_flags, qdcount, count, 0, 0)
+    body = (
+        encode_name(question_name or domain) + struct.pack("!HH", qtype, qclass)
+        if qdcount
+        else b""
+    )
 
     for address in addresses:
         body += b"\xc0\x0c"  # pointer to the question name
@@ -130,6 +140,107 @@ def test_a_valid_a_response_yields_its_addresses():
     resolver = EliteDNSResolver()
     packet = build_response("example.test", ["93.184.216.34", "93.184.216.35"])
     assert resolver._parse_response(packet) == ["93.184.216.34", "93.184.216.35"]
+
+
+def test_response_identity_requires_the_query_transaction_and_question():
+    resolver = EliteDNSResolver()
+    expected = {
+        "expected_id": 0x1234,
+        "expected_name": "example.test",
+        "expected_qtype": 1,
+        "expected_qclass": 1,
+    }
+    valid = build_response("example.test", ["10.0.0.7"])
+    assert resolver.parse_records(valid, **expected)
+
+    wrong_id = build_response("example.test", ["10.0.0.7"], tx_id=0x1235)
+    wrong_name = build_response(
+        "example.test", ["10.0.0.7"], question_name="other.test"
+    )
+    wrong_type = build_response("example.test", ["10.0.0.7"], qtype=28)
+    wrong_class = build_response("example.test", ["10.0.0.7"], qclass=3)
+
+    for packet in (wrong_id, wrong_name, wrong_type, wrong_class):
+        assert resolver.parse_records(packet, **expected) == []
+
+
+def test_truncated_dns_response_is_rejected():
+    resolver = EliteDNSResolver()
+    packet = build_response(
+        "example.test", ["10.0.0.7"], flags=0x8380
+    )  # QR + TC + RD + RA
+    assert resolver.parse_records(
+        packet,
+        expected_id=0x1234,
+        expected_name="example.test",
+        expected_qtype=1,
+    ) == []
+
+
+def test_response_from_a_different_nameserver_is_rejected(monkeypatch):
+    import socket
+
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"])
+    query = resolver._build_edns_query("example.test")
+    tx_id = struct.unpack("!H", query[:2])[0]
+    response = build_response("example.test", ["10.0.0.7"], tx_id=tx_id)
+
+    class FakeSocket:
+        def __init__(self, *args):
+            self.destination = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def settimeout(self, timeout):
+            self.timeout = timeout
+
+        def sendto(self, payload, destination):
+            self.destination = destination
+
+        def recvfrom(self, size):
+            return response, ("192.0.2.54", 53)
+
+    monkeypatch.setattr(socket, "socket", FakeSocket)
+    assert resolver._query_sync(
+        "192.0.2.53", query, "example.test", 1
+    ) == []
+
+
+def test_response_from_the_configured_nameserver_is_accepted(monkeypatch):
+    import socket
+
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"])
+    query = resolver._build_edns_query("example.test")
+    tx_id = struct.unpack("!H", query[:2])[0]
+    response = build_response("example.test", ["10.0.0.7"], tx_id=tx_id)
+
+    class FakeSocket:
+        def __init__(self, *args):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def settimeout(self, timeout):
+            self.timeout = timeout
+
+        def sendto(self, payload, destination):
+            self.destination = destination
+
+        def recvfrom(self, size):
+            return response, ("192.0.2.53", 53)
+
+    monkeypatch.setattr(socket, "socket", FakeSocket)
+    assert resolver._query_sync(
+        "192.0.2.53", query, "example.test", 1
+    ) == ["10.0.0.7"]
 
 
 def test_a_truncated_packet_is_rejected_not_crashed():
@@ -235,6 +346,19 @@ def test_all_nameservers_failing_returns_nothing(monkeypatch):
 
     assert asyncio.run(resolver.resolve("example.test")) == []
     assert calls == ["1.1.1.1", "8.8.8.8"]
+
+
+def test_failed_or_unvalidated_answers_are_not_cached(monkeypatch):
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"])
+    calls: list[str] = []
+    _with_fake_transport(monkeypatch, {}, calls)
+
+    async def scenario() -> None:
+        await resolver.resolve("example.test")
+        await resolver.resolve("example.test")
+
+    asyncio.run(scenario())
+    assert calls == ["192.0.2.53", "192.0.2.53"]
 
 
 def test_a_repeat_lookup_is_served_from_the_cache(monkeypatch):
