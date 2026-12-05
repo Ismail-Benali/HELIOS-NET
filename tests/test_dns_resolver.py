@@ -169,12 +169,15 @@ def test_truncated_dns_response_is_rejected():
     packet = build_response(
         "example.test", ["10.0.0.7"], flags=0x8380
     )  # QR + TC + RD + RA
-    assert resolver.parse_records(
-        packet,
-        expected_id=0x1234,
-        expected_name="example.test",
-        expected_qtype=1,
-    ) == []
+    assert (
+        resolver.parse_records(
+            packet,
+            expected_id=0x1234,
+            expected_name="example.test",
+            expected_qtype=1,
+        )
+        == []
+    )
 
 
 def test_response_from_a_different_nameserver_is_rejected(monkeypatch):
@@ -205,9 +208,7 @@ def test_response_from_a_different_nameserver_is_rejected(monkeypatch):
             return response, ("192.0.2.54", 53)
 
     monkeypatch.setattr(socket, "socket", FakeSocket)
-    assert resolver._query_sync(
-        "192.0.2.53", query, "example.test", 1
-    ) == []
+    assert resolver._query_sync("192.0.2.53", query, "example.test", 1) == []
 
 
 def test_response_from_the_configured_nameserver_is_accepted(monkeypatch):
@@ -238,9 +239,7 @@ def test_response_from_the_configured_nameserver_is_accepted(monkeypatch):
             return response, ("192.0.2.53", 53)
 
     monkeypatch.setattr(socket, "socket", FakeSocket)
-    assert resolver._query_sync(
-        "192.0.2.53", query, "example.test", 1
-    ) == ["10.0.0.7"]
+    assert resolver._query_sync("192.0.2.53", query, "example.test", 1) == ["10.0.0.7"]
 
 
 def test_a_truncated_packet_is_rejected_not_crashed():
