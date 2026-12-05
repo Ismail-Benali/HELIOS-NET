@@ -100,6 +100,19 @@ are used as references, retaining traceability to the source observation.
 - A finding's evidence reference establishes provenance, not independent
   verification. Analysts should inspect the referenced source records.
 
+## CLI usage
+
+Analyze a saved typed graph (exported by `helios assets --graph-output`) or a
+versioned observations bundle without network activity:
+
+```console
+helios anomalies --input assets.json --json-output anomalies.json
+```
+
+For a raw observations bundle, the same command accepts the v1 JSON input
+contract described above. The command prints a concise terminal summary and
+can write the complete versioned result to a JSON file.
+
 ## Scope enforcement
 
 Scope authorization remains the responsibility of the existing campaign
