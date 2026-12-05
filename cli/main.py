@@ -524,7 +524,7 @@ def cmd_anomalies(args: Any) -> int:
         try:
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text(
-                json.dumps(result, ensure_ascii=False, indent=2) + "\\n",
+                json.dumps(result, ensure_ascii=False, indent=2) + "\n",
                 encoding="utf-8",
             )
         except OSError as exc:
