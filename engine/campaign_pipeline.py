@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.scope import ScopeEnforcer
 from engine.anomalies import BehavioralAnomalyEngine, observations_from_graph
 from engine.graph.model import TypedAssetGraph
 from engine.risk import RiskScorer
@@ -18,6 +19,7 @@ def build_campaign_risk_report(
     target: str,
     findings: list[dict[str, Any]],
     observation_summaries: list[dict[str, Any]],
+    scope: ScopeEnforcer,
 ) -> dict[str, Any]:
     """Build a serializable evidence-backed report without network activity.
 
@@ -38,6 +40,22 @@ def build_campaign_risk_report(
         not isinstance(item, dict) for item in observation_summaries
     ):
         raise TypeError("observation_summaries must be a list of objects")
+    if not isinstance(scope, ScopeEnforcer):
+        raise TypeError("scope must be a ScopeEnforcer")
+
+    def enforce_finding_scope(finding: dict[str, Any]) -> None:
+        host = finding.get("host") or finding.get("target")
+        address = finding.get("ip")
+        port = finding.get("port")
+        if isinstance(host, str) and host.strip():
+            scope.check(host)
+        if isinstance(address, str) and address.strip():
+            scope.check(address)
+        if isinstance(port, int) and not isinstance(port, bool):
+            scope.check_ports([port])
+
+    for finding in findings:
+        enforce_finding_scope(finding)
 
     graph = TypedAssetGraph()
     skipped_observations = 0
@@ -51,6 +69,11 @@ def build_campaign_risk_report(
             raise ValueError(
                 f"observation_summaries[{index}].observed_at must be explicit"
             )
+        rows = summary.get("findings", [])
+        if isinstance(rows, list):
+            for row in rows:
+                if isinstance(row, dict):
+                    enforce_finding_scope(row)
         partial, skipped = ingest_discovery_summary(
             summary,
             observed_at=observed_at,
