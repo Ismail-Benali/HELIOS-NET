@@ -40,9 +40,10 @@ indexed diagnostics. Each anomaly includes a stable ID, rule name, endpoint,
 score, severity, confidence, rationale, confidence rationale, normalized
 observation timestamps, evidence references and analysis version.
 
-The score is the rule's configured weight multiplied by 100. It is a
-prioritization value, not CVSS, a calibrated probability, or proof of a
-vulnerability. Confidence is a fixed, documented rule-engine confidence
+The score is the rule's configured weight multiplied by 100. Severity bands
+are low (0-39), medium (40-69), and high (70-100); each result includes the
+band rationale. The score is a prioritization value, not CVSS, a calibrated
+probability, or proof of a vulnerability. Confidence is a fixed, documented rule-engine confidence
 (default 0.8), not a statistical estimate. Consumers must not interpret it as
 a probability of compromise.
 
