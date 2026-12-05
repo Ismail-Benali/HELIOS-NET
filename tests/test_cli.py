@@ -152,7 +152,7 @@ def test_recover_reports_a_missing_campaign_and_fails(capsys, monkeypatch, data_
     code = cli.cmd_recover(_args(campaign_id="0" * 32, data=data_dir))
 
     assert code == 1, "a missing campaign is an error the caller can branch on"
-    assert "nope" in capsys.readouterr().out
+    assert "0" * 32 in capsys.readouterr().out
 
 
 def test_recover_rejects_invalid_campaign_id_without_path_access(
