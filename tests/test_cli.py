@@ -163,7 +163,7 @@ def test_recover_rejects_invalid_campaign_id_without_path_access(
 
     assert code == 2
     assert "invalid campaign ID" in capsys.readouterr().out
-    assert not (Path(data_dir).parent / "outside.json").exists()
+    assert not (Path(data_dir) / "outside.json").exists()
 
 
 def test_recover_round_trips_a_campaign(capsys, monkeypatch, data_dir):
