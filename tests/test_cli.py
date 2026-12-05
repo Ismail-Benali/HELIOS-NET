@@ -80,6 +80,7 @@ def test_every_documented_subcommand_is_registered():
     names = set(actions[0].choices)
     assert {
         "recon",
+        "anomalies",
         "judge",
         "probe",
         "assets",
@@ -146,6 +147,54 @@ def test_recon_writes_a_recoverable_campaign(capsys, monkeypatch, data_dir):
     assert states[0].target == "10.0.0.1"
     assert states[0].status == "done"
 
+
+
+def test_anomalies_command_analyzes_typed_graph_and_exports_json(
+    capsys, tmp_path
+):
+    from engine.graph.model import Evidence, TypedAssetGraph
+
+    graph = TypedAssetGraph()
+    host = graph.add_asset("host", "api.example.test")
+    service = graph.add_asset(
+        "service",
+        "tcp/443/https",
+        metadata={"protocol": "tcp", "port": 443, "name": "https"},
+    )
+    for day, is_open in ((1, True), (2, False), (3, True)):
+        evidence = Evidence(
+            source="asset-discovery",
+            observed_at=f"2026-12-0{day}T10:00:00Z",
+            reference="campaign:cli-test",
+            attributes={"open": is_open},
+        )
+        graph.add_relationship(host, service, "hosts_service", evidence=evidence)
+
+    input_path = tmp_path / "graph.json"
+    output_path = tmp_path / "anomalies.json"
+    input_path.write_text(graph.to_json(), encoding="utf-8")
+
+    code = cli.cmd_anomalies(
+        _args(input=str(input_path), json_output=str(output_path))
+    )
+
+    assert code == 0
+    output = capsys.readouterr().out
+    assert "BEHAVIORAL ANOMALIES" in output
+    assert "service_state_flapping" in output
+    result = json.loads(output_path.read_text(encoding="utf-8"))
+    assert result["anomalies"][0]["evidence_refs"]
+    assert result["anomalies"][0]["score"] == 65
+
+
+def test_anomalies_command_rejects_invalid_input_without_network(
+    capsys, tmp_path
+):
+    input_path = tmp_path / "invalid.json"
+    input_path.write_text('{"schema_version":"wrong","observations":[]}', encoding="utf-8")
+    code = cli.cmd_anomalies(_args(input=str(input_path), json_output=None))
+    assert code == 2
+    assert "behavioral analysis failed" in capsys.readouterr().out
 
 def test_recover_reports_a_missing_campaign_and_fails(capsys, monkeypatch, data_dir):
     _stub_orchestrator(monkeypatch)
