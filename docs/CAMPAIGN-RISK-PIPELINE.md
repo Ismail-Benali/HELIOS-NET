@@ -1,0 +1,67 @@
+# Campaign-to-Risk Report Pipeline
+
+The campaign orchestrator can assemble an evidence-backed risk report after its
+collection steps finish. The analysis stage is offline: it consumes observations
+already gathered by campaign runners and does not resolve names, open sockets,
+or contact targets.
+
+## Runner contract
+
+Runners may append normalized findings to `context["findings"]` and provide
+observation bundles in `context["observation_summaries"]`. Each bundle has this
+shape:
+
+```json
+{
+  "observed_at": "2026-01-01T00:00:00Z",
+  "reference": "collector-run:42",
+  "summary": {
+    "source": "service-collector",
+    "findings": [
+      {
+        "host": "app.example.test",
+        "ip": "10.2.3.4",
+        "port": 443,
+        "service": "https",
+        "open": true,
+        "source": "service-collector"
+      }
+    ]
+  }
+}
+```
+
+Timestamps must be timezone-aware ISO-8601 values. Each summary describes
+already-collected evidence. The pipeline checks each supplied host, IP address,
+and port against the campaign ScopeEnforcer before ingesting it. Incomplete
+observations are skipped by the graph-ingest adapter and counted.
+
+## Analysis stages
+
+1. Preserve campaign findings and module reports in the campaign state.
+2. Merge the collected summaries into the canonical typed asset graph, retaining
+   evidence IDs, source labels, timestamps, and references.
+3. Derive behavioral observations from graph evidence and run the deterministic
+   anomaly engine.
+4. Pass endpoint-matched anomalies into RiskScorer. Unmatched endpoints do not
+   receive those anomaly-derived factors.
+5. Store the JSON-serializable result in
+   `CampaignState.meta["risk_report"]`.
+
+The campaign lifecycle advances through `analyzing` before it reaches `done`.
+If the analysis rejects invalid or out-of-scope evidence, the campaign is
+persisted as failed instead of silently emitting a partial risk report.
+
+## Report and limitations
+
+The report contains graph counts, observation diagnostics, anomaly records,
+risk scores, severity, factor rationale, anomaly IDs, and evidence references.
+It is included in the normal campaign JSON export:
+
+```bash
+helios export <campaign-id> --format json
+```
+
+Risk scores are deterministic prioritization heuristics, not calibrated
+probabilities. Different collector source labels do not prove statistical
+independence. Results only describe the evidence supplied to the campaign.
