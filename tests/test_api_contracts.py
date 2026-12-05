@@ -247,7 +247,6 @@ def test_v1_schema_rejects_missing_versions_and_invalid_ports():
     assert list(validator.iter_errors(invalid_port))
 
 
-
 def test_v1_schema_accepts_case_insensitive_normalized_protocols():
     from engine.anomalies import BehavioralAnomalyEngine
 
