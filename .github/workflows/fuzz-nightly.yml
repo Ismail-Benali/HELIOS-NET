@@ -76,7 +76,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if (printf 'intentional harness failure\\n' >&2; exit 23) 2>&1 | tail -n1; then
+          if (printf 'intentional harness failure\n' >&2; exit 23) 2>&1 | tail -n1; then
             echo "A failing harness was masked by the output pipeline." >&2
             exit 1
           fi
