@@ -19,9 +19,7 @@ def _validator(schema_name):
     schemas = _load_schemas()
     registry = Registry()
     for schema in schemas.values():
-        registry = registry.with_resource(
-            schema["$id"], Resource.from_contents(schema)
-        )
+        registry = registry.with_resource(schema["$id"], Resource.from_contents(schema))
     return Draft202012Validator(
         schemas[schema_name],
         registry=registry,
@@ -146,15 +144,19 @@ def test_risk_assessment_v1_serialization_remains_backward_compatible():
     _validator("risk-assessment-v1.schema.json").validate(legacy_payload)
     assert legacy_payload["scoring_version"] == "1.0"
 
-    result = RiskScorer().assess(
-        {
-            "host": "192.0.2.10",
-            "port": 23,
-            "service": "telnet",
-            "open": True,
-            "confidence": 1.0,
-        }
-    ).to_dict()
+    result = (
+        RiskScorer()
+        .assess(
+            {
+                "host": "192.0.2.10",
+                "port": 23,
+                "service": "telnet",
+                "open": True,
+                "confidence": 1.0,
+            }
+        )
+        .to_dict()
+    )
 
     _validator("risk-assessment-v1.schema.json").validate(result)
     assert set(result) == {
@@ -168,7 +170,9 @@ def test_risk_assessment_v1_serialization_remains_backward_compatible():
     assert result["scoring_version"] == "1.0"
 
     invalid_legacy = dict(legacy_payload, scoring_version="2.0")
-    assert list(_validator("risk-assessment-v1.schema.json").iter_errors(invalid_legacy))
+    assert list(
+        _validator("risk-assessment-v1.schema.json").iter_errors(invalid_legacy)
+    )
 
 
 def test_campaign_report_producer_matches_nested_report_and_risk_schemas():
