@@ -149,9 +149,7 @@ def test_recon_writes_a_recoverable_campaign(capsys, monkeypatch, data_dir):
 
 
 
-def test_anomalies_command_analyzes_typed_graph_and_exports_json(
-    capsys, tmp_path
-):
+def test_anomalies_command_analyzes_typed_graph_and_exports_json(capsys, tmp_path):
     from engine.graph.model import Evidence, TypedAssetGraph
 
     graph = TypedAssetGraph()
@@ -174,9 +172,7 @@ def test_anomalies_command_analyzes_typed_graph_and_exports_json(
     output_path = tmp_path / "anomalies.json"
     input_path.write_text(graph.to_json(), encoding="utf-8")
 
-    code = cli.cmd_anomalies(
-        _args(input=str(input_path), json_output=str(output_path))
-    )
+    code = cli.cmd_anomalies(_args(input=str(input_path), json_output=str(output_path)))
 
     assert code == 0
     output = capsys.readouterr().out
@@ -187,11 +183,11 @@ def test_anomalies_command_analyzes_typed_graph_and_exports_json(
     assert result["anomalies"][0]["score"] == 65
 
 
-def test_anomalies_command_rejects_invalid_input_without_network(
-    capsys, tmp_path
-):
+def test_anomalies_command_rejects_invalid_input_without_network(capsys, tmp_path):
     input_path = tmp_path / "invalid.json"
-    input_path.write_text('{"schema_version":"wrong","observations":[]}', encoding="utf-8")
+    input_path.write_text(
+        '{"schema_version":"wrong","observations":[]}', encoding="utf-8"
+    )
     code = cli.cmd_anomalies(_args(input=str(input_path), json_output=None))
     assert code == 2
     assert "behavioral analysis failed" in capsys.readouterr().out
