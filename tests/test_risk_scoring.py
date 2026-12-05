@@ -83,7 +83,6 @@ def test_duplicate_rule_names_are_rejected():
         RiskScorer([rule, rule])
 
 
-
 def _anomaly_payload(*, target="192.0.2.10", evidence_refs=None):
     refs = evidence_refs or ["ev-flap-a", "ev-flap-b", "ev-flap-c"]
     anomaly = {
@@ -109,9 +108,7 @@ def test_anomaly_factor_is_integrated_with_original_evidence_provenance():
         "protocol": "tcp",
         "confidence": 1.0,
     }
-    result = RiskScorer([]).assess(
-        finding, anomaly_result=_anomaly_payload()
-    ).to_dict()
+    result = RiskScorer([]).assess(finding, anomaly_result=_anomaly_payload()).to_dict()
     assert result["score"] == 52
     assert result["severity"] == "medium"
     factor = result["factors"][0]
@@ -138,27 +135,39 @@ def test_same_rule_and_evidence_are_deduplicated_even_with_distinct_ids():
     payload = _anomaly_payload()
     duplicate = dict(payload["anomalies"][0], id="anomaly:duplicate-id")
     payload["anomalies"].append(duplicate)
-    result = RiskScorer([]).assess(
-        {"host": "192.0.2.10", "port": 443, "protocol": "tcp"},
-        anomaly_result=payload,
-    ).to_dict()
+    result = (
+        RiskScorer([])
+        .assess(
+            {"host": "192.0.2.10", "port": 443, "protocol": "tcp"},
+            anomaly_result=payload,
+        )
+        .to_dict()
+    )
     assert len(result["factors"]) == 1
 
 
 def test_anomalies_for_other_endpoints_do_not_affect_finding_score():
-    result = RiskScorer([]).assess(
-        {"host": "192.0.2.11", "port": 443, "protocol": "tcp"},
-        anomaly_result=_anomaly_payload(),
-    ).to_dict()
+    result = (
+        RiskScorer([])
+        .assess(
+            {"host": "192.0.2.11", "port": 443, "protocol": "tcp"},
+            anomaly_result=_anomaly_payload(),
+        )
+        .to_dict()
+    )
     assert result["score"] == 0
     assert result["factors"] == []
 
 
 def test_anomaly_matching_requires_explicit_protocol():
-    result = RiskScorer([]).assess(
-        {"host": "192.0.2.10", "port": 443},
-        anomaly_result=_anomaly_payload(),
-    ).to_dict()
+    result = (
+        RiskScorer([])
+        .assess(
+            {"host": "192.0.2.10", "port": 443},
+            anomaly_result=_anomaly_payload(),
+        )
+        .to_dict()
+    )
     assert result["score"] == 0
     assert result["factors"] == []
 
@@ -175,5 +184,10 @@ def test_legacy_finding_only_factor_shape_is_unchanged():
     result = RiskScorer([]).assess({"host": "192.0.2.10"}).to_dict()
     assert result["factors"] == []
     assert set(result) == {
-        "score", "severity", "confidence", "factors", "evidence", "scoring_version"
+        "score",
+        "severity",
+        "confidence",
+        "factors",
+        "evidence",
+        "scoring_version",
     }
