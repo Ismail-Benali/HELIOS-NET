@@ -93,9 +93,7 @@ class Orchestrator:
         except Exception as exc:
             state.transition("failed")
             self.store.save(state)
-            self.store.log_event(
-                state, "campaign_failed", error=str(exc)
-            )
+            self.store.log_event(state, "campaign_failed", error=str(exc))
             raise
 
         state.transition("done")
