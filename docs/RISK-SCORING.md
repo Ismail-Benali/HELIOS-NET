@@ -1,5 +1,7 @@
 # Explainable Risk Scoring
 
+Canonical serialized schema: [risk-assessment-v1.schema.json](../schemas/risk-assessment-v1.schema.json). The existing `scoring_version: "1.0"` field is the risk payload's explicit contract version.
+
 The engine.risk.RiskScorer entry point evaluates existing Rule objects and
 returns a deterministic RiskAssessment with matched factors, rule weights,
 confidence, and references to recorded evidence.
