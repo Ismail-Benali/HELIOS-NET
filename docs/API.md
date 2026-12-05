@@ -108,6 +108,80 @@ on stderr and are ignored by the SEE parser.
 Do not put findings, successful results, or protocol replies on stderr. Do not
 emit diagnostics on stdout, because stdout is the machine protocol channel.
 
+## Canonical serialized contracts (v1)
+
+The JSON Schema registry is the source of truth for serialized public interfaces.
+Schemas use JSON Schema Draft 2020-12 and are checked in CI with valid and
+invalid producer/consumer fixtures.
+
+| Contract | Canonical schema | Version field |
+|---|---|---|
+| Behavioral observations input | [observations-v1.schema.json](../schemas/observations-v1.schema.json) | schema_version = 1.0 |
+| Behavioral anomaly result | [anomaly-result-v1.schema.json](../schemas/anomaly-result-v1.schema.json) | schema_version = 1.0; analysis_version identifies rule semantics |
+| Typed asset graph | [typed-asset-graph-v1.schema.json](../schemas/typed-asset-graph-v1.schema.json) | schema_version = 1.0 |
+| Evidence correlation result | [evidence-correlation-v1.schema.json](../schemas/evidence-correlation-v1.schema.json) | schema_version = 1.0; correlation_version identifies correlation semantics |
+| Risk assessment | [risk-assessment-v1.schema.json](../schemas/risk-assessment-v1.schema.json) | scoring_version = 1.0 |
+| Campaign risk report | [campaign-risk-report-v1.schema.json](../schemas/campaign-risk-report-v1.schema.json) | schema_version = 1.0 |
+
+The risk assessment intentionally retains scoring_version rather than adding a
+second schema_version property: this is the existing serialized v1.0 contract
+and changing its required key set would break current consumers. The schema
+documents this compatibility choice explicitly.
+
+### Required and optional fields
+
+Fields listed in each schema's required array are mandatory. Optional fields
+may be absent; null is accepted only where the schema explicitly includes
+null. Unknown additive properties are accepted in v1 so a consumer can ignore
+fields introduced by a compatible producer. Producers must not change the
+meaning, type, normalization, or units of an existing field within v1.
+
+Observation input requires target, port, protocol, service, state, timezone-aware
+observed_at, source, and evidence_ref. Ports are integers in 1..65535;
+protocol is tcp or udp; state is open, closed, or unknown. Hostnames and IPs
+are canonicalized by the anomaly engine, and timestamps are normalized to UTC.
+Invalid individual observations are skipped with indexed diagnostics; an
+invalid top-level envelope or unsupported schema version raises an error.
+
+Anomaly output carries observation counters, anomalies, and diagnostics.
+Each anomaly preserves endpoint identity, score, severity and rationale,
+confidence semantics, normalized timestamps, and evidence references.
+Confidence is a fixed rule-engine value, not a calibrated probability.
+
+Correlation output preserves the typed subject, evidence records, links, and
+exact evidence-ID reuse occurrences. Its time window is an integer in
+0..2,592,000 seconds. It does not join different subjects from matching names
+or attributes.
+
+Risk assessment output keeps score, severity, confidence, factors, evidence,
+and scoring_version. Anomaly-derived factors add anomaly_ids, analysis_version,
+and signal_severity; legacy finding-only factors omit those fields. A finding
+without an explicit canonical target, port, and TCP/UDP protocol receives no
+anomaly-derived factor. Malformed anomaly envelopes raise TypeError or
+ValueError; endpoint mismatches are ignored rather than guessed.
+
+Campaign risk reports carry their own schema_version and embed the anomaly
+result plus risk assessments. The campaign orchestrator stores this report in
+CampaignState.meta and exports it through the existing JSON campaign export.
+Scope violations fail analysis and persist the campaign as failed; incomplete
+discovery rows are skipped and counted.
+
+### Compatibility and migration policy
+
+- Additive optional properties are compatible within the v1 contract. Consumers
+  must ignore unknown properties; producers should not make new fields required
+  in an existing v1 schema.
+- Removing or renaming a required property, changing its type/nullability,
+  tightening its accepted range, changing units or normalization, or changing
+  field semantics is breaking and requires a new v2 schema and version constant.
+- A v2 migration must document field mappings and error behavior, keep v1
+  consumers supported during a declared migration window, and include fixtures
+  proving both v1 and v2 behavior. No silent in-place v1 rewrite is permitted.
+- Internal Python dataclasses and graph classes are implementation details;
+  only their documented to_dict/to_json envelopes are serialized contracts.
+- Schema changes must update producer tests, consumer tests, valid/invalid
+  fixtures, and the compatibility matrix in this document.
+
 ## Change control
 
 A change to a shared contract must update its canonical document, bridge tests,
