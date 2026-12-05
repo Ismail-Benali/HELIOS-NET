@@ -1,5 +1,7 @@
 """Asset graph APIs: legacy analytics and typed provenance model."""
 
+from engine.evidence_correlation import EvidenceCorrelationEngine
+
 from .core import AssetGraph
 from .model import (
     Asset,
@@ -15,6 +17,7 @@ __all__ = [
     "AssetGraph",
     "AssetType",
     "Evidence",
+    "EvidenceCorrelationEngine",
     "Relationship",
     "RelationshipType",
     "TypedAssetGraph",

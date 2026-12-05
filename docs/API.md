@@ -74,6 +74,23 @@ provenance in additive factor fields. Duplicate anomaly IDs and duplicate
 (rule, evidence-reference) pairs do not increase the score. See
 [Risk Scoring](RISK-SCORING.md) for aggregation semantics and examples.
 
+## Evidence correlation
+
+`engine.evidence_correlation.EvidenceCorrelationEngine.correlate(graph, window_seconds=300)`
+accepts an existing `TypedAssetGraph` and returns a versioned `schema_version: "1.0"`
+correlation document. It compares evidence only after typed asset or relationship
+identity has already been established by the graph; it does not join separate
+subjects from matching hostnames, timestamps, or banner attributes.
+
+Output preserves original evidence IDs, sources, timestamps, references, and
+attributes. It reports exact evidence IDs reused across graph subjects,
+cross-source corroboration when distinct source labels agree on shared attributes
+inside the configured UTC time window, and conflicting observations when
+shared attributes disagree at the same UTC instant. Different source labels do not prove statistical independence; they only identify
+separate collectors in the supplied provenance. The engine does not mutate the
+input graph and performs no network activity. `window_seconds` is bounded to
+0–2,592,000 seconds.
+
 ## Standardized Error Envelope (SEE)
 
 A native component reports a machine-readable failure on stderr as one JSON
