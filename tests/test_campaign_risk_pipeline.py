@@ -9,6 +9,14 @@ _TARGET = "app.example.test"
 _IP = "10.2.3.4"
 
 
+def _scope() -> ScopeEnforcer:
+    return ScopeEnforcer(
+        allowed_cidrs=["10.0.0.0/8"],
+        allowed_domains=["example.test"],
+        ports=[443],
+    )
+
+
 def _observation_summary(state: bool, observed_at: str, source: str) -> dict:
     return {
         "observed_at": observed_at,
@@ -109,6 +117,7 @@ def test_empty_and_incomplete_observations_produce_a_valid_empty_analysis():
     report = build_campaign_risk_report(
         campaign_id="a" * 32,
         target=_TARGET,
+        scope=_scope(),
         findings=[],
         observation_summaries=[
             {
