@@ -10,7 +10,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -19,11 +18,14 @@ concurrency:
 jobs:
   build:
     name: Build and smoke-test image
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       REGISTRY: ghcr.io
       IMAGE_NAME: ${{ github.repository }}
+    permissions:
+      contents: read
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -46,16 +48,7 @@ jobs:
             type=sha,format=long
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
 
-      - name: Log in to GHCR
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: docker/login-action@v4
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Build image (load for testing)
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -67,8 +60,59 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Build and push image (tag releases)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Smoke test loaded image
+        shell: bash
+        run: |
+          image="$(printf '%s\n' "${{ steps.meta.outputs.tags }}" | head -n1)"
+          echo "Testing ${image}"
+          docker run --rm "${image}" version
+
+      - name: Image summary
+        shell: bash
+        run: |
+          image="$(printf '%s\n' "${{ steps.meta.outputs.tags }}" | head -n1)"
+          docker image inspect "${image}" \
+            --format 'Image size: {{.Size}} bytes; created: {{.Created}}' >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish release image
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      REGISTRY: ghcr.io
+      IMAGE_NAME: ${{ github.repository }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,format=long
+            type=raw,value=latest
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -79,26 +123,9 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Smoke test loaded image
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        shell: bash
-        run: |
-          image="$(printf '%s\n' "${{ steps.meta.outputs.tags }}" | head -n1)"
-          echo "Testing ${image}"
-          docker run --rm "${image}" version
-
       - name: Smoke test published image
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           image="$(printf '%s\n' "${{ steps.meta.outputs.tags }}" | grep -v ':latest$' | head -n1)"
           echo "Testing ${image}"
           docker run --rm "${image}" version
-
-      - name: Image summary
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        shell: bash
-        run: |
-          image="$(printf '%s\n' "${{ steps.meta.outputs.tags }}" | head -n1)"
-          docker image inspect "${image}" \
-            --format 'Image size: {{.Size}} bytes; created: {{.Created}}' >> "$GITHUB_STEP_SUMMARY"
