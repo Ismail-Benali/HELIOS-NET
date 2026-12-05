@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helios-net.invalid/schemas/evidence-correlation-v1.schema.json",
+  "title": "HELIOS-NET Evidence Correlation v1.0",
+  "type": "object",
+  "required": ["schema_version", "correlation_version", "window_seconds", "subjects_analyzed", "evidence_records", "correlations", "exact_duplicates"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "correlation_version": {"type": "string", "minLength": 1},
+    "window_seconds": {"type": "integer", "minimum": 0, "maximum": 2592000},
+    "subjects_analyzed": {"type": "integer", "minimum": 0},
+    "evidence_records": {"type": "integer", "minimum": 0},
+    "correlations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["subject", "evidence", "links"],
+        "properties": {
+          "subject": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["kind", "id", "type", "value"],
+                "properties": {
+                  "kind": {"const": "asset"},
+                  "id": {"type": "string"},
+                  "type": {"enum": ["domain", "host", "ip", "service", "url", "certificate"]},
+                  "value": {"type": "string"}
+                },
+                "additionalProperties": true
+              },
+              {
+                "type": "object",
+                "required": ["kind", "id", "type", "source", "target"],
+                "properties": {
+                  "kind": {"const": "relationship"},
+                  "id": {"type": "string"},
+                  "type": {"enum": ["subdomain_of", "resolves_to", "cname_to", "discovers_service", "hosts_service", "hosted_on", "certificate_for", "redirects_to"]},
+                  "source": {"type": "string"},
+                  "target": {"type": "string"}
+                },
+                "additionalProperties": true
+              }
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "source", "observed_at", "reference", "attributes", "observed_at_utc"],
+              "properties": {
+                "id": {"type": "string", "minLength": 1},
+                "source": {"type": "string", "minLength": 1},
+                "observed_at": {"type": "string", "format": "date-time"},
+                "reference": {"type": "string"},
+                "attributes": {"type": "object"},
+                "observed_at_utc": {"type": "string", "format": "date-time"}
+              },
+              "additionalProperties": true
+            }
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["kind", "evidence_refs", "attribute_keys", "reason"],
+              "properties": {
+                "kind": {"enum": ["conflicting_observations", "cross_source_corroboration"]},
+                "evidence_refs": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "string"}},
+                "attribute_keys": {"type": "array", "items": {"type": "string"}},
+                "reason": {"type": "string"}
+              },
+              "additionalProperties": true
+            }
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "exact_duplicates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["evidence_ref", "occurrences"],
+        "properties": {
+          "evidence_ref": {"type": "string"},
+          "occurrences": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "type": "object",
+              "required": ["subject_kind", "subject_id"],
+              "properties": {
+                "subject_kind": {"enum": ["asset", "relationship"]},
+                "subject_id": {"type": "string"}
+              },
+              "additionalProperties": true
+            }
+          }
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": true
+}
