@@ -1,4 +1,5 @@
 """Offline contract tests for scope-bound monitoring snapshots and drift."""
+
 from __future__ import annotations
 
 import copy
