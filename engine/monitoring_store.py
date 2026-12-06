@@ -481,7 +481,7 @@ class MonitoringStore:
 
     def get_checkpoint(self, monitoring_id: str) -> dict[str, Any] | None:
         monitoring_id = _validate_monitoring_id(monitoring_id)
-        with self._connect() as connection:
+        with self._session() as connection:
             row = connection.execute(
                 "SELECT monitoring_id, target, scope_fingerprint, last_sequence, "
                 "last_observed_at, updated_at FROM monitoring_state WHERE monitoring_id = ?",
@@ -493,7 +493,7 @@ class MonitoringStore:
         monitoring_id = _validate_monitoring_id(monitoring_id)
         if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 0:
             raise ValueError("sequence must be a non-negative integer")
-        with self._connect() as connection:
+        with self._session() as connection:
             row = connection.execute(
                 "SELECT snapshot_json FROM snapshots WHERE monitoring_id = ? AND sequence = ?",
                 (monitoring_id, sequence),
@@ -508,7 +508,7 @@ class MonitoringStore:
         monitoring_id = _validate_monitoring_id(monitoring_id)
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
             raise ValueError("limit must be between 1 and 1000")
-        with self._connect() as connection:
+        with self._session() as connection:
             rows = connection.execute(
                 """
                 SELECT alert_id, kind, subject_id, first_seen_sequence,
@@ -539,7 +539,7 @@ class MonitoringStore:
             raise ValueError("after_id must be a non-negative integer")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
             raise ValueError("limit must be between 1 and 1000")
-        with self._connect() as connection:
+        with self._session() as connection:
             rows = connection.execute(
                 """
                 SELECT id, sequence, event_type, event_json, created_at
