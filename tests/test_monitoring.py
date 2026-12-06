@@ -94,8 +94,7 @@ def test_out_of_scope_graph_asset_is_rejected():
 
 def test_diff_detects_added_and_removed_assets_and_relationships():
     before = _snapshot(1, 0, _graph())
-    changed = _graph()
-    changed.add_asset("host", "new.example.test")
+    changed = _graph(host="new.example.test")
     after = _snapshot(2, 1, changed)
     diff = compare_snapshots(before, after, scope=_scope())
     assert diff["summary"]["by_kind"]["asset_added"] == 1
