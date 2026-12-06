@@ -192,8 +192,12 @@ from an existing `TypedAssetGraph`. `compare_snapshots(previous, current, scope=
 IP, URL port, and parseable service port against that policy, then checks
 monitoring identity, exact scope fingerprint, monotonic sequence, timestamp
 progression, and graph digest before reporting drift.
-`deduplicate_alerts()` is a stable in-memory helper, not a durable alert store.
-No scheduler, network collection, or persistent monitoring ledger is enabled.
+`engine.monitoring_store.MonitoringStore` persists baseline snapshots, verified cycles,
+checkpoints, deduplicated alert occurrences, and append-only audit events in SQLite.
+It validates each diff against the stored checkpoint and active `ScopeEnforcer`,
+commits the cycle atomically, and supports exact retry idempotency. The store has a
+configurable database-size ceiling and does not prune audit history. It does not
+schedule jobs or perform network collection; scheduled execution remains disabled.
 See [Continuous Monitoring](CONTINUOUS-MONITORING.md) for limitations and
 operational requirements.
 

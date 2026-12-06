@@ -14,6 +14,7 @@ from engine.monitoring import (
     compare_snapshots,
     deduplicate_alerts,
 )
+from engine.monitoring_store import MonitoringStore
 
 
 def _scope() -> ScopeEnforcer:
@@ -175,3 +176,179 @@ def test_different_monitoring_ids_cannot_be_compared():
     after["monitoring_id"] = "another-monitor"
     with pytest.raises(ValueError, match="different monitoring"):
         compare_snapshots(before, after, scope=_scope())
+
+
+def test_durable_ledger_persists_baseline_cycle_alerts_and_checkpoint(tmp_path):
+    store = MonitoringStore(tmp_path)
+    before = _snapshot(1, 0)
+    assert store.create_baseline(before, scope=_scope()) == {
+        "created": True,
+        "already_committed": False,
+    }
+    after = _snapshot(2, 1, _graph(host="new.example.test"))
+    diff = compare_snapshots(before, after, scope=_scope())
+    assert store.commit_cycle(after, diff, scope=_scope()) == {
+        "committed": True,
+        "already_committed": False,
+    }
+
+    reopened = MonitoringStore(tmp_path)
+    checkpoint = reopened.get_checkpoint("lab-monitor-01")
+    assert checkpoint["last_sequence"] == 2
+    assert reopened.load_snapshot("lab-monitor-01", 1) == before
+    assert reopened.load_snapshot("lab-monitor-01", 2) == after
+    assert len(reopened.list_alerts("lab-monitor-01")) == len(diff["events"])
+    audit = reopened.read_audit_events("lab-monitor-01")
+    assert [item["event_type"] for item in audit].count("baseline_created") == 1
+    assert [item["event_type"] for item in audit].count("cycle_committed") == 1
+
+
+def test_durable_ledger_cycle_retry_is_idempotent(tmp_path):
+    store = MonitoringStore(tmp_path)
+    before = _snapshot(1, 0)
+    after = _snapshot(2, 1, _graph(host="new.example.test"))
+    diff = compare_snapshots(before, after, scope=_scope())
+    store.create_baseline(before, scope=_scope())
+
+    first = store.commit_cycle(after, diff, scope=_scope())
+    second = store.commit_cycle(after, diff, scope=_scope())
+
+    assert first["committed"] is True
+    assert second["already_committed"] is True
+    assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 2
+    assert len(store.read_audit_events("lab-monitor-01")) == 6
+
+
+def test_durable_ledger_rejects_forged_diff_without_advancing_checkpoint(tmp_path):
+    store = MonitoringStore(tmp_path)
+    before = _snapshot(1, 0)
+    after = _snapshot(2, 1, _graph(host="new.example.test"))
+    diff = compare_snapshots(before, after, scope=_scope())
+    store.create_baseline(before, scope=_scope())
+    forged = copy.deepcopy(diff)
+    forged["summary"]["total"] += 1
+
+    with pytest.raises(ValueError, match="diff does not match"):
+        store.commit_cycle(after, forged, scope=_scope())
+
+    assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 1
+    assert (
+        store.read_audit_events("lab-monitor-01")[-1]["event_type"]
+        == "baseline_created"
+    )
+
+
+def test_durable_ledger_rejects_scope_change_and_conflicting_sequence(tmp_path):
+    store = MonitoringStore(tmp_path)
+    before = _snapshot(1, 0)
+    store.create_baseline(before, scope=_scope())
+    wider = ScopeEnforcer(
+        allowed_cidrs=["10.0.0.0/8", "192.0.2.0/24"],
+        allowed_domains=["example.test"],
+        ports=[443],
+    )
+    changed_policy_snapshot = _snapshot(2, 1, scope=wider)
+
+    with pytest.raises(ValueError, match="active authorization policy"):
+        store.commit_cycle(changed_policy_snapshot, {}, scope=_scope())
+
+    assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 1
+
+
+def test_durable_ledger_enforces_database_size_ceiling(tmp_path):
+    store = MonitoringStore(tmp_path, max_db_bytes=1024 * 1024)
+    snapshot = _snapshot(1, 0)
+    store.create_baseline(snapshot, scope=_scope())
+    store.max_db_bytes = store.database_size_bytes()
+    next_snapshot = _snapshot(2, 1)
+    diff = compare_snapshots(snapshot, next_snapshot, scope=_scope())
+
+    with pytest.raises(OSError, match="size limit"):
+        store.commit_cycle(next_snapshot, diff, scope=_scope())
+
+    assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 1
+
+
+def test_durable_ledger_rejects_symlink_database_path(tmp_path):
+    import os
+
+    if not hasattr(os, "symlink"):
+        pytest.skip("symlinks are unavailable on this platform")
+    target = tmp_path / "target.sqlite3"
+    target.write_bytes(b"not a database")
+    link_dir = tmp_path / "linked"
+    link_dir.mkdir()
+    try:
+        (link_dir / "monitoring.sqlite3").symlink_to(target)
+    except OSError as exc:
+        pytest.skip(f"symlink creation is unavailable: {exc}")
+    with pytest.raises(ValueError, match="must not be a symlink"):
+        MonitoringStore(link_dir)
+
+
+def test_durable_ledger_tracks_repeated_alert_occurrences(tmp_path):
+    store = MonitoringStore(tmp_path)
+    baseline = _snapshot(1, 0, _graph())
+    store.create_baseline(baseline, scope=_scope())
+
+    sequence = 1
+    previous = baseline
+    for minute, host in (
+        (1, "new.example.test"),
+        (2, "app.example.test"),
+        (3, "new.example.test"),
+    ):
+        sequence += 1
+        current = _snapshot(sequence, minute, _graph(host=host))
+        diff = compare_snapshots(previous, current, scope=_scope())
+        store.commit_cycle(current, diff, scope=_scope())
+        previous = current
+
+    added_host = next(
+        alert
+        for alert in store.list_alerts("lab-monitor-01", limit=100)
+        if alert["kind"] == "asset_added"
+        and alert["payload"]["after"]["value"] == "new.example.test"
+    )
+    assert added_host["first_seen_sequence"] == 2
+    assert added_host["last_seen_sequence"] == 4
+    assert added_host["occurrence_count"] == 2
+    audit_types = [
+        item["event_type"] for item in store.read_audit_events("lab-monitor-01")
+    ]
+    assert "alert_reobserved" in audit_types
+
+
+def test_durable_ledger_verifies_snapshot_integrity_on_read(tmp_path):
+    import json
+    import sqlite3
+
+    store = MonitoringStore(tmp_path)
+    snapshot = _snapshot(1, 0)
+    store.create_baseline(snapshot, scope=_scope())
+    tampered = copy.deepcopy(snapshot)
+    tampered["graph"]["assets"].clear()
+    with sqlite3.connect(store.db_path) as connection:
+        connection.execute(
+            "UPDATE snapshots SET snapshot_json = ? "
+            "WHERE monitoring_id = ? AND sequence = ?",
+            (json.dumps(tampered), "lab-monitor-01", 1),
+        )
+
+    with pytest.raises(ValueError, match="digest mismatch"):
+        store.load_snapshot("lab-monitor-01", 1)
+
+
+def test_durable_ledger_retry_succeeds_when_database_is_at_capacity(tmp_path):
+    store = MonitoringStore(tmp_path)
+    before = _snapshot(1, 0)
+    after = _snapshot(2, 1, _graph(host="new.example.test"))
+    diff = compare_snapshots(before, after, scope=_scope())
+    store.create_baseline(before, scope=_scope())
+    store.commit_cycle(after, diff, scope=_scope())
+    store.max_db_bytes = store.database_size_bytes()
+
+    assert store.commit_cycle(after, diff, scope=_scope()) == {
+        "committed": False,
+        "already_committed": True,
+    }

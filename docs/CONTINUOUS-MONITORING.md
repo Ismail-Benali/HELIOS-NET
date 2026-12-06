@@ -55,16 +55,54 @@ The deterministic diff currently reports:
 
 Each event has a stable alert ID derived from its kind, typed subject, before
 and after values, and evidence references. `deduplicate_alerts()` provides
-stable in-memory de-duplication across caller-supplied event batches. It is not
-a persistent alert ledger: durable alert history, transactional checkpoints,
-and crash-safe scheduling are intentionally not enabled by this increment.
+stable in-memory de-duplication across caller-supplied event batches. For durable
+storage, engine.monitoring_store.MonitoringStore provides a transactional SQLite
+ledger for snapshots, verified diffs, checkpoints, alert occurrences, and audit
+history.
+
+## Durable ledger
+
+MonitoringStore(data_dir, max_db_bytes=256*1024*1024) creates a local SQLite
+ledger. The default database ceiling is 256 MiB; deployments can set a lower or
+higher explicit ceiling (minimum 1 MiB). Writers use SQLite BEGIN IMMEDIATE,
+a bounded busy timeout, foreign keys, and synchronous=FULL. A cycle transaction
+persists the snapshot, canonical diff, checkpoint, alert updates, and audit
+records together. A process restart therefore sees either the complete prior
+checkpoint or the complete committed cycle, never a partially advanced state.
+
+The intended offline sequence is:
+
+1. Call create_baseline(snapshot, scope=scope) once for a new monitoring ID.
+2. Load the durable checkpoint with get_checkpoint() and its snapshot with
+   load_snapshot().
+3. Build the next authorized snapshot and compute compare_snapshots(..., scope=scope).
+4. Commit with commit_cycle(snapshot, diff, scope=scope).
+5. Read deduplicated current alert state with list_alerts() and audit history
+   with read_audit_events().
+
+The store independently revalidates the current authorization policy and
+recomputes the supplied diff from the durable previous snapshot before commit.
+A cycle retry with byte-equivalent canonical content is idempotent; conflicting
+replay, skipped checkpoint, target change, or scope change fails closed.
+SQLite serializes concurrent writers. The configurable database ceiling is
+checked inside the writer transaction before changes; when reached, writes fail
+without deleting history. Operators must archive and provision a new ledger
+under a documented retention policy before resuming. Audit rows are append-only
+through this API; direct database editing is outside the integrity guarantee.
+The graph digest is not a cryptographic signature.
+
+The ledger does not create run schedules, invoke discovery, retry collectors,
+or make partial observations look like removals. A trusted scheduler must
+separately define collection completeness, lease/lock ownership, retry limits,
+request/concurrency budgets, credential expiry behavior, clock-skew policy,
+and archive/retention procedures before recurring network collection is enabled.
 
 ## Operational limits and non-goals
 
 - No scheduled execution or automatic retries are enabled.
-- No concurrency, request-rate, retention, or storage policy is activated by
-  this offline layer; those limits must be enforced by a future scheduler and
-  persistent store before recurring collection is enabled.
+- No scheduler or network collection is activated. The store serializes writes and
+  bounds its database size, but recurring collection still needs a scheduler,
+  request-rate/concurrency budgets, and an operator-controlled archive/retention policy.
 - A missing observation is not proof that an asset was removed. Operators
   should distinguish a complete successful snapshot from a partial/failed
   collection before treating removals as actionable.
@@ -83,4 +121,5 @@ python -m pytest tests/test_monitoring.py tests/test_scope.py tests/test_typed_a
 The fixture tests exercise deterministic baselines, authorized and denied
 scope, no-network rejection, additions, service-state changes, unchanged
 snapshots, alert deduplication, scope changes, sequence replay, clock rollback,
-and digest tampering.
+digest tampering, durable restart/checkpoint behavior, transaction rollback,
+idempotent cycle retries, symlink rejection, and database-size limits.

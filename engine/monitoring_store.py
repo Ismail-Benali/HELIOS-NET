@@ -1,0 +1,626 @@
+"""Transactional SQLite ledger for offline continuous-monitoring state.
+
+This module persists snapshots, verified diffs, deduplicated alerts, and audit
+records. It does not collect data, schedule work, or perform network I/O.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, cast
+
+from core.scope import ScopeEnforcer
+from engine.monitoring import (
+    _verify_snapshot,
+    compare_snapshots,
+    validate_snapshot,
+)
+
+_ALERT_ID_RE = re.compile(r"alert:[0-9a-f]{24}", re.ASCII)
+_DB_SCHEMA_VERSION = 1
+_DEFAULT_MAX_DB_BYTES = 256 * 1024 * 1024
+_MAX_EVENTS_PER_CYCLE = 5000
+
+
+def _canonical_json(value: Any) -> str:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+
+
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _validate_monitoring_id(value: Any) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > 200:
+        raise ValueError(
+            "monitoring_id must be a non-empty string of at most 200 chars"
+        )
+    return value.strip()
+
+
+def _validate_snapshot(snapshot: dict[str, Any], scope: ScopeEnforcer) -> str:
+    validate_snapshot(snapshot, scope=scope)
+    if snapshot["monitoring_id"] != _validate_monitoring_id(snapshot["monitoring_id"]):
+        raise ValueError("snapshot monitoring_id is not normalized")
+    return _canonical_json(snapshot)
+
+
+class MonitoringStore:
+    """Durable, bounded, single-writer monitoring ledger backed by SQLite.
+
+    SQLite transactions serialize writers and make snapshot, checkpoint, alert,
+    and audit updates atomic. The database has a configurable hard size ceiling;
+    no automatic pruning is performed because audit history must not be silently
+    discarded.
+    """
+
+    def __init__(
+        self,
+        data_dir: str | Path,
+        *,
+        max_db_bytes: int = _DEFAULT_MAX_DB_BYTES,
+        busy_timeout_ms: int = 5000,
+    ) -> None:
+        if (
+            isinstance(max_db_bytes, bool)
+            or not isinstance(max_db_bytes, int)
+            or max_db_bytes < 1024 * 1024
+        ):
+            raise ValueError("max_db_bytes must be an integer of at least 1 MiB")
+        if (
+            isinstance(busy_timeout_ms, bool)
+            or not isinstance(busy_timeout_ms, int)
+            or busy_timeout_ms < 1
+            or busy_timeout_ms > 120000
+        ):
+            raise ValueError("busy_timeout_ms must be between 1 and 120000")
+        root = Path(data_dir)
+        root.mkdir(parents=True, exist_ok=True)
+        self.data_dir = root.resolve()
+        self.db_path = self.data_dir / "monitoring.sqlite3"
+        if self.db_path.is_symlink():
+            raise ValueError("monitoring database path must not be a symlink")
+        if self.db_path.resolve(strict=False).parent != self.data_dir:
+            raise ValueError("monitoring database path escapes data directory")
+        self.max_db_bytes = max_db_bytes
+        self.busy_timeout_ms = busy_timeout_ms
+        self._initialize()
+
+    def _connect(self) -> sqlite3.Connection:
+        if self.db_path.is_symlink():
+            raise ValueError("monitoring database path must not be a symlink")
+        connection = sqlite3.connect(
+            self.db_path,
+            timeout=self.busy_timeout_ms / 1000,
+            isolation_level=None,
+        )
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute(f"PRAGMA busy_timeout = {self.busy_timeout_ms}")
+        connection.execute("PRAGMA synchronous = FULL")
+        page_size = connection.execute("PRAGMA page_size").fetchone()[0]
+        max_pages = self.max_db_bytes // page_size
+        page_count = connection.execute("PRAGMA page_count").fetchone()[0]
+        if page_count > max_pages:
+            connection.close()
+            raise OSError("existing monitoring database exceeds configured size limit")
+        actual_limit = connection.execute(
+            f"PRAGMA max_page_count = {max_pages}"
+        ).fetchone()[0]
+        if actual_limit > max_pages:
+            connection.close()
+            raise OSError("SQLite could not apply the configured database size limit")
+        return connection
+
+    @contextmanager
+    def _session(self) -> Iterator[sqlite3.Connection]:
+        connection = self._connect()
+        try:
+            yield connection
+        finally:
+            connection.close()
+
+    def _initialize(self) -> None:
+        with self._session() as connection:
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+            if version not in (0, _DB_SCHEMA_VERSION):
+                raise RuntimeError(
+                    f"unsupported monitoring database schema version: {version}"
+                )
+            try:
+                connection.executescript(
+                    """
+                    BEGIN IMMEDIATE;
+                    CREATE TABLE IF NOT EXISTS monitoring_state (
+                        monitoring_id TEXT PRIMARY KEY,
+                        target TEXT NOT NULL,
+                        scope_fingerprint TEXT NOT NULL,
+                        last_sequence INTEGER NOT NULL CHECK(last_sequence >= 0),
+                        last_observed_at TEXT NOT NULL,
+                        last_snapshot_json TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS snapshots (
+                        monitoring_id TEXT NOT NULL,
+                        sequence INTEGER NOT NULL CHECK(sequence >= 0),
+                        observed_at TEXT NOT NULL,
+                        graph_digest TEXT NOT NULL,
+                        snapshot_json TEXT NOT NULL,
+                        PRIMARY KEY (monitoring_id, sequence),
+                        FOREIGN KEY (monitoring_id)
+                            REFERENCES monitoring_state(monitoring_id)
+                    );
+                    CREATE TABLE IF NOT EXISTS cycles (
+                        monitoring_id TEXT NOT NULL,
+                        sequence INTEGER NOT NULL,
+                        diff_digest TEXT NOT NULL,
+                        diff_json TEXT NOT NULL,
+                        committed_at TEXT NOT NULL,
+                        PRIMARY KEY (monitoring_id, sequence),
+                        FOREIGN KEY (monitoring_id, sequence)
+                            REFERENCES snapshots(monitoring_id, sequence)
+                    );
+                    CREATE TABLE IF NOT EXISTS alerts (
+                        monitoring_id TEXT NOT NULL,
+                        alert_id TEXT NOT NULL,
+                        kind TEXT NOT NULL,
+                        subject_id TEXT NOT NULL,
+                        first_seen_sequence INTEGER NOT NULL,
+                        last_seen_sequence INTEGER NOT NULL,
+                        occurrence_count INTEGER NOT NULL CHECK(occurrence_count >= 1),
+                        payload_json TEXT NOT NULL,
+                        first_seen_at TEXT NOT NULL,
+                        last_seen_at TEXT NOT NULL,
+                        PRIMARY KEY (monitoring_id, alert_id),
+                        FOREIGN KEY (monitoring_id)
+                            REFERENCES monitoring_state(monitoring_id)
+                    );
+                    CREATE TABLE IF NOT EXISTS audit_events (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        monitoring_id TEXT NOT NULL,
+                        sequence INTEGER NOT NULL,
+                        event_type TEXT NOT NULL,
+                        event_json TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        FOREIGN KEY (monitoring_id)
+                            REFERENCES monitoring_state(monitoring_id)
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_alerts_recent
+                        ON alerts(monitoring_id, last_seen_sequence DESC);
+                    CREATE INDEX IF NOT EXISTS idx_audit_monitoring
+                        ON audit_events(monitoring_id, id);
+                    PRAGMA user_version = 1;
+                    COMMIT;
+                    """
+                )
+            except Exception:
+                connection.rollback()
+                raise
+        try:
+            self.db_path.chmod(0o600)
+        except OSError:
+            # Permission hardening is best-effort on platforms without POSIX modes.
+            pass
+
+    def _check_capacity(self, *documents: str) -> None:
+        current_size = self.db_path.stat().st_size if self.db_path.exists() else 0
+        incoming = sum(len(item.encode("utf-8")) for item in documents)
+        # Reserve page/index overhead; SQLite max_page_count is the hard backstop.
+        reserve = 65536 + (len(documents) * 4096)
+        if current_size + incoming + reserve > self.max_db_bytes:
+            raise OSError(
+                "monitoring database size limit reached; archive before retrying"
+            )
+
+    @staticmethod
+    def _audit(
+        connection: sqlite3.Connection,
+        monitoring_id: str,
+        sequence: int,
+        event_type: str,
+        payload: dict[str, Any],
+        created_at: str,
+    ) -> None:
+        connection.execute(
+            """
+            INSERT INTO audit_events
+                (monitoring_id, sequence, event_type, event_json, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (monitoring_id, sequence, event_type, _canonical_json(payload), created_at),
+        )
+
+    def create_baseline(
+        self, snapshot: dict[str, Any], *, scope: ScopeEnforcer
+    ) -> dict[str, Any]:
+        """Persist the first authorized snapshot and initialize its checkpoint."""
+        snapshot_json = _validate_snapshot(snapshot, scope)
+        monitoring_id = snapshot["monitoring_id"]
+        sequence = snapshot["sequence"]
+        observed_at = snapshot["observed_at"]
+        with self._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                existing = connection.execute(
+                    "SELECT last_sequence, last_snapshot_json FROM monitoring_state "
+                    "WHERE monitoring_id = ?",
+                    (monitoring_id,),
+                ).fetchone()
+                if existing is not None:
+                    if (
+                        existing["last_sequence"] == sequence
+                        and existing["last_snapshot_json"] == snapshot_json
+                    ):
+                        connection.commit()
+                        return {"created": False, "already_committed": True}
+                    raise ValueError(
+                        "monitoring identity already has a different baseline"
+                    )
+                self._check_capacity(snapshot_json)
+                connection.execute(
+                    """
+                    INSERT INTO monitoring_state
+                        (monitoring_id, target, scope_fingerprint, last_sequence,
+                         last_observed_at, last_snapshot_json, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        monitoring_id,
+                        snapshot["target"],
+                        snapshot["scope_fingerprint"],
+                        sequence,
+                        observed_at,
+                        snapshot_json,
+                        observed_at,
+                    ),
+                )
+                connection.execute(
+                    """
+                    INSERT INTO snapshots
+                        (monitoring_id, sequence, observed_at, graph_digest, snapshot_json)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        monitoring_id,
+                        sequence,
+                        observed_at,
+                        snapshot["graph_digest"],
+                        snapshot_json,
+                    ),
+                )
+                self._audit(
+                    connection,
+                    monitoring_id,
+                    sequence,
+                    "baseline_created",
+                    {
+                        "sequence": sequence,
+                        "graph_digest": snapshot["graph_digest"],
+                        "scope_fingerprint": snapshot["scope_fingerprint"],
+                    },
+                    observed_at,
+                )
+                connection.commit()
+                return {"created": True, "already_committed": False}
+            except Exception:
+                connection.rollback()
+                raise
+
+    def commit_cycle(
+        self,
+        snapshot: dict[str, Any],
+        diff: dict[str, Any],
+        *,
+        scope: ScopeEnforcer,
+    ) -> dict[str, Any]:
+        """Atomically persist a verified diff, snapshot, checkpoint, alerts and audit.
+
+        Retrying the exact same committed sequence is idempotent. Reusing a
+        sequence with different content, skipping the checkpoint, or changing
+        the active authorization policy fails closed.
+        """
+        snapshot_json = _validate_snapshot(snapshot, scope)
+        if not isinstance(diff, dict):
+            raise TypeError("diff must be an object")
+        events = diff.get("events")
+        if not isinstance(events, list):
+            raise ValueError("diff.events must be a list")
+        diff_json = _canonical_json(diff)
+        monitoring_id = snapshot["monitoring_id"]
+        sequence = snapshot["sequence"]
+        observed_at = snapshot["observed_at"]
+        if len(events) > _MAX_EVENTS_PER_CYCLE:
+            raise ValueError("diff exceeds the maximum events per cycle")
+        event_documents = [_canonical_json(event) for event in events]
+        with self._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                state = connection.execute(
+                    "SELECT * FROM monitoring_state WHERE monitoring_id = ?",
+                    (monitoring_id,),
+                ).fetchone()
+                if state is None:
+                    raise ValueError(
+                        "monitoring baseline must be created before cycles"
+                    )
+                prior_cycle = connection.execute(
+                    "SELECT diff_json FROM cycles WHERE monitoring_id = ? AND sequence = ?",
+                    (monitoring_id, sequence),
+                ).fetchone()
+                if prior_cycle is not None:
+                    stored = connection.execute(
+                        "SELECT snapshot_json FROM snapshots "
+                        "WHERE monitoring_id = ? AND sequence = ?",
+                        (monitoring_id, sequence),
+                    ).fetchone()
+                    if (
+                        stored is not None
+                        and stored["snapshot_json"] == snapshot_json
+                        and prior_cycle["diff_json"] == diff_json
+                    ):
+                        connection.commit()
+                        return {"committed": False, "already_committed": True}
+                    raise ValueError(
+                        "sequence replay contains conflicting cycle content"
+                    )
+                if sequence <= state["last_sequence"]:
+                    raise ValueError(
+                        "cycle sequence must advance beyond the durable checkpoint"
+                    )
+                if snapshot["target"] != state["target"]:
+                    raise ValueError("monitoring target changed; create a new baseline")
+                if snapshot["scope_fingerprint"] != state["scope_fingerprint"]:
+                    raise ValueError("monitoring scope changed; create a new baseline")
+                previous = json.loads(state["last_snapshot_json"])
+                expected_diff = compare_snapshots(previous, snapshot, scope=scope)
+                if _canonical_json(expected_diff) != diff_json:
+                    raise ValueError(
+                        "diff does not match the durable checkpoint and snapshot"
+                    )
+                if (
+                    diff.get("monitoring_id") != monitoring_id
+                    or diff.get("from_sequence") != state["last_sequence"]
+                    or diff.get("to_sequence") != sequence
+                ):
+                    raise ValueError("diff sequence envelope does not match checkpoint")
+                self._check_capacity(
+                    snapshot_json, diff_json, *event_documents, *event_documents
+                )
+                connection.execute(
+                    """
+                    INSERT INTO snapshots
+                        (monitoring_id, sequence, observed_at, graph_digest, snapshot_json)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        monitoring_id,
+                        sequence,
+                        observed_at,
+                        snapshot["graph_digest"],
+                        snapshot_json,
+                    ),
+                )
+                connection.execute(
+                    """
+                    INSERT INTO cycles
+                        (monitoring_id, sequence, diff_digest, diff_json, committed_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        monitoring_id,
+                        sequence,
+                        _digest(diff_json),
+                        diff_json,
+                        observed_at,
+                    ),
+                )
+                connection.execute(
+                    """
+                    UPDATE monitoring_state
+                    SET last_sequence = ?, last_observed_at = ?,
+                        last_snapshot_json = ?, updated_at = ?
+                    WHERE monitoring_id = ?
+                    """,
+                    (sequence, observed_at, snapshot_json, observed_at, monitoring_id),
+                )
+                for event in diff["events"]:
+                    if (
+                        not isinstance(event, dict)
+                        or not isinstance(event.get("alert_id"), str)
+                        or _ALERT_ID_RE.fullmatch(event["alert_id"]) is None
+                        or not isinstance(event.get("kind"), str)
+                        or not isinstance(event.get("subject_id"), str)
+                    ):
+                        raise ValueError("diff contains an invalid alert event")
+                    existing_alert = connection.execute(
+                        """
+                        SELECT first_seen_sequence FROM alerts
+                        WHERE monitoring_id = ? AND alert_id = ?
+                        """,
+                        (monitoring_id, event["alert_id"]),
+                    ).fetchone()
+                    if existing_alert is None:
+                        connection.execute(
+                            """
+                            INSERT INTO alerts
+                                (monitoring_id, alert_id, kind, subject_id,
+                                 first_seen_sequence, last_seen_sequence,
+                                 occurrence_count, payload_json, first_seen_at, last_seen_at)
+                            VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+                            """,
+                            (
+                                monitoring_id,
+                                event["alert_id"],
+                                event["kind"],
+                                event["subject_id"],
+                                sequence,
+                                sequence,
+                                _canonical_json(event),
+                                observed_at,
+                                observed_at,
+                            ),
+                        )
+                        self._audit(
+                            connection,
+                            monitoring_id,
+                            sequence,
+                            "alert_first_seen",
+                            event,
+                            observed_at,
+                        )
+                    else:
+                        connection.execute(
+                            """
+                            UPDATE alerts
+                            SET last_seen_sequence = ?, occurrence_count = occurrence_count + 1,
+                                payload_json = ?, last_seen_at = ?
+                            WHERE monitoring_id = ? AND alert_id = ?
+                            """,
+                            (
+                                sequence,
+                                _canonical_json(event),
+                                observed_at,
+                                monitoring_id,
+                                event["alert_id"],
+                            ),
+                        )
+                        self._audit(
+                            connection,
+                            monitoring_id,
+                            sequence,
+                            "alert_reobserved",
+                            event,
+                            observed_at,
+                        )
+                self._audit(
+                    connection,
+                    monitoring_id,
+                    sequence,
+                    "cycle_committed",
+                    {
+                        "from_sequence": state["last_sequence"],
+                        "to_sequence": sequence,
+                        "event_count": len(diff["events"]),
+                        "diff_digest": _digest(diff_json),
+                    },
+                    observed_at,
+                )
+                connection.commit()
+                return {"committed": True, "already_committed": False}
+            except Exception:
+                connection.rollback()
+                raise
+
+    def get_checkpoint(self, monitoring_id: str) -> dict[str, Any] | None:
+        monitoring_id = _validate_monitoring_id(monitoring_id)
+        with self._session() as connection:
+            row = connection.execute(
+                "SELECT monitoring_id, target, scope_fingerprint, last_sequence, "
+                "last_observed_at, updated_at FROM monitoring_state WHERE monitoring_id = ?",
+                (monitoring_id,),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def load_snapshot(self, monitoring_id: str, sequence: int) -> dict[str, Any]:
+        monitoring_id = _validate_monitoring_id(monitoring_id)
+        if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 0:
+            raise ValueError("sequence must be a non-negative integer")
+        with self._session() as connection:
+            row = connection.execute(
+                "SELECT snapshot_json FROM snapshots WHERE monitoring_id = ? AND sequence = ?",
+                (monitoring_id, sequence),
+            ).fetchone()
+        if row is None:
+            raise KeyError(f"snapshot {monitoring_id!r}/{sequence} does not exist")
+        snapshot = cast(dict[str, Any], json.loads(row["snapshot_json"]))
+        _verify_snapshot(snapshot, "stored snapshot")
+        return snapshot
+
+    def list_alerts(
+        self, monitoring_id: str, *, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        monitoring_id = _validate_monitoring_id(monitoring_id)
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= 1000
+        ):
+            raise ValueError("limit must be between 1 and 1000")
+        with self._session() as connection:
+            rows = connection.execute(
+                """
+                SELECT alert_id, kind, subject_id, first_seen_sequence,
+                       last_seen_sequence, occurrence_count, payload_json,
+                       first_seen_at, last_seen_at
+                FROM alerts WHERE monitoring_id = ?
+                ORDER BY last_seen_sequence DESC, alert_id LIMIT ?
+                """,
+                (monitoring_id, limit),
+            ).fetchall()
+        return [
+            {
+                "alert_id": row["alert_id"],
+                "kind": row["kind"],
+                "subject_id": row["subject_id"],
+                "first_seen_sequence": row["first_seen_sequence"],
+                "last_seen_sequence": row["last_seen_sequence"],
+                "occurrence_count": row["occurrence_count"],
+                "first_seen_at": row["first_seen_at"],
+                "last_seen_at": row["last_seen_at"],
+                "payload": json.loads(row["payload_json"]),
+            }
+            for row in rows
+        ]
+
+    def read_audit_events(
+        self,
+        monitoring_id: str,
+        *,
+        after_id: int = 0,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        monitoring_id = _validate_monitoring_id(monitoring_id)
+        if isinstance(after_id, bool) or not isinstance(after_id, int) or after_id < 0:
+            raise ValueError("after_id must be a non-negative integer")
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= 1000
+        ):
+            raise ValueError("limit must be between 1 and 1000")
+        with self._session() as connection:
+            rows = connection.execute(
+                """
+                SELECT id, sequence, event_type, event_json, created_at
+                FROM audit_events
+                WHERE monitoring_id = ? AND id > ?
+                ORDER BY id LIMIT ?
+                """,
+                (monitoring_id, after_id, limit),
+            ).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "sequence": row["sequence"],
+                "event_type": row["event_type"],
+                "payload": json.loads(row["event_json"]),
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+
+    def database_size_bytes(self) -> int:
+        """Return the current main database file size (not transient journal size)."""
+        return self.db_path.stat().st_size if self.db_path.exists() else 0

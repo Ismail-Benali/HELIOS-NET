@@ -49,7 +49,7 @@
 11. **Behavioral Anomaly Analysis:** Analyzes timestamped, already-collected service observations for repeated state flapping and same-time contradictions; results are deterministic, explainable, versioned, and evidence-backed.
 12. **Evidence Correlation:** Correlates observations only when they refer to the same typed graph subject, preserving source records while exposing corroboration, conflicts, and exact evidence reuse.
 13. **Campaign Risk Reports:** Runs offline graph ingestion, anomaly analysis, and explainable risk scoring after collection, then persists the evidence-backed report in campaign state and JSON exports. Out-of-scope evidence is rejected before ingestion.
-14. **Monitoring Snapshots & Drift:** Builds deterministic, scope-fingerprinted snapshots from collected typed graphs and compares successive snapshots for asset, relationship, and service-state changes. This increment is offline; it does not schedule scans.
+14. **Monitoring Snapshots, Drift & Durable Ledger:** Builds scope-fingerprinted snapshots, compares asset/relationship/service-state drift, and persists verified cycles, checkpoints, deduplicated alerts, and append-only audit history in transactional SQLite with a configurable size ceiling. No scheduler or recurring network collection is enabled.
 
 ---
 
