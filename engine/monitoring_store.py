@@ -286,9 +286,6 @@ class MonitoringStore:
                         observed_at,
                     ),
                 )
-                self._check_capacity(
-                    snapshot_json, diff_json, *event_documents, *event_documents
-                )
                 connection.execute(
                     """
                     INSERT INTO snapshots
@@ -398,6 +395,9 @@ class MonitoringStore:
                     or diff.get("to_sequence") != sequence
                 ):
                     raise ValueError("diff sequence envelope does not match checkpoint")
+                self._check_capacity(
+                    snapshot_json, diff_json, *event_documents, *event_documents
+                )
                 connection.execute(
                     """
                     INSERT INTO snapshots
