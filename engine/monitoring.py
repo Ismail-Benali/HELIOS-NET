@@ -7,7 +7,6 @@ collected TypedAssetGraph.
 from __future__ import annotations
 
 import hashlib
-import ipaddress
 import json
 from datetime import datetime, timezone
 from typing import Any
@@ -30,7 +29,9 @@ def _timestamp(value: str, field: str) -> datetime:
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as exc:
-        raise ValueError(f"{field} must be a timezone-aware ISO-8601 timestamp") from exc
+        raise ValueError(
+            f"{field} must be a timezone-aware ISO-8601 timestamp"
+        ) from exc
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError(f"{field} must include an explicit timezone")
     return parsed.astimezone(timezone.utc)
@@ -97,7 +98,9 @@ def build_snapshot(
     _validate_graph_scope(graph, scope)
     scope_doc = _scope_document(scope)
     graph_doc = graph.to_dict()
-    graph_digest = hashlib.sha256(_canonical_json(graph_doc).encode("utf-8")).hexdigest()
+    graph_digest = hashlib.sha256(
+        _canonical_json(graph_doc).encode("utf-8")
+    ).hexdigest()
     return {
         "schema_version": SNAPSHOT_SCHEMA_VERSION,
         "monitoring_id": monitoring_id.strip(),
@@ -111,7 +114,9 @@ def build_snapshot(
     }
 
 
-def _verify_snapshot(snapshot: dict[str, Any], field: str) -> tuple[datetime, dict[str, Any]]:
+def _verify_snapshot(
+    snapshot: dict[str, Any], field: str
+) -> tuple[datetime, dict[str, Any]]:
     if not isinstance(snapshot, dict):
         raise TypeError(f"{field} must be an object")
     required = {
@@ -131,7 +136,9 @@ def _verify_snapshot(snapshot: dict[str, Any], field: str) -> tuple[datetime, di
     if not isinstance(snapshot["target"], str) or not snapshot["target"]:
         raise ValueError(f"{field}.target must be non-empty")
     scope_doc = snapshot["scope"]
-    if not isinstance(scope_doc, dict) or set(scope_doc) != {"domains", "cidrs", "ports"}:
+    if not isinstance(scope_doc, dict) or set(scope_doc) != {
+        "domains", "cidrs", "ports"
+    }:
         raise ValueError(f"{field}.scope has an invalid shape")
     if _scope_fingerprint(scope_doc) != snapshot["scope_fingerprint"]:
         raise ValueError(f"{field}.scope fingerprint does not match its policy")
@@ -141,7 +148,9 @@ def _verify_snapshot(snapshot: dict[str, Any], field: str) -> tuple[datetime, di
     digest = hashlib.sha256(_canonical_json(graph).encode("utf-8")).hexdigest()
     if digest != snapshot["graph_digest"]:
         raise ValueError(f"{field}.graph digest mismatch")
-    if not isinstance(graph.get("assets"), list) or not isinstance(graph.get("relationships"), list):
+    if not isinstance(graph.get("assets"), list) or not isinstance(
+        graph.get("relationships"), list
+    ):
         raise ValueError(f"{field}.graph requires assets and relationships arrays")
     return _timestamp(snapshot["observed_at"], f"{field}.observed_at"), graph
 
@@ -166,7 +175,13 @@ def _latest_service_state(asset: dict[str, Any]) -> str | None:
     return max(candidates)[2] if candidates else None
 
 
-def _event(kind: str, subject_id: str, before: Any, after: Any, evidence_refs: list[str]) -> dict[str, Any]:
+def _event(
+    kind: str,
+    subject_id: str,
+    before: Any,
+    after: Any,
+    evidence_refs: list[str],
+) -> dict[str, Any]:
     identity = {
         "kind": kind,
         "subject_id": subject_id,
@@ -174,11 +189,15 @@ def _event(kind: str, subject_id: str, before: Any, after: Any, evidence_refs: l
         "after": after,
         "evidence_refs": sorted(set(evidence_refs)),
     }
-    alert_id = hashlib.sha256(_canonical_json(identity).encode("utf-8")).hexdigest()[:24]
+    alert_id = hashlib.sha256(
+        _canonical_json(identity).encode("utf-8")
+    ).hexdigest()[:24]
     return {"alert_id": f"alert:{alert_id}", **identity}
 
 
-def compare_snapshots(previous: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+def compare_snapshots(
+    previous: dict[str, Any], current: dict[str, Any]
+) -> dict[str, Any]:
     """Compare two verified snapshots; reject scope changes and clock rollback."""
     previous_time, old_graph = _verify_snapshot(previous, "previous")
     current_time, new_graph = _verify_snapshot(current, "current")
@@ -191,7 +210,9 @@ def compare_snapshots(previous: dict[str, Any], current: dict[str, Any]) -> dict
     if current["sequence"] <= previous["sequence"]:
         raise ValueError("current sequence must be greater than previous sequence")
     if current_time <= previous_time:
-        raise ValueError("snapshot timestamp did not advance; clock skew or replay detected")
+        raise ValueError(
+            "snapshot timestamp did not advance; clock skew or replay detected"
+        )
 
     old_assets = {item["id"]: item for item in old_graph["assets"]}
     new_assets = {item["id"]: item for item in new_graph["assets"]}
@@ -223,10 +244,13 @@ def compare_snapshots(previous: dict[str, Any], current: dict[str, Any]) -> dict
     for asset_id in sorted(old_assets.keys() & new_assets.keys()):
         old_asset, new_asset = old_assets[asset_id], new_assets[asset_id]
         if old_asset.get("type") == "service":
-            before, after = _latest_service_state(old_asset), _latest_service_state(new_asset)
+            before = _latest_service_state(old_asset)
+            after = _latest_service_state(new_asset)
             if before is not None and after is not None and before != after:
                 refs = [e["id"] for e in new_asset.get("evidence", [])]
-                events.append(_event("service_state_changed", asset_id, before, after, refs))
+                events.append(
+                    _event("service_state_changed", asset_id, before, after, refs)
+                )
 
     events.sort(key=lambda item: (item["kind"], item["subject_id"], item["alert_id"]))
     return {
@@ -255,7 +279,9 @@ def deduplicate_alerts(*event_batches: list[dict[str, Any]]) -> list[dict[str, A
         if not isinstance(batch, list):
             raise TypeError("each event batch must be a list")
         for event in batch:
-            if not isinstance(event, dict) or not isinstance(event.get("alert_id"), str):
+            if not isinstance(event, dict) or not isinstance(
+                event.get("alert_id"), str
+            ):
                 raise ValueError("each event must have a string alert_id")
             unique.setdefault(event["alert_id"], event)
     return [unique[key] for key in sorted(unique)]
