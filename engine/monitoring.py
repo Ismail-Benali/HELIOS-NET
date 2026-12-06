@@ -318,4 +318,4 @@ def deduplicate_alerts(*event_batches: list[dict[str, Any]]) -> list[dict[str, A
             ):
                 raise ValueError("each event must have a string alert_id")
             unique.setdefault(event["alert_id"], event)
-    return [unique[key] for key in sorted(unique)]
+    return list(unique.values())
