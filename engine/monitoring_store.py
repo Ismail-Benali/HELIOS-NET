@@ -537,7 +537,6 @@ class MonitoringStore:
                 connection.rollback()
                 raise
 
-
     @staticmethod
     def _lease_timestamp(now_epoch: int | float) -> str:
         if isinstance(now_epoch, bool) or not isinstance(now_epoch, (int, float)):
