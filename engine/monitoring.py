@@ -187,6 +187,21 @@ def _validate_graph_document_scope(
             or not isinstance(value, str)
         ):
             raise ValueError(f"{field}.assets[{index}] has an invalid identity")
+        if kind not in {
+            "domain",
+            "host",
+            "ip",
+            "service",
+            "url",
+            "certificate",
+        }:
+            raise ValueError(f"{field}.assets[{index}] has an unsupported type")
+        evidence = asset.get("evidence", [])
+        if not isinstance(evidence, list) or any(
+            not isinstance(item, dict) or not isinstance(item.get("id"), str)
+            for item in evidence
+        ):
+            raise ValueError(f"{field}.assets[{index}] has invalid evidence")
         asset_ids.add(asset_id)
         if kind in {"domain", "host", "ip"}:
             scope.check(value)
@@ -213,9 +228,28 @@ def _validate_graph_document_scope(
             or relationship_id in relationship_ids
             or relationship.get("source") not in asset_ids
             or relationship.get("target") not in asset_ids
+            or relationship.get("type")
+            not in {
+                "subdomain_of",
+                "resolves_to",
+                "cname_to",
+                "discovers_service",
+                "hosts_service",
+                "hosted_on",
+                "certificate_for",
+                "redirects_to",
+            }
         ):
             raise ValueError(
                 f"{field}.relationships[{index}] has invalid identity or endpoints"
+            )
+        evidence = relationship.get("evidence", [])
+        if not isinstance(evidence, list) or any(
+            not isinstance(item, dict) or not isinstance(item.get("id"), str)
+            for item in evidence
+        ):
+            raise ValueError(
+                f"{field}.relationships[{index}] has invalid evidence"
             )
         relationship_ids.add(relationship_id)
 
