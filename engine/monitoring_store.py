@@ -11,6 +11,7 @@ import json
 import os
 import re
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -105,17 +106,25 @@ class MonitoringStore:
         connection.execute("PRAGMA synchronous = FULL")
         return connection
 
+    @contextmanager
+    def _session(self):
+        connection = self._connect()
+        try:
+            yield connection
+        finally:
+            connection.close()
+
     def _initialize(self) -> None:
-        with self._connect() as connection:
+        with self._session() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
             if version not in (0, _DB_SCHEMA_VERSION):
                 raise RuntimeError(
                     f"unsupported monitoring database schema version: {version}"
                 )
-            connection.execute("BEGIN IMMEDIATE")
             try:
                 connection.executescript(
                     """
+                    BEGIN IMMEDIATE;
                     CREATE TABLE IF NOT EXISTS monitoring_state (
                         monitoring_id TEXT PRIMARY KEY,
                         target TEXT NOT NULL,
@@ -174,10 +183,10 @@ class MonitoringStore:
                         ON alerts(monitoring_id, last_seen_sequence DESC);
                     CREATE INDEX IF NOT EXISTS idx_audit_monitoring
                         ON audit_events(monitoring_id, id);
+                    PRAGMA user_version = 1;
+                    COMMIT;
                     """
                 )
-                connection.execute(f"PRAGMA user_version = {_DB_SCHEMA_VERSION}")
-                connection.commit()
             except Exception:
                 connection.rollback()
                 raise
@@ -221,7 +230,7 @@ class MonitoringStore:
         sequence = snapshot["sequence"]
         observed_at = snapshot["observed_at"]
         self._check_capacity(snapshot_json)
-        with self._connect() as connection:
+        with self._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 existing = connection.execute(
@@ -300,13 +309,16 @@ class MonitoringStore:
         the active authorization policy fails closed.
         """
         snapshot_json = _validate_snapshot(snapshot, scope)
-        diff_json = _canonical_json(diff)
         if not isinstance(diff, dict):
             raise TypeError("diff must be an object")
+        events = diff.get("events")
+        if not isinstance(events, list):
+            raise ValueError("diff.events must be a list")
+        diff_json = _canonical_json(diff)
         monitoring_id = snapshot["monitoring_id"]
         sequence = snapshot["sequence"]
         observed_at = snapshot["observed_at"]
-        if len(diff.get("events", [])) > _MAX_EVENTS_PER_CYCLE:
+        if len(events) > _MAX_EVENTS_PER_CYCLE:
             raise ValueError("diff exceeds the maximum events per cycle")
         self._check_capacity(snapshot_json, diff_json)
         with self._connect() as connection:
