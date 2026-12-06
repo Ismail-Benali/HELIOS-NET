@@ -278,7 +278,9 @@ def compare_snapshots(
         raise ValueError("monitoring scope changed; create a new monitoring identity")
     expected_fingerprint = _scope_fingerprint(_scope_document(scope))
     if current["scope_fingerprint"] != expected_fingerprint:
-        raise ValueError("snapshot scope does not match the active authorization policy")
+        raise ValueError(
+            "snapshot scope does not match the active authorization policy"
+        )
     scope.check(previous["target"])
     scope.check(current["target"])
     _validate_graph_document_scope(old_graph, scope, "previous.graph")
