@@ -1,0 +1,274 @@
+"""Durable monitoring run-queue tests; all execution remains offline."""
+
+from __future__ import annotations
+
+import pytest
+
+from core.scope import ScopeEnforcer
+from engine.graph.model import Evidence, TypedAssetGraph
+from engine.monitoring import build_snapshot
+from engine.monitoring_runs import MonitoringRunQueue
+from engine.monitoring_store import MonitoringStore
+
+
+def _scope() -> ScopeEnforcer:
+    return ScopeEnforcer(
+        allowed_cidrs=["10.0.0.0/8"],
+        allowed_domains=["example.test"],
+        ports=[443],
+    )
+
+
+def _baseline(store: MonitoringStore) -> None:
+    graph = TypedAssetGraph()
+    host_id = graph.add_asset("host", "app.example.test")
+    service_id = graph.add_asset(
+        "service",
+        "tcp/443/https",
+        evidence=Evidence(
+            source="fixture",
+            observed_at="2026-01-01T00:00:00Z",
+            reference="fixture:service",
+            attributes={"open": True},
+        ),
+    )
+    graph.add_relationship(host_id, service_id, "hosts_service")
+    snapshot = build_snapshot(
+        monitoring_id="lab-monitor-01",
+        sequence=1,
+        observed_at="2026-01-01T00:00:00Z",
+        target="app.example.test",
+        graph=graph,
+        scope=_scope(),
+    )
+    store.create_baseline(snapshot, scope=_scope())
+
+
+def _lease(store: MonitoringStore, owner: str, now: int, seconds: int = 30):
+    return store.acquire_lease(
+        "lab-monitor-01", owner, now_epoch=now, lease_seconds=seconds
+    )
+
+
+def test_enqueue_is_idempotent_and_rejects_conflicting_reuse(tmp_path):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue = MonitoringRunQueue(store)
+    first = queue.enqueue(
+        "lab-monitor-01",
+        "scheduled:2026-01-01T00:00Z",
+        {"target": "app.example.test", "mode": "inventory"},
+        now_epoch=1767225600,
+    )
+    replay = queue.enqueue(
+        "lab-monitor-01",
+        "scheduled:2026-01-01T00:00Z",
+        {"mode": "inventory", "target": "app.example.test"},
+        now_epoch=1767225601,
+    )
+    assert replay["run_id"] == first["run_id"]
+    assert replay["state"] == "queued"
+    with pytest.raises(ValueError, match="different run content"):
+        queue.enqueue(
+            "lab-monitor-01",
+            "scheduled:2026-01-01T00:00Z",
+            {"target": "other.example.test"},
+            now_epoch=1767225602,
+        )
+
+
+def test_queue_requires_existing_baseline_and_bounds_pending_work(tmp_path):
+    store = MonitoringStore(tmp_path)
+    queue = MonitoringRunQueue(store, max_queued_per_monitoring=1)
+    with pytest.raises(KeyError, match="no baseline"):
+        queue.enqueue("missing", "once", {}, now_epoch=1767225600)
+    _baseline(store)
+    queue.enqueue("lab-monitor-01", "first", {}, now_epoch=1767225600)
+    with pytest.raises(OverflowError, match="at capacity"):
+        queue.enqueue("lab-monitor-01", "second", {}, now_epoch=1767225601)
+
+
+def test_claim_requires_current_unexpired_lease(tmp_path):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue = MonitoringRunQueue(store)
+    queue.enqueue("lab-monitor-01", "once", {}, now_epoch=1767225600)
+    with pytest.raises(ValueError, match="lease does not exist"):
+        queue.claim_next(
+            "lab-monitor-01", "worker-a", "0" * 32, now_epoch=1767225601
+        )
+
+
+def test_run_progress_is_ordered_durable_and_lease_bound(tmp_path):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue = MonitoringRunQueue(store)
+    queued = queue.enqueue("lab-monitor-01", "once", {}, now_epoch=1767225600)
+    lease = _lease(store, "worker-a", 1767225601)
+    claimed = queue.claim_next(
+        "lab-monitor-01",
+        "worker-a",
+        lease["lease_token"],
+        now_epoch=1767225602,
+    )
+    assert claimed is not None
+    assert claimed["run_id"] == queued["run_id"]
+    assert claimed["attempt_count"] == 1
+    assert claimed["current_step"] is None
+
+    progressed = queue.update_progress(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-a",
+        lease["lease_token"],
+        ["preflight", "discovery"],
+        {"assets_observed": 12},
+        now_epoch=1767225603,
+    )
+    assert progressed["completed_steps"] == ["preflight", "discovery"]
+    assert progressed["current_step"] == "normalization"
+    assert progressed["progress"] == {"assets_observed": 12}
+    with pytest.raises(ValueError, match="cannot move backwards"):
+        queue.update_progress(
+            queued["run_id"],
+            "lab-monitor-01",
+            "worker-a",
+            lease["lease_token"],
+            ["preflight"],
+            {},
+            now_epoch=1767225604,
+        )
+    reopened = MonitoringRunQueue(MonitoringStore(tmp_path))
+    assert reopened.get_run(queued["run_id"])["completed_steps"] == [
+        "preflight",
+        "discovery",
+    ]
+
+
+def test_expired_worker_run_is_resumed_under_new_lease(tmp_path):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue = MonitoringRunQueue(store)
+    queued = queue.enqueue(
+        "lab-monitor-01", "once", {}, now_epoch=1767225600, max_attempts=2
+    )
+    first_lease = _lease(store, "worker-a", 1767225601, seconds=5)
+    first_claim = queue.claim_next(
+        "lab-monitor-01",
+        "worker-a",
+        first_lease["lease_token"],
+        now_epoch=1767225602,
+    )
+    assert first_claim is not None
+    queue.update_progress(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-a",
+        first_lease["lease_token"],
+        ["preflight", "discovery"],
+        {"cursor": "discovery-complete"},
+        now_epoch=1767225603,
+    )
+
+    second_lease = _lease(store, "worker-b", 1767225606)
+    resumed = queue.claim_next(
+        "lab-monitor-01",
+        "worker-b",
+        second_lease["lease_token"],
+        now_epoch=1767225607,
+    )
+    assert resumed is not None
+    assert resumed["run_id"] == queued["run_id"]
+    assert resumed["resumed"] is True
+    assert resumed["attempt_count"] == 2
+    assert resumed["completed_steps"] == ["preflight", "discovery"]
+    assert resumed["progress"] == {"cursor": "discovery-complete"}
+
+
+def test_recovery_attempt_budget_exhaustion_fails_closed(tmp_path):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue = MonitoringRunQueue(store)
+    queued = queue.enqueue(
+        "lab-monitor-01", "once", {}, now_epoch=1767225600, max_attempts=1
+    )
+    first_lease = _lease(store, "worker-a", 1767225601, seconds=2)
+    assert queue.claim_next(
+        "lab-monitor-01",
+        "worker-a",
+        first_lease["lease_token"],
+        now_epoch=1767225602,
+    ) is not None
+    second_lease = _lease(store, "worker-b", 1767225604)
+    assert queue.claim_next(
+        "lab-monitor-01",
+        "worker-b",
+        second_lease["lease_token"],
+        now_epoch=1767225605,
+    ) is None
+    failed = queue.get_run(queued["run_id"])
+    assert failed["state"] == "failed"
+    assert failed["outcome"]["reason"] == "attempt_budget_exhausted"
+    assert failed["outcome"]["removals_actionable"] is False
+
+
+def test_partial_collection_is_never_marked_removal_actionable(tmp_path):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue = MonitoringRunQueue(store)
+    queued = queue.enqueue("lab-monitor-01", "once", {}, now_epoch=1767225600)
+    lease = _lease(store, "worker-a", 1767225601)
+    queue.claim_next(
+        "lab-monitor-01",
+        "worker-a",
+        lease["lease_token"],
+        now_epoch=1767225602,
+    )
+    partial = queue.finish(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-a",
+        lease["lease_token"],
+        "partial",
+        "partial",
+        {"collector_errors": ["dns-timeout"], "observed_assets": 4},
+        now_epoch=1767225603,
+    )
+    assert partial["state"] == "partial"
+    assert partial["outcome"]["completeness"] == "partial"
+    assert partial["outcome"]["removals_actionable"] is False
+    with pytest.raises(ValueError, match="does not match"):
+        queue.finish(
+            queued["run_id"],
+            "lab-monitor-01",
+            "worker-a",
+            lease["lease_token"],
+            "succeeded",
+            "partial",
+            {},
+            now_epoch=1767225604,
+        )
+
+
+def test_run_operations_reject_stale_lease_token(tmp_path):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue = MonitoringRunQueue(store)
+    queued = queue.enqueue("lab-monitor-01", "once", {}, now_epoch=1767225600)
+    lease = _lease(store, "worker-a", 1767225601)
+    queue.claim_next(
+        "lab-monitor-01",
+        "worker-a",
+        lease["lease_token"],
+        now_epoch=1767225602,
+    )
+    with pytest.raises(ValueError, match="ownership changed"):
+        queue.update_progress(
+            queued["run_id"],
+            "lab-monitor-01",
+            "worker-a",
+            "f" * 32,
+            ["preflight"],
+            {},
+            now_epoch=1767225603,
+        )
