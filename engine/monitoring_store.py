@@ -355,7 +355,9 @@ class MonitoringStore:
                     (monitoring_id,),
                 ).fetchone()
                 if state is None:
-                    raise ValueError("monitoring baseline must be created before cycles")
+                    raise ValueError(
+                        "monitoring baseline must be created before cycles"
+                    )
                 prior_cycle = connection.execute(
                     "SELECT diff_json FROM cycles WHERE monitoring_id = ? AND sequence = ?",
                     (monitoring_id, sequence),
@@ -416,7 +418,13 @@ class MonitoringStore:
                         (monitoring_id, sequence, diff_digest, diff_json, committed_at)
                     VALUES (?, ?, ?, ?, ?)
                     """,
-                    (monitoring_id, sequence, _digest(diff_json), diff_json, observed_at),
+                    (
+                        monitoring_id,
+                        sequence,
+                        _digest(diff_json),
+                        diff_json,
+                        observed_at,
+                    ),
                 )
                 connection.execute(
                     """
@@ -544,7 +552,11 @@ class MonitoringStore:
         self, monitoring_id: str, *, limit: int = 100
     ) -> list[dict[str, Any]]:
         monitoring_id = _validate_monitoring_id(monitoring_id)
-        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= 1000
+        ):
             raise ValueError("limit must be between 1 and 1000")
         with self._session() as connection:
             rows = connection.execute(
