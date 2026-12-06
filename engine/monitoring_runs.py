@@ -309,6 +309,18 @@ class MonitoringRunQueue:
                 now_text, token_hash, sequence = self._require_lease(
                     connection, monitoring_id, owner_id, lease_token, now_epoch
                 )
+                active = connection.execute(
+                    """
+                    SELECT run_id FROM monitoring_runs
+                    WHERE monitoring_id = ? AND state = 'running'
+                      AND claimed_lease_hash = ?
+                    LIMIT 1
+                    """,
+                    (monitoring_id, token_hash),
+                ).fetchone()
+                if active is not None:
+                    connection.commit()
+                    return None
                 row = connection.execute(
                     """
                     SELECT * FROM monitoring_runs
