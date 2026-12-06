@@ -306,6 +306,6 @@ def test_monitoring_snapshot_and_drift_producers_match_v1_schemas():
     _validator("monitoring-snapshot-v1.schema.json").validate(previous)
     _validator("monitoring-snapshot-v1.schema.json").validate(current)
 
-    drift = compare_snapshots(previous, current)
+    drift = compare_snapshots(previous, current, scope=scope)
     _validator("monitoring-diff-v1.schema.json").validate(drift)
     assert drift["summary"]["by_kind"]["service_state_changed"] == 1
