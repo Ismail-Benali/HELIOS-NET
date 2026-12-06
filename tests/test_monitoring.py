@@ -108,21 +108,21 @@ def test_diff_detects_added_and_removed_assets_and_relationships():
 def test_diff_detects_service_state_change():
     before = _snapshot(1, 0, _graph(open_state=True))
     after = _snapshot(2, 1, _graph(open_state=False))
-    diff = compare_snapshots(before, after)
+    diff = compare_snapshots(before, after, scope=_scope())
     assert any(event["kind"] == "service_state_changed" for event in diff["events"])
 
 
 def test_unchanged_graph_has_no_drift_events():
     before = _snapshot(1, 0)
     after = _snapshot(2, 1)
-    assert compare_snapshots(before, after)["events"] == []
+    assert compare_snapshots(before, after, scope=_scope())["events"] == []
 
 
 def test_alert_ids_are_stable_and_deduplication_is_idempotent():
     before = _snapshot(1, 0)
     after = _snapshot(2, 1, _graph(host="new.example.test"))
-    first = compare_snapshots(before, after)["events"]
-    replay = compare_snapshots(before, after)["events"]
+    first = compare_snapshots(before, after, scope=_scope())["events"]
+    replay = compare_snapshots(before, after, scope=_scope())["events"]
     assert first == replay
     assert deduplicate_alerts(first, replay) == first
     assert deduplicate_alerts(first, first) == first
@@ -137,7 +137,7 @@ def test_scope_widening_requires_a_new_monitoring_identity():
     )
     after = _snapshot(2, 1, scope=wider)
     with pytest.raises(ValueError, match="scope changed"):
-        compare_snapshots(before, after)
+        compare_snapshots(before, after, scope=_scope())
 
 
 @pytest.mark.parametrize(
@@ -158,7 +158,7 @@ def test_replayed_sequence_or_clock_rollback_is_rejected(sequence, timestamp, me
         scope=_scope(),
     )
     with pytest.raises(ValueError, match=message):
-        compare_snapshots(before, after)
+        compare_snapshots(before, after, scope=_scope())
 
 
 def test_snapshot_integrity_tampering_is_rejected():
@@ -175,4 +175,4 @@ def test_different_monitoring_ids_cannot_be_compared():
     after = _snapshot(2, 1)
     after["monitoring_id"] = "another-monitor"
     with pytest.raises(ValueError, match="different monitoring"):
-        compare_snapshots(before, after)
+        compare_snapshots(before, after, scope=_scope())
