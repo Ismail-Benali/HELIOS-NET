@@ -260,7 +260,6 @@ def test_v1_schema_accepts_case_insensitive_normalized_protocols():
     assert result["anomalies"] == []
 
 
-
 def test_monitoring_snapshot_and_drift_producers_match_v1_schemas():
     from core.scope import ScopeEnforcer
     from engine.graph.model import Evidence, TypedAssetGraph
