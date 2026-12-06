@@ -40,7 +40,9 @@ def _digest(value: str) -> str:
 
 def _validate_monitoring_id(value: Any) -> str:
     if not isinstance(value, str) or not value.strip() or len(value) > 200:
-        raise ValueError("monitoring_id must be a non-empty string of at most 200 chars")
+        raise ValueError(
+            "monitoring_id must be a non-empty string of at most 200 chars"
+        )
     return value.strip()
 
 
@@ -201,7 +203,9 @@ class MonitoringStore:
         incoming = sum(len(item.encode("utf-8")) for item in documents)
         # Reserve space for SQLite pages, indexes, and the audit rows created per write.
         if current_size + incoming + 16384 > self.max_db_bytes:
-            raise OSError("monitoring database size limit reached; archive before retrying")
+            raise OSError(
+                "monitoring database size limit reached; archive before retrying"
+            )
 
     @staticmethod
     def _audit(
@@ -244,7 +248,9 @@ class MonitoringStore:
                     ):
                         connection.commit()
                         return {"created": False, "already_committed": True}
-                    raise ValueError("monitoring identity already has a different baseline")
+                    raise ValueError(
+                        "monitoring identity already has a different baseline"
+                    )
                 self._check_capacity(snapshot_json)
                 connection.execute(
                     """
@@ -323,7 +329,9 @@ class MonitoringStore:
         with self._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
-                self._check_capacity(snapshot_json, diff_json)
+                self._check_capacity(
+                    snapshot_json, diff_json, *event_documents, *event_documents
+                )
                 state = connection.execute(
                     "SELECT * FROM monitoring_state WHERE monitoring_id = ?",
                     (monitoring_id,),
@@ -334,18 +342,26 @@ class MonitoringStore:
                     "SELECT diff_json FROM cycles WHERE monitoring_id = ? AND sequence = ?",
                     (monitoring_id, sequence),
                 ).fetchone()
-                if sequence == state["last_sequence"] and prior_cycle is not None:
+                if prior_cycle is not None:
                     stored = connection.execute(
                         "SELECT snapshot_json FROM snapshots "
                         "WHERE monitoring_id = ? AND sequence = ?",
                         (monitoring_id, sequence),
                     ).fetchone()
-                    if stored["snapshot_json"] == snapshot_json and prior_cycle["diff_json"] == diff_json:
+                    if (
+                        stored is not None
+                        and stored["snapshot_json"] == snapshot_json
+                        and prior_cycle["diff_json"] == diff_json
+                    ):
                         connection.commit()
                         return {"committed": False, "already_committed": True}
-                    raise ValueError("sequence replay contains conflicting cycle content")
+                    raise ValueError(
+                        "sequence replay contains conflicting cycle content"
+                    )
                 if sequence <= state["last_sequence"]:
-                    raise ValueError("cycle sequence must advance beyond the durable checkpoint")
+                    raise ValueError(
+                        "cycle sequence must advance beyond the durable checkpoint"
+                    )
                 if snapshot["target"] != state["target"]:
                     raise ValueError("monitoring target changed; create a new baseline")
                 if snapshot["scope_fingerprint"] != state["scope_fingerprint"]:
@@ -353,7 +369,9 @@ class MonitoringStore:
                 previous = json.loads(state["last_snapshot_json"])
                 expected_diff = compare_snapshots(previous, snapshot, scope=scope)
                 if _canonical_json(expected_diff) != diff_json:
-                    raise ValueError("diff does not match the durable checkpoint and snapshot")
+                    raise ValueError(
+                        "diff does not match the durable checkpoint and snapshot"
+                    )
                 if (
                     diff.get("monitoring_id") != monitoring_id
                     or diff.get("from_sequence") != state["last_sequence"]
