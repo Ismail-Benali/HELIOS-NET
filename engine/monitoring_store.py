@@ -286,6 +286,9 @@ class MonitoringStore:
                         observed_at,
                     ),
                 )
+                self._check_capacity(
+                    snapshot_json, diff_json, *event_documents, *event_documents
+                )
                 connection.execute(
                     """
                     INSERT INTO snapshots
@@ -347,9 +350,6 @@ class MonitoringStore:
         with self._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
-                self._check_capacity(
-                    snapshot_json, diff_json, *event_documents, *event_documents
-                )
                 state = connection.execute(
                     "SELECT * FROM monitoring_state WHERE monitoring_id = ?",
                     (monitoring_id,),
