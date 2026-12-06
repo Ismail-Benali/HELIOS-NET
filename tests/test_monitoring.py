@@ -336,7 +336,6 @@ def test_durable_ledger_verifies_snapshot_integrity_on_read(tmp_path):
         store.load_snapshot("lab-monitor-01", 1)
 
 
-
 def test_durable_ledger_retry_succeeds_when_database_is_at_capacity(tmp_path):
     store = MonitoringStore(tmp_path)
     before = _snapshot(1, 0)
