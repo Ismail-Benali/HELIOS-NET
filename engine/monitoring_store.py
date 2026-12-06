@@ -110,6 +110,18 @@ class MonitoringStore:
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute(f"PRAGMA busy_timeout = {self.busy_timeout_ms}")
         connection.execute("PRAGMA synchronous = FULL")
+        page_size = connection.execute("PRAGMA page_size").fetchone()[0]
+        max_pages = self.max_db_bytes // page_size
+        page_count = connection.execute("PRAGMA page_count").fetchone()[0]
+        if page_count > max_pages:
+            connection.close()
+            raise OSError("existing monitoring database exceeds configured size limit")
+        actual_limit = connection.execute(
+            f"PRAGMA max_page_count = {max_pages}"
+        ).fetchone()[0]
+        if actual_limit > max_pages:
+            connection.close()
+            raise OSError("SQLite could not apply the configured database size limit")
         return connection
 
     @contextmanager
@@ -205,8 +217,9 @@ class MonitoringStore:
     def _check_capacity(self, *documents: str) -> None:
         current_size = self.db_path.stat().st_size if self.db_path.exists() else 0
         incoming = sum(len(item.encode("utf-8")) for item in documents)
-        # Reserve space for SQLite pages, indexes, and the audit rows created per write.
-        if current_size + incoming + 16384 > self.max_db_bytes:
+        # Reserve page/index overhead; SQLite max_page_count is the hard backstop.
+        reserve = 65536 + (len(documents) * 4096)
+        if current_size + incoming + reserve > self.max_db_bytes:
             raise OSError(
                 "monitoring database size limit reached; archive before retrying"
             )
