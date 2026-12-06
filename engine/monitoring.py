@@ -306,7 +306,7 @@ def compare_snapshots(
                 "asset_added",
                 asset_id,
                 None,
-                item["type"],
+                {"type": item["type"], "value": item["value"]},
                 [e["id"] for e in item.get("evidence", [])],
             )
         )
@@ -316,7 +316,7 @@ def compare_snapshots(
             _event(
                 "asset_removed",
                 asset_id,
-                item["type"],
+                {"type": item["type"], "value": item["value"]},
                 None,
                 [e["id"] for e in item.get("evidence", [])],
             )
@@ -328,7 +328,11 @@ def compare_snapshots(
                 "relationship_added",
                 edge_id,
                 None,
-                edge["type"],
+                {
+                    "type": edge["type"],
+                    "source": edge["source"],
+                    "target": edge["target"],
+                },
                 [e["id"] for e in edge.get("evidence", [])],
             )
         )
@@ -338,7 +342,11 @@ def compare_snapshots(
             _event(
                 "relationship_removed",
                 edge_id,
-                edge["type"],
+                {
+                    "type": edge["type"],
+                    "source": edge["source"],
+                    "target": edge["target"],
+                },
                 None,
                 [e["id"] for e in edge.get("evidence", [])],
             )
