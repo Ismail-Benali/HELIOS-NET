@@ -51,14 +51,14 @@ business logic or bypass scope enforcement.
 
 | Priority | Work | Completion evidence |
 |---|---|---|
-| P3 | Continuous asset monitoring | **In progress — offline contracts + durable ledger merged** | Scope-fingerprinted snapshots, active-policy validation, transactional SQLite snapshots/checkpoints, verified drift cycles, deduplicated alerts, append-only audit events, bounded database size, and restart-safe idempotent commits (PRs #112 and #113, both merged). Scheduler leases, collection completeness/partial-failure handling, bounded retries/concurrency/request budgets, and archive/retention operations remain incomplete. |
+| P3 | Continuous asset monitoring | **In progress — offline contracts + durable ledger merged** | Scope-fingerprinted snapshots, active-policy validation, transactional SQLite snapshots/checkpoints, verified drift cycles, deduplicated alerts, append-only audit events, bounded database size, and restart-safe idempotent commits (PRs #112 and #113, both merged). Durable lease primitives are implemented (follow-up lease PR); run scheduling/recovery, collection completeness/partial-failure handling, bounded retries/concurrency/request budgets, and archive/retention operations remain incomplete. |
 
 **Exit gate:** monitoring must reuse the same authorization policy, rate limits,
-and evidence model as one-time campaigns. Persistent checkpoints and alert
-history are implemented; recurring network collection remains disabled until
-scheduler leases/recovery, collection completeness and partial-failure semantics,
-retry/concurrency/request budgets, and operator-controlled archive/retention
-operations are implemented and tested.
+and evidence model as one-time campaigns. Persistent checkpoints, alert history, and exclusive expiring lease primitives
+are implemented; recurring network collection remains disabled until a durable
+run lifecycle/recovery protocol, collection completeness and partial-failure
+semantics, retry/concurrency/request budgets, and operator-controlled
+archive/retention operations are implemented and tested.
 
 Offline snapshot and drift contracts live in `engine/monitoring.py`; durable
 SQLite persistence and checkpoints live in `engine/monitoring_store.py`. Both
