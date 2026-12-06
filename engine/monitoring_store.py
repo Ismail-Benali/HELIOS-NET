@@ -12,9 +12,9 @@ import math
 import re
 import sqlite3
 import uuid
-from datetime import UTC, datetime
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -553,15 +553,25 @@ class MonitoringStore:
                 "+00:00", "Z"
             )
         except (OverflowError, OSError, ValueError) as exc:
-            raise ValueError("now_epoch is outside the supported timestamp range") from exc
+            raise ValueError(
+                "now_epoch is outside the supported timestamp range"
+            ) from exc
 
     @staticmethod
     def _validate_lease_request(
         owner_id: str, lease_seconds: int | float
     ) -> tuple[str, float]:
-        if not isinstance(owner_id, str) or not owner_id.strip() or len(owner_id.strip()) > 128:
-            raise ValueError("owner_id must be a non-empty string of at most 128 chars")
-        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, (int, float)):
+        if (
+            not isinstance(owner_id, str)
+            or not owner_id.strip()
+            or len(owner_id.strip()) > 128
+        ):
+            raise ValueError(
+                "owner_id must be a non-empty string of at most 128 chars"
+            )
+        if isinstance(lease_seconds, bool) or not isinstance(
+            lease_seconds, (int, float)
+        ):
             raise ValueError("lease_seconds must be between 1 and 3600")
         try:
             finite = math.isfinite(lease_seconds)
@@ -678,7 +688,9 @@ class MonitoringStore:
         monitoring_id = _validate_monitoring_id(monitoring_id)
         owner_id, duration = self._validate_lease_request(owner_id, lease_seconds)
         now_text = self._lease_timestamp(now_epoch)
-        if not isinstance(lease_token, str) or not re.fullmatch(r"[0-9a-f]{32}", lease_token):
+        if not isinstance(lease_token, str) or not re.fullmatch(
+            r"[0-9a-f]{32}", lease_token
+        ):
             raise ValueError("lease_token must be a 32-character lowercase hex token")
         expires_at = float(now_epoch) + duration
         with self._session() as connection:
@@ -695,7 +707,10 @@ class MonitoringStore:
                 ).fetchone()
                 if state is None or lease is None:
                     raise ValueError("monitoring lease does not exist")
-                if lease["owner_id"] != owner_id or lease["lease_token"] != lease_token:
+                if (
+                    lease["owner_id"] != owner_id
+                    or lease["lease_token"] != lease_token
+                ):
                     raise ValueError("monitoring lease ownership changed")
                 if float(now_epoch) < lease["last_now"]:
                     raise ValueError("scheduler clock moved backwards")
