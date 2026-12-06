@@ -46,6 +46,9 @@
 8. **Executive HTML Reporting:** Generates self-contained dark-mode HTML executive briefing reports with full HTML escaping for XSS protection.
 9. **Native Capability Contract:** `core/native_contract.py` is the single backend/capability matrix. `core/accel.py` derives what each backend advertises from it, every capability names its callable, `python run.py doctor` prints the matrix, and degraded or failed dispatches report their reason instead of an empty success.
 10. **Interoperable Ingest and Reports:** Nmap XML imports as JSON Lines (`ingest`) under the same scope gate, exports are available as JSON, JSONL, CSV, or SARIF, and `report` builds a single-file, offline, filterable HTML view of a typed asset graph.
+11. **Behavioral Anomaly Analysis:** Analyzes timestamped, already-collected service observations for repeated state flapping and same-time contradictions; results are deterministic, explainable, versioned, and evidence-backed.
+12. **Evidence Correlation:** Correlates observations only when they refer to the same typed graph subject, preserving source records while exposing corroboration, conflicts, and exact evidence reuse.
+13. **Campaign Risk Reports:** Runs offline graph ingestion, anomaly analysis, and explainable risk scoring after collection, then persists the evidence-backed report in campaign state and JSON exports. Out-of-scope evidence is rejected before ingestion.
 
 ---
 
@@ -87,6 +90,9 @@
 - [Scope enforcement and authorization boundary](docs/SCOPE-ENFORCEMENT.md)
 - [Native IPC and NDJSON contract](docs/IPC-CONTRACT.md)
 - [Typed asset graph contract](docs/ASSET-GRAPH.md)
+- [Behavioral anomaly analysis](docs/BEHAVIORAL-ANOMALIES.md)
+- [Campaign-to-risk report pipeline](docs/CAMPAIGN-RISK-PIPELINE.md)
+- [Behavioral anomaly quality benchmark](docs/ANOMALY-BENCHMARK.md)
 - [Reproducible benchmarks](docs/BENCHMARKS.md)
 - [Engineering roadmap](ROADMAP.md)
 - [Changelog](CHANGELOG.md)

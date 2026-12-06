@@ -8,6 +8,31 @@ actually contains; `helios version` reports the revision with
 
 ### Added
 
+- Deterministic offline behavioral anomaly analysis (`helios anomalies`) over
+  typed asset evidence, with versioned observation/result contracts, stable
+  anomaly IDs, evidence provenance, indexed diagnostics, and conservative
+  rules for service-state flapping and same-time endpoint contradictions
+  (PR #99).
+- Anomaly-aware explainable risk scoring. Endpoint-matched anomaly signals
+  retain anomaly IDs, analysis version, severity, and evidence references;
+  duplicate signals are suppressed and the legacy finding-only payload remains
+  compatible (PR #101).
+- Deterministic evidence correlation across typed graph subjects. The engine
+  preserves source evidence and reports cross-source corroboration, conflicting
+  observations, and exact evidence-ID reuse without joining unrelated subjects
+  by matching names or mutating evidence (PR #106).
+- Offline campaign-to-risk report assembly. Campaign findings and module
+  evidence are persisted, scope-validated, ingested into the typed graph,
+  analyzed for anomalies, scored, and exported as a JSON-serializable risk
+  report (PR #107).
+- A versioned synthetic behavioral-anomaly benchmark with per-rule and
+  aggregate precision, recall, F1, false-positive/negative rates, confusion
+  matrices, and explicit denominators. Synthetic metrics are not claims of
+  field accuracy (PR #108).
+- JSON Schema Draft 2020-12 contracts for observations, anomaly results,
+  typed asset graphs, evidence correlation, risk assessments, and campaign
+  risk reports. Producer/consumer fixtures and a v1 compatibility and
+  migration policy are enforced in tests (PR #109).
 - Go scanner sweeps accept a per-dial `--timeout-ms`, a bounded `--retries`
   (timeouts only) and `--rate` pacing, exposed through `serve` as
   `timeout_ms`, `retries` and `rate_per_sec`. The response now carries a
