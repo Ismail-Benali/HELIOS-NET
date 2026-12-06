@@ -100,12 +100,45 @@ current owner and opaque token. A persisted clock watermark rejects backward
 time movement, including after a lease is released. The caller supplies the
 Unix timestamp so lease behavior can be tested deterministically.
 
-These primitives do not yet constitute a scheduler: they do not persist a run
-queue or step-level progress, enforce a retry policy, classify partial collector
-results, or invoke any runner. A trusted scheduler must still define collection
-completeness, credential expiry behavior, bounded retries, request/concurrency
-budgets, and operator-controlled archive/retention procedures before recurring
-network collection is enabled.
+## Durable run lifecycle (offline queue contract)
+
+`engine.monitoring_runs.MonitoringRunQueue` adds a durable queue on the same
+SQLite ledger. It persists idempotent run requests, a bounded attempt budget,
+the active lifecycle step, completed steps, progress details, terminal outcome,
+and audit events. Queue capacity defaults to 100 pending/running runs per
+monitoring identity and is configurable. Payloads and progress/result documents
+have explicit size ceilings.
+
+The lifecycle is ordered:
+
+1. `preflight` — validate the run request and its authorization context.
+2. `discovery` — collection stage reserved for a future runner integration.
+3. `normalization` — normalize collected observations.
+4. `analysis` — graph, evidence, anomaly, and risk analysis.
+5. `commit` — persist the verified snapshot/diff checkpoint.
+
+A worker must hold the current, unexpired monitoring lease to claim work,
+advance progress, or finish a run. Lease-token hashes are stored with claims;
+raw lease tokens are not copied into run rows. A new lease holder can reclaim a
+run left in `running` by a prior lease, retaining its completed-step prefix and
+progress document. Claim attempts are bounded (1–5, default 3). Exhausted
+recovery attempts transition to `failed` and are audited. Idempotency keys are
+unique per monitoring identity; reusing a key with different payload or attempt
+budget is rejected.
+
+Terminal outcomes explicitly distinguish `succeeded/complete`,
+`partial/partial`, `failed/none`, and `cancelled/none`. A successful outcome
+requires every lifecycle step, including commit, to be marked complete. Partial
+or failed observations are never marked as safe to interpret missing assets as
+removals. The run queue is a persistence/state-machine contract only: it does
+not start a scheduler, perform retries automatically, invoke discovery runners,
+resolve DNS, open sockets, or enable recurring collection.
+
+A production scheduler still needs a reviewed trigger policy, collector
+completeness semantics, credential-expiry handling, bounded concurrency and
+request budgets, retry/backoff policy, and operator-controlled archive/retention
+operations. Scheduled network collection remains disabled until those controls
+are implemented and tested.
 
 ## Operational limits and non-goals
 
