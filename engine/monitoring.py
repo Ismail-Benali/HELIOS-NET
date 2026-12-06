@@ -248,9 +248,7 @@ def _validate_graph_document_scope(
             not isinstance(item, dict) or not isinstance(item.get("id"), str)
             for item in evidence
         ):
-            raise ValueError(
-                f"{field}.relationships[{index}] has invalid evidence"
-            )
+            raise ValueError(f"{field}.relationships[{index}] has invalid evidence")
         relationship_ids.add(relationship_id)
 
 
