@@ -252,7 +252,23 @@ def _validate_graph_document_scope(
         relationship_ids.add(relationship_id)
 
 
+def validate_snapshot(
+    snapshot: dict[str, Any], *, scope: ScopeEnforcer
+) -> dict[str, Any]:
+    """Validate snapshot integrity and reauthorize every serialized endpoint."""
+    if not isinstance(scope, ScopeEnforcer):
+        raise TypeError("scope must be an explicit ScopeEnforcer")
+    _, graph = _verify_snapshot(snapshot, "snapshot")
+    expected_fingerprint = _scope_fingerprint(_scope_document(scope))
+    if snapshot["scope_fingerprint"] != expected_fingerprint:
+        raise ValueError("snapshot scope does not match the active authorization policy")
+    scope.check(snapshot["target"])
+    _validate_graph_document_scope(graph, scope, "snapshot.graph")
+    return snapshot
+
+
 def _latest_service_state(asset: dict[str, Any]) -> str | None:
+
     evidence = asset.get("evidence", [])
     candidates: list[tuple[datetime, str, str]] = []
     for item in evidence:
