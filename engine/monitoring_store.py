@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import sqlite3
+import uuid
+from datetime import UTC, datetime
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -23,7 +26,7 @@ from engine.monitoring import (
 )
 
 _ALERT_ID_RE = re.compile(r"alert:[0-9a-f]{24}", re.ASCII)
-_DB_SCHEMA_VERSION = 1
+_DB_SCHEMA_VERSION = 2
 _DEFAULT_MAX_DB_BYTES = 256 * 1024 * 1024
 _MAX_EVENTS_PER_CYCLE = 5000
 
@@ -135,7 +138,7 @@ class MonitoringStore:
     def _initialize(self) -> None:
         with self._session() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, _DB_SCHEMA_VERSION):
+            if version not in (0, 1, _DB_SCHEMA_VERSION):
                 raise RuntimeError(
                     f"unsupported monitoring database schema version: {version}"
                 )
@@ -197,11 +200,22 @@ class MonitoringStore:
                         FOREIGN KEY (monitoring_id)
                             REFERENCES monitoring_state(monitoring_id)
                     );
+                    CREATE TABLE IF NOT EXISTS monitoring_leases (
+                        monitoring_id TEXT PRIMARY KEY,
+                        owner_id TEXT NOT NULL,
+                        lease_token TEXT NOT NULL,
+                        expires_at REAL NOT NULL,
+                        last_now REAL NOT NULL,
+                        FOREIGN KEY (monitoring_id)
+                            REFERENCES monitoring_state(monitoring_id)
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_lease_expiry
+                        ON monitoring_leases(expires_at);
                     CREATE INDEX IF NOT EXISTS idx_alerts_recent
                         ON alerts(monitoring_id, last_seen_sequence DESC);
                     CREATE INDEX IF NOT EXISTS idx_audit_monitoring
                         ON audit_events(monitoring_id, id);
-                    PRAGMA user_version = 1;
+                    PRAGMA user_version = 2;
                     COMMIT;
                     """
                 )
@@ -519,6 +533,219 @@ class MonitoringStore:
                 )
                 connection.commit()
                 return {"committed": True, "already_committed": False}
+            except Exception:
+                connection.rollback()
+                raise
+
+
+    @staticmethod
+    def _lease_timestamp(now_epoch: int | float) -> str:
+        if (
+            isinstance(now_epoch, bool)
+            or not isinstance(now_epoch, (int, float))
+            or not math.isfinite(now_epoch)
+        ):
+            raise ValueError("now_epoch must be a finite Unix timestamp")
+        try:
+            return datetime.fromtimestamp(now_epoch, tz=UTC).isoformat().replace(
+                "+00:00", "Z"
+            )
+        except (OverflowError, OSError, ValueError) as exc:
+            raise ValueError("now_epoch is outside the supported timestamp range") from exc
+
+    @staticmethod
+    def _validate_lease_request(
+        owner_id: str, lease_seconds: int | float
+    ) -> tuple[str, float]:
+        if not isinstance(owner_id, str) or not owner_id.strip() or len(owner_id.strip()) > 128:
+            raise ValueError("owner_id must be a non-empty string of at most 128 chars")
+        if (
+            isinstance(lease_seconds, bool)
+            or not isinstance(lease_seconds, (int, float))
+            or not math.isfinite(lease_seconds)
+            or not 1 <= lease_seconds <= 3600
+        ):
+            raise ValueError("lease_seconds must be between 1 and 3600")
+        return owner_id.strip(), float(lease_seconds)
+
+    def acquire_lease(
+        self,
+        monitoring_id: str,
+        owner_id: str,
+        *,
+        now_epoch: int | float,
+        lease_seconds: int | float = 60,
+    ) -> dict[str, Any]:
+        """Atomically acquire or take over an expired per-monitoring lease.
+
+        Time is injected by the caller for deterministic tests. A clock value
+        earlier than the last accepted value is rejected; callers must not
+        interpret an active lease as permission to start a second run.
+        """
+        monitoring_id = _validate_monitoring_id(monitoring_id)
+        owner_id, duration = self._validate_lease_request(owner_id, lease_seconds)
+        now_text = self._lease_timestamp(now_epoch)
+        token = uuid.uuid4().hex
+        expires_at = float(now_epoch) + duration
+        with self._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                state = connection.execute(
+                    "SELECT last_sequence FROM monitoring_state WHERE monitoring_id = ?",
+                    (monitoring_id,),
+                ).fetchone()
+                if state is None:
+                    raise KeyError(f"monitoring identity {monitoring_id!r} has no baseline")
+                lease = connection.execute(
+                    "SELECT owner_id, lease_token, expires_at, last_now "
+                    "FROM monitoring_leases WHERE monitoring_id = ?",
+                    (monitoring_id,),
+                ).fetchone()
+                if lease is not None:
+                    if float(now_epoch) < lease["last_now"]:
+                        raise ValueError("scheduler clock moved backwards")
+                    if lease["expires_at"] > float(now_epoch):
+                        connection.commit()
+                        return {
+                            "acquired": False,
+                            "owner_id": lease["owner_id"],
+                            "expires_at": lease["expires_at"],
+                        }
+                    connection.execute(
+                        "UPDATE monitoring_leases SET owner_id = ?, lease_token = ?, "
+                        "expires_at = ?, last_now = ? WHERE monitoring_id = ?",
+                        (owner_id, token, expires_at, float(now_epoch), monitoring_id),
+                    )
+                    action = "scheduler_lease_recovered"
+                else:
+                    connection.execute(
+                        "INSERT INTO monitoring_leases "
+                        "(monitoring_id, owner_id, lease_token, expires_at, last_now) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (monitoring_id, owner_id, token, expires_at, float(now_epoch)),
+                    )
+                    action = "scheduler_lease_acquired"
+                payload = {
+                    "owner_id": owner_id,
+                    "expires_at": expires_at,
+                    "lease_action": action,
+                }
+                self._check_capacity(_canonical_json(payload))
+                self._audit(
+                    connection, monitoring_id, state["last_sequence"], action,
+                    payload, now_text
+                )
+                connection.commit()
+                return {
+                    "acquired": True,
+                    "owner_id": owner_id,
+                    "lease_token": token,
+                    "expires_at": expires_at,
+                    "recovered": action == "scheduler_lease_recovered",
+                }
+            except Exception:
+                connection.rollback()
+                raise
+
+    def renew_lease(
+        self,
+        monitoring_id: str,
+        owner_id: str,
+        lease_token: str,
+        *,
+        now_epoch: int | float,
+        lease_seconds: int | float = 60,
+    ) -> dict[str, Any]:
+        """Renew only the current, unexpired lease; stale owners fail closed."""
+        monitoring_id = _validate_monitoring_id(monitoring_id)
+        owner_id, duration = self._validate_lease_request(owner_id, lease_seconds)
+        now_text = self._lease_timestamp(now_epoch)
+        if not isinstance(lease_token, str) or not re.fullmatch(r"[0-9a-f]{32}", lease_token):
+            raise ValueError("lease_token must be a 32-character lowercase hex token")
+        expires_at = float(now_epoch) + duration
+        with self._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                state = connection.execute(
+                    "SELECT last_sequence FROM monitoring_state WHERE monitoring_id = ?",
+                    (monitoring_id,),
+                ).fetchone()
+                lease = connection.execute(
+                    "SELECT owner_id, lease_token, expires_at, last_now "
+                    "FROM monitoring_leases WHERE monitoring_id = ?",
+                    (monitoring_id,),
+                ).fetchone()
+                if state is None or lease is None:
+                    raise ValueError("monitoring lease does not exist")
+                if lease["owner_id"] != owner_id or lease["lease_token"] != lease_token:
+                    raise ValueError("monitoring lease ownership changed")
+                if float(now_epoch) < lease["last_now"]:
+                    raise ValueError("scheduler clock moved backwards")
+                if lease["expires_at"] <= float(now_epoch):
+                    raise ValueError("expired monitoring lease cannot be renewed")
+                connection.execute(
+                    "UPDATE monitoring_leases SET expires_at = ?, last_now = ? "
+                    "WHERE monitoring_id = ? AND owner_id = ? AND lease_token = ?",
+                    (expires_at, float(now_epoch), monitoring_id, owner_id, lease_token),
+                )
+                payload = {"owner_id": owner_id, "expires_at": expires_at}
+                self._check_capacity(_canonical_json(payload))
+                self._audit(
+                    connection, monitoring_id, state["last_sequence"],
+                    "scheduler_lease_renewed", payload, now_text
+                )
+                connection.commit()
+                return {"renewed": True, "expires_at": expires_at}
+            except Exception:
+                connection.rollback()
+                raise
+
+    def release_lease(
+        self,
+        monitoring_id: str,
+        owner_id: str,
+        lease_token: str,
+        *,
+        now_epoch: int | float,
+    ) -> bool:
+        """Release the lease only when both owner and opaque token still match."""
+        monitoring_id = _validate_monitoring_id(monitoring_id)
+        owner_id = _validate_lease_request(owner_id, 1)[0]
+        now_text = self._lease_timestamp(now_epoch)
+        if not isinstance(lease_token, str) or not re.fullmatch(r"[0-9a-f]{32}", lease_token):
+            raise ValueError("lease_token must be a 32-character lowercase hex token")
+        with self._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                state = connection.execute(
+                    "SELECT last_sequence FROM monitoring_state WHERE monitoring_id = ?",
+                    (monitoring_id,),
+                ).fetchone()
+                lease = connection.execute(
+                    "SELECT owner_id, lease_token, last_now FROM monitoring_leases "
+                    "WHERE monitoring_id = ?",
+                    (monitoring_id,),
+                ).fetchone()
+                if state is None or lease is None:
+                    connection.commit()
+                    return False
+                if lease["owner_id"] != owner_id or lease["lease_token"] != lease_token:
+                    connection.commit()
+                    return False
+                if float(now_epoch) < lease["last_now"]:
+                    raise ValueError("scheduler clock moved backwards")
+                payload = {"owner_id": owner_id}
+                self._check_capacity(_canonical_json(payload))
+                connection.execute(
+                    "DELETE FROM monitoring_leases WHERE monitoring_id = ?",
+                    (monitoring_id,),
+                )
+                self._audit(
+                    connection, monitoring_id, state["last_sequence"],
+                    "scheduler_lease_released", payload, now_text
+                )
+                connection.commit()
+                return True
             except Exception:
                 connection.rollback()
                 raise
