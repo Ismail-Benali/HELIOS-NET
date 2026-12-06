@@ -223,6 +223,7 @@ def test_recovery_attempt_budget_exhaustion_fails_closed(tmp_path):
     failed = queue.get_run(queued["run_id"])
     assert failed["state"] == "failed"
     assert failed["outcome"]["reason"] == "attempt_budget_exhausted"
+    assert failed["outcome"]["completeness"] == "none"
     assert failed["outcome"]["removals_actionable"] is False
 
 
