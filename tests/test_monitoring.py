@@ -309,3 +309,24 @@ def test_durable_ledger_tracks_repeated_alert_occurrences(tmp_path):
         item["event_type"] for item in store.read_audit_events("lab-monitor-01")
     ]
     assert "alert_reobserved" in audit_types
+
+
+
+def test_durable_ledger_verifies_snapshot_integrity_on_read(tmp_path):
+    import json
+    import sqlite3
+
+    store = MonitoringStore(tmp_path)
+    snapshot = _snapshot(1, 0)
+    store.create_baseline(snapshot, scope=_scope())
+    tampered = copy.deepcopy(snapshot)
+    tampered["graph"]["assets"].clear()
+    with sqlite3.connect(store.db_path) as connection:
+        connection.execute(
+            "UPDATE snapshots SET snapshot_json = ? "
+            "WHERE monitoring_id = ? AND sequence = ?",
+            (json.dumps(tampered), "lab-monitor-01", 1),
+        )
+
+    with pytest.raises(ValueError, match="digest mismatch"):
+        store.load_snapshot("lab-monitor-01", 1)
