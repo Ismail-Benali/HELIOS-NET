@@ -128,6 +128,16 @@ def test_run_progress_is_ordered_durable_and_lease_bound(tmp_path):
     assert progressed["completed_steps"] == ["preflight", "discovery"]
     assert progressed["current_step"] == "normalization"
     assert progressed["progress"] == {"assets_observed": 12}
+    merged = queue.update_progress(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-a",
+        lease["lease_token"],
+        ["preflight", "discovery"],
+        {"normalized": True},
+        now_epoch=1767225604,
+    )
+    assert merged["progress"] == {"assets_observed": 12, "normalized": True}
     with pytest.raises(ValueError, match="cannot move backwards"):
         queue.update_progress(
             queued["run_id"],
