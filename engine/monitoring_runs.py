@@ -42,9 +42,7 @@ def _timestamp(now_epoch: int | float) -> str:
         if not math.isfinite(now_epoch):
             raise ValueError("now_epoch must be a finite Unix timestamp")
         return (
-            datetime.fromtimestamp(now_epoch, tz=UTC)
-            .isoformat()
-            .replace("+00:00", "Z")
+            datetime.fromtimestamp(now_epoch, tz=UTC).isoformat().replace("+00:00", "Z")
         )
     except (OverflowError, OSError, ValueError) as exc:
         raise ValueError("now_epoch is outside the supported timestamp range") from exc
