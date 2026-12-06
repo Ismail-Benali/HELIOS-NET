@@ -58,8 +58,10 @@ and evidence model as one-time campaigns. No recurring network collection is
 allowed until scheduler limits, persistent checkpoints, alert history, retry/recovery,
 partial-collection semantics, and retention operations are implemented and tested.
 
-The first offline increment lives in `engine/monitoring.py` and is specified
-in `docs/CONTINUOUS-MONITORING.md`. It does not enable scheduling or discovery.
+Offline snapshot and drift contracts live in `engine/monitoring.py`; durable
+SQLite persistence and checkpoints live in `engine/monitoring_store.py`. Both
+are specified in `docs/CONTINUOUS-MONITORING.md`. They do not enable scheduling
+or discovery.
 
 ## Current implementation notes
 
