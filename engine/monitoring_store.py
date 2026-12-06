@@ -13,7 +13,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from core.scope import ScopeEnforcer
 from engine.monitoring import (
@@ -544,7 +544,7 @@ class MonitoringStore:
             ).fetchone()
         if row is None:
             raise KeyError(f"snapshot {monitoring_id!r}/{sequence} does not exist")
-        snapshot = json.loads(row["snapshot_json"])
+        snapshot = cast(dict[str, Any], json.loads(row["snapshot_json"]))
         _verify_snapshot(snapshot, "stored snapshot")
         return snapshot
 
