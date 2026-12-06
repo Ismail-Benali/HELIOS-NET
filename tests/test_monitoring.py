@@ -283,7 +283,6 @@ def test_durable_ledger_rejects_symlink_database_path(tmp_path):
         MonitoringStore(link_dir)
 
 
-
 def test_durable_ledger_tracks_repeated_alert_occurrences(tmp_path):
     store = MonitoringStore(tmp_path)
     baseline = _snapshot(1, 0, _graph())
@@ -315,7 +314,6 @@ def test_durable_ledger_tracks_repeated_alert_occurrences(tmp_path):
         item["event_type"] for item in store.read_audit_events("lab-monitor-01")
     ]
     assert "alert_reobserved" in audit_types
-
 
 
 def test_durable_ledger_verifies_snapshot_integrity_on_read(tmp_path):
