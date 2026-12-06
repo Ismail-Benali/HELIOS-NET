@@ -343,6 +343,7 @@ class MonitoringRunQueue:
                 if row["attempt_count"] >= row["max_attempts"]:
                     failure = {
                         "reason": "attempt_budget_exhausted",
+                        "completeness": "none",
                         "removals_actionable": False,
                     }
                     connection.execute(
