@@ -51,12 +51,14 @@ business logic or bypass scope enforcement.
 
 | Priority | Work | Completion evidence |
 |---|---|---|
-| P3 | Continuous asset monitoring | **In progress — offline contracts + durable ledger** | Scope-fingerprinted snapshots, active-policy validation, transactional SQLite snapshots/checkpoints, verified drift cycles, deduplicated alerts, append-only audit events, bounded database size, and restart-safe idempotent commits (PR #112 and follow-up ledger PR). Scheduled collection and crash-safe scheduler recovery remain disabled. |
+| P3 | Continuous asset monitoring | **In progress — offline contracts + durable ledger merged** | Scope-fingerprinted snapshots, active-policy validation, transactional SQLite snapshots/checkpoints, verified drift cycles, deduplicated alerts, append-only audit events, bounded database size, and restart-safe idempotent commits (PRs #112 and #113, both merged). Scheduler leases, collection completeness/partial-failure handling, bounded retries/concurrency/request budgets, and archive/retention operations remain incomplete. |
 
-**Exit gate:** monitoring reuses the same authorization policy, rate limits,
-and evidence model as one-time campaigns. No recurring network collection is
-allowed until scheduler limits, persistent checkpoints, alert history, retry/recovery,
-partial-collection semantics, and retention operations are implemented and tested.
+**Exit gate:** monitoring must reuse the same authorization policy, rate limits,
+and evidence model as one-time campaigns. Persistent checkpoints and alert
+history are implemented; recurring network collection remains disabled until
+scheduler leases/recovery, collection completeness and partial-failure semantics,
+retry/concurrency/request budgets, and operator-controlled archive/retention
+operations are implemented and tested.
 
 Offline snapshot and drift contracts live in `engine/monitoring.py`; durable
 SQLite persistence and checkpoints live in `engine/monitoring_store.py`. Both
