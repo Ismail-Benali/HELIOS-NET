@@ -94,9 +94,7 @@ def test_claim_requires_current_unexpired_lease(tmp_path):
     queue = MonitoringRunQueue(store)
     queue.enqueue("lab-monitor-01", "once", {}, now_epoch=1767225600)
     with pytest.raises(ValueError, match="lease does not exist"):
-        queue.claim_next(
-            "lab-monitor-01", "worker-a", "0" * 32, now_epoch=1767225601
-        )
+        queue.claim_next("lab-monitor-01", "worker-a", "0" * 32, now_epoch=1767225601)
 
 
 def test_run_progress_is_ordered_durable_and_lease_bound(tmp_path):
@@ -203,19 +201,25 @@ def test_recovery_attempt_budget_exhaustion_fails_closed(tmp_path):
         "lab-monitor-01", "once", {}, now_epoch=1767225600, max_attempts=1
     )
     first_lease = _lease(store, "worker-a", 1767225601, seconds=2)
-    assert queue.claim_next(
-        "lab-monitor-01",
-        "worker-a",
-        first_lease["lease_token"],
-        now_epoch=1767225602,
-    ) is not None
+    assert (
+        queue.claim_next(
+            "lab-monitor-01",
+            "worker-a",
+            first_lease["lease_token"],
+            now_epoch=1767225602,
+        )
+        is not None
+    )
     second_lease = _lease(store, "worker-b", 1767225604)
-    assert queue.claim_next(
-        "lab-monitor-01",
-        "worker-b",
-        second_lease["lease_token"],
-        now_epoch=1767225605,
-    ) is None
+    assert (
+        queue.claim_next(
+            "lab-monitor-01",
+            "worker-b",
+            second_lease["lease_token"],
+            now_epoch=1767225605,
+        )
+        is None
+    )
     failed = queue.get_run(queued["run_id"])
     assert failed["state"] == "failed"
     assert failed["outcome"]["reason"] == "attempt_budget_exhausted"
@@ -284,7 +288,6 @@ def test_run_operations_reject_stale_lease_token(tmp_path):
         )
 
 
-
 def test_success_requires_every_lifecycle_step(tmp_path):
     store = MonitoringStore(tmp_path)
     _baseline(store)
@@ -332,7 +335,6 @@ def test_success_requires_every_lifecycle_step(tmp_path):
     assert finished["outcome"]["removals_actionable"] is True
 
 
-
 def test_one_lease_cannot_claim_multiple_active_runs(tmp_path):
     store = MonitoringStore(tmp_path)
     _baseline(store)
@@ -348,9 +350,12 @@ def test_one_lease_cannot_claim_multiple_active_runs(tmp_path):
     )
     assert claimed is not None
     assert claimed["run_id"] == first["run_id"]
-    assert queue.claim_next(
-        "lab-monitor-01",
-        "worker-a",
-        lease["lease_token"],
-        now_epoch=1767225603,
-    ) is None
+    assert (
+        queue.claim_next(
+            "lab-monitor-01",
+            "worker-a",
+            lease["lease_token"],
+            now_epoch=1767225603,
+        )
+        is None
+    )
