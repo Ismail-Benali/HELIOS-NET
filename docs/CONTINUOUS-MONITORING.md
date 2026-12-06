@@ -38,7 +38,9 @@ is required.
 
 ## Drift semantics
 
-`compare_snapshots(previous, current)` requires the same monitoring identity,
+`compare_snapshots(previous, current, scope=...)` requires the active explicit
+`ScopeEnforcer`. It rechecks both targets and serialized graph host/IP/URL/service
+endpoints against that live policy, then requires the same monitoring identity,
 target, and exact scope fingerprint; a scope change requires a new monitoring
 identity and baseline. The sequence and UTC timestamp must both advance.
 Sequence replay, duplicate sequence numbers, and clock rollback are rejected
