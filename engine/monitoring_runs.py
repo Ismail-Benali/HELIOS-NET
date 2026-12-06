@@ -432,7 +432,6 @@ class MonitoringRunQueue:
         details_json = _canonical_json(details)
         if len(details_json.encode("utf-8")) > _MAX_PROGRESS_BYTES:
             raise ValueError("progress details exceed the 16 KiB limit")
-        now_text = _timestamp(now_epoch)
         with self.store._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
