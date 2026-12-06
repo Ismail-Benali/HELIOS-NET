@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helios-net.invalid/schemas/monitoring-diff-v1.schema.json",
+  "title": "HELIOS-NET Monitoring Drift Report v1.0",
+  "type": "object",
+  "required": ["schema_version", "monitoring_id", "from_sequence", "to_sequence", "from_observed_at", "to_observed_at", "scope_fingerprint", "events", "summary"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "monitoring_id": {"type": "string", "minLength": 1},
+    "from_sequence": {"type": "integer", "minimum": 0},
+    "to_sequence": {"type": "integer", "minimum": 1},
+    "from_observed_at": {"type": "string", "format": "date-time"},
+    "to_observed_at": {"type": "string", "format": "date-time"},
+    "scope_fingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["alert_id", "kind", "subject_id", "before", "after", "evidence_refs"],
+        "properties": {
+          "alert_id": {"type": "string", "pattern": "^alert:[a-f0-9]{24}$"},
+          "kind": {"enum": ["asset_added", "asset_removed", "relationship_added", "relationship_removed", "service_state_changed"]},
+          "subject_id": {"type": "string", "minLength": 1},
+          "before": {},
+          "after": {},
+          "evidence_refs": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+        },
+        "additionalProperties": false
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["total", "by_kind"],
+      "properties": {
+        "total": {"type": "integer", "minimum": 0},
+        "by_kind": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
