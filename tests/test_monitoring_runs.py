@@ -320,3 +320,27 @@ def test_success_requires_every_lifecycle_step(tmp_path):
     )
     assert finished["state"] == "succeeded"
     assert finished["outcome"]["removals_actionable"] is True
+
+
+
+def test_one_lease_cannot_claim_multiple_active_runs(tmp_path):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue = MonitoringRunQueue(store)
+    first = queue.enqueue("lab-monitor-01", "first", {}, now_epoch=1767225600)
+    queue.enqueue("lab-monitor-01", "second", {}, now_epoch=1767225600)
+    lease = _lease(store, "worker-a", 1767225601)
+    claimed = queue.claim_next(
+        "lab-monitor-01",
+        "worker-a",
+        lease["lease_token"],
+        now_epoch=1767225602,
+    )
+    assert claimed is not None
+    assert claimed["run_id"] == first["run_id"]
+    assert queue.claim_next(
+        "lab-monitor-01",
+        "worker-a",
+        lease["lease_token"],
+        now_epoch=1767225603,
+    ) is None
