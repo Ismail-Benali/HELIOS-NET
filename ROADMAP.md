@@ -107,7 +107,7 @@ and evidence model as one-time campaigns.
 - Behavioral analysis is deterministic and offline. The current rule set
   identifies repeated service-state flapping and same-time endpoint
   contradictions; confidence is a rule-engine value, not a calibrated
-  probability. See `docs/BEHAVIORAL-ANALYSIS.md` and the `helios anomalies`
+  probability. See `docs/BEHAVIORAL-ANOMALIES.md` and the `helios anomalies`
   command.
 - Evidence correlation operates on typed graph identity, preserves evidence,
   and reports corroboration, conflicts, and exact evidence-ID reuse. It does
