@@ -26,6 +26,12 @@ certified by this milestone.
 | P1 | Develop Asset Graph | Done | Stable asset identities, typed relationships, provenance, deduplication, isolated nodes, and reproducible graph exports (PRs #34, #35, #45). |
 | P1 | Develop Risk Scoring | Done | Explainable factors, evidence references, confidence, severity, and deterministic scoring with regression fixtures (PR #33). |
 | P1 | Directed and weighted graph analytics | Done | Rust CSR paths for weighted routing, PageRank, articulation points and bridges (ABI v3) with a Python reference and parity tests; capability contract and benchmarks cover both backends. |
+| P1 | Behavioral anomaly analysis | Done | Deterministic, offline analysis of service-state flapping and same-time contradictions; versioned inputs/outputs, evidence references, diagnostics, CLI, and regression fixtures (PR #99). |
+| P1 | Anomaly-aware risk scoring | Done | Endpoint-matched anomalies become explainable risk factors; duplicate suppression and legacy finding-only payload compatibility are tested (PR #101). |
+| P1 | Evidence correlation | Done | Correlates evidence only across the same typed graph subject; preserves provenance, exact reuse occurrences, corroboration, and conflicts without mutating source evidence (PR #106). |
+| P1 | Campaign-to-risk reporting | Done | Campaign findings flow through typed graph ingestion, behavioral analysis, risk scoring, and persisted JSON reports; out-of-scope evidence fails closed (PR #107). |
+| P1 | Anomaly quality benchmark | Done — synthetic | Versioned labeled corpus and deterministic precision/recall/F1 evaluator; synthetic false-positive challenges are explicit and are not field-accuracy claims (PR #108). |
+| P1 | Versioned serialized contracts | Done — v1 | JSON Schema Draft 2020-12 contracts, producer/consumer fixtures, compatibility rules, and breaking-change migration policy for observations, anomalies, graph, correlation, risk, and campaign reports (PR #109).
 
 **Exit gate:** equivalent inputs produce consistent normalized findings;
 engine selection and fallback are visible in reports; every risk score can be
@@ -98,3 +104,22 @@ and evidence model as one-time campaigns.
   capability names a tested entrypoint, `helios doctor` prints the matrix, and
   normalized outcomes use one closed state set. This closes the P1 engine
   interface item.
+- Behavioral analysis is deterministic and offline. The current rule set
+  identifies repeated service-state flapping and same-time endpoint
+  contradictions; confidence is a rule-engine value, not a calibrated
+  probability. See `docs/BEHAVIORAL-ANALYSIS.md` and the `helios anomalies`
+  command.
+- Evidence correlation operates on typed graph identity, preserves evidence,
+  and reports corroboration, conflicts, and exact evidence-ID reuse. It does
+  not infer that different source labels are statistically independent.
+- Campaign analysis now persists an evidence-backed risk report in campaign
+  metadata and the normal JSON export. Analysis is offline after collection;
+  target, host, IP, and port scope is checked before supplied evidence is
+  ingested. See `docs/CAMPAIGN-RISK-PIPELINE.md`.
+- The synthetic anomaly benchmark is a controlled regression corpus, not a
+  field-accuracy estimate. Its maintenance, clock-skew, and fingerprint
+  ambiguity cases intentionally expose false-positive behavior.
+- Serialized v1 contracts are defined by JSON Schema Draft 2020-12 under
+  `schemas/`. Additive optional fields are compatible; changes to required
+  fields, types, nullability, units, normalization, or semantics require a
+  new schema version and a documented migration window.
