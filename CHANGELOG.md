@@ -8,8 +8,8 @@ actually contains; `helios version` reports the revision with
 
 ### Added
 
-- Transactional SQLite monitoring ledger (engine.monitoring_store.MonitoringStore): durable baselines and snapshots, checkpointed/verified cycles, deduplicated alert occurrences, append-only audit events, idempotent retries, and configurable database-size ceiling. Scheduler and network collection remain disabled.
-- Offline continuous-monitoring snapshot and drift contracts (`engine.monitoring`): scope-fingerprinted snapshots, graph digests, asset/relationship/service-state change events, stable alert IDs, and in-memory alert de-duplication. No scheduled network collection or persistent alert ledger is enabled (PR #112).
+- Transactional SQLite monitoring ledger (`engine.monitoring_store.MonitoringStore`): durable baselines and snapshots, checkpointed/verified cycles, deduplicated alert occurrences, append-only audit events, idempotent retries, and a configurable database-size ceiling (PR #113, merged).
+- Offline continuous-monitoring snapshot and drift contracts (`engine.monitoring`): scope-fingerprinted snapshots, graph digests, asset/relationship/service-state change events, and stable alert IDs (PR #112, merged). Scheduled network collection remains disabled pending scheduler leases/recovery, collection completeness and partial-failure semantics, bounded retry/concurrency/request budgets, and archive/retention operations.
 - Deterministic offline behavioral anomaly analysis (`helios anomalies`) over
   typed asset evidence, with versioned observation/result contracts, stable
   anomaly IDs, evidence provenance, indexed diagnostics, and conservative
