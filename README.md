@@ -50,6 +50,7 @@
 12. **Evidence Correlation:** Correlates observations only when they refer to the same typed graph subject, preserving source records while exposing corroboration, conflicts, and exact evidence reuse.
 13. **Campaign Risk Reports:** Runs offline graph ingestion, anomaly analysis, and explainable risk scoring after collection, then persists the evidence-backed report in campaign state and JSON exports. Out-of-scope evidence is rejected before ingestion.
 14. **Monitoring Snapshots, Drift & Durable Ledger:** Builds scope-fingerprinted snapshots, compares asset/relationship/service-state drift, and persists verified cycles, checkpoints, deduplicated alerts, and append-only audit history in transactional SQLite with a configurable size ceiling. No scheduler or recurring network collection is enabled.
+15. **Durable Monitoring Run Lifecycle:** Persists idempotent run requests, lease-bound claims, ordered step progress, crash recovery under a new lease, bounded claim attempts, and explicit complete/partial/failed outcomes. Partial observations cannot make removals actionable. This is an offline queue contract; no scheduler or recurring network collection is enabled.
 
 ---
 
