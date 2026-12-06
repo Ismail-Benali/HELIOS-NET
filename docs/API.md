@@ -195,9 +195,12 @@ progression, and graph digest before reporting drift.
 `engine.monitoring_store.MonitoringStore` persists baseline snapshots, verified cycles,
 checkpoints, deduplicated alert occurrences, and append-only audit events in SQLite.
 It validates each diff against the stored checkpoint and active `ScopeEnforcer`,
-commits the cycle atomically, and supports exact retry idempotency. The store has a
-configurable database-size ceiling and does not prune audit history. It does not
-schedule jobs or perform network collection; scheduled execution remains disabled.
+commits the cycle atomically, and supports exact retry idempotency. Schema v2 also
+provides durable per-monitoring lease acquisition, renewal, expiry takeover, and
+owner/token-checked release with a persisted clock watermark. The store has a
+configurable database-size ceiling and does not prune audit history. Lease
+primitives are not a run scheduler: no run queue, collector progress, retry
+policy, or network collection is enabled.
 See [Continuous Monitoring](CONTINUOUS-MONITORING.md) for limitations and
 operational requirements.
 

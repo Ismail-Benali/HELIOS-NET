@@ -352,3 +352,112 @@ def test_durable_ledger_retry_succeeds_when_database_is_at_capacity(tmp_path):
         "committed": False,
         "already_committed": True,
     }
+
+
+def test_monitoring_lease_is_exclusive_and_recovers_after_expiry(tmp_path):
+    store = MonitoringStore(tmp_path)
+    store.create_baseline(_snapshot(1, 0), scope=_scope())
+
+    first = store.acquire_lease(
+        "lab-monitor-01", "worker-a", now_epoch=1000, lease_seconds=30
+    )
+    assert first["acquired"] is True
+    assert first["recovered"] is False
+
+    blocked = store.acquire_lease(
+        "lab-monitor-01", "worker-b", now_epoch=1010, lease_seconds=30
+    )
+    assert blocked["acquired"] is False
+    assert blocked["owner_id"] == "worker-a"
+    assert any(
+        event["event_type"] == "scheduler_lease_denied"
+        for event in store.read_audit_events("lab-monitor-01")
+    )
+    with pytest.raises(ValueError, match="clock moved backwards"):
+        store.acquire_lease(
+            "lab-monitor-01", "worker-c", now_epoch=1009, lease_seconds=30
+        )
+
+    recovered = store.acquire_lease(
+        "lab-monitor-01", "worker-b", now_epoch=1031, lease_seconds=30
+    )
+    assert recovered["acquired"] is True
+    assert recovered["recovered"] is True
+    assert recovered["lease_token"] != first["lease_token"]
+
+    with pytest.raises(ValueError, match="ownership changed"):
+        store.renew_lease(
+            "lab-monitor-01",
+            "worker-a",
+            first["lease_token"],
+            now_epoch=1032,
+            lease_seconds=30,
+        )
+
+
+def test_monitoring_lease_renewal_and_release_require_current_token(tmp_path):
+    store = MonitoringStore(tmp_path)
+    store.create_baseline(_snapshot(1, 0), scope=_scope())
+    lease = store.acquire_lease(
+        "lab-monitor-01", "worker-a", now_epoch=2000, lease_seconds=20
+    )
+
+    renewed = store.renew_lease(
+        "lab-monitor-01",
+        "worker-a",
+        lease["lease_token"],
+        now_epoch=2010,
+        lease_seconds=40,
+    )
+    assert renewed == {"renewed": True, "expires_at": 2050.0}
+    assert (
+        store.release_lease(
+            "lab-monitor-01", "worker-b", lease["lease_token"], now_epoch=2011
+        )
+        is False
+    )
+    assert (
+        store.release_lease(
+            "lab-monitor-01", "worker-a", lease["lease_token"], now_epoch=2012
+        )
+        is True
+    )
+
+    # The released row remains as a clock watermark.
+    with pytest.raises(ValueError, match="clock moved backwards"):
+        store.acquire_lease(
+            "lab-monitor-01", "worker-b", now_epoch=2011, lease_seconds=30
+        )
+    next_lease = store.acquire_lease(
+        "lab-monitor-01", "worker-b", now_epoch=2013, lease_seconds=30
+    )
+    assert next_lease["acquired"] is True
+
+
+def test_expired_monitoring_lease_cannot_be_renewed(tmp_path):
+    store = MonitoringStore(tmp_path)
+    store.create_baseline(_snapshot(1, 0), scope=_scope())
+    lease = store.acquire_lease(
+        "lab-monitor-01", "worker-a", now_epoch=3000, lease_seconds=5
+    )
+    with pytest.raises(ValueError, match="expired"):
+        store.renew_lease(
+            "lab-monitor-01",
+            "worker-a",
+            lease["lease_token"],
+            now_epoch=3005,
+            lease_seconds=30,
+        )
+
+
+@pytest.mark.parametrize(
+    ("owner", "duration"),
+    [("", 10), ("worker", 0), ("worker", 3601), ("worker", float("nan"))],
+)
+def test_monitoring_lease_rejects_invalid_owner_or_duration(tmp_path, owner, duration):
+    store = MonitoringStore(tmp_path)
+    store.create_baseline(_snapshot(1, 0), scope=_scope())
+    with pytest.raises(ValueError):
+        store.acquire_lease(
+            "lab-monitor-01", owner, now_epoch=4000, lease_seconds=duration
+        )

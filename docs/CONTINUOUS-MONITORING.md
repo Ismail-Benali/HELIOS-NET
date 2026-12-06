@@ -92,15 +92,25 @@ through this API; direct database editing is outside the integrity guarantee.
 The graph digest is not a cryptographic signature.
 
 The ledger does not create run schedules, invoke discovery, retry collectors,
-or make partial observations look like removals. A trusted scheduler must
-separately define collection completeness, lease/lock ownership, retry limits,
-request/concurrency budgets, credential expiry behavior, clock-skew policy,
-and archive/retention procedures before recurring network collection is enabled.
+or make partial observations look like removals. Schema v2 adds durable,
+per-monitoring lease primitives: `acquire_lease()`, `renew_lease()`, and
+`release_lease()`. Acquisition is serialized in SQLite; an unexpired lease blocks
+other owners, an expired lease can be taken over, and renewal/release require the
+current owner and opaque token. A persisted clock watermark rejects backward
+time movement, including after a lease is released. The caller supplies the
+Unix timestamp so lease behavior can be tested deterministically.
+
+These primitives do not yet constitute a scheduler: they do not persist a run
+queue or step-level progress, enforce a retry policy, classify partial collector
+results, or invoke any runner. A trusted scheduler must still define collection
+completeness, credential expiry behavior, bounded retries, request/concurrency
+budgets, and operator-controlled archive/retention procedures before recurring
+network collection is enabled.
 
 ## Operational limits and non-goals
 
-- No scheduled execution or automatic retries are enabled.
-- No scheduler or network collection is activated. The store serializes writes and
+- Lease ownership primitives are available, but no run scheduler, automatic retry, or collector execution is enabled.
+- No recurring network collection is activated. The store serializes writes and
   bounds its database size, but recurring collection still needs a scheduler,
   request-rate/concurrency budgets, and an operator-controlled archive/retention policy.
 - A missing observation is not proof that an asset was removed. Operators
