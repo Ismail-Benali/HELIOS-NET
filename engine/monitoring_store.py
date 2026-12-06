@@ -546,7 +546,14 @@ class MonitoringStore:
             ).fetchall()
         return [
             {
-                **{key: row[key] for key in row if key != "payload_json"},
+                "alert_id": row["alert_id"],
+                "kind": row["kind"],
+                "subject_id": row["subject_id"],
+                "first_seen_sequence": row["first_seen_sequence"],
+                "last_seen_sequence": row["last_seen_sequence"],
+                "occurrence_count": row["occurrence_count"],
+                "first_seen_at": row["first_seen_at"],
+                "last_seen_at": row["last_seen_at"],
                 "payload": json.loads(row["payload_json"]),
             }
             for row in rows
