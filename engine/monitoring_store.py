@@ -326,6 +326,7 @@ class MonitoringStore:
         observed_at = snapshot["observed_at"]
         if len(events) > _MAX_EVENTS_PER_CYCLE:
             raise ValueError("diff exceeds the maximum events per cycle")
+        event_documents = [_canonical_json(event) for event in events]
         with self._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
