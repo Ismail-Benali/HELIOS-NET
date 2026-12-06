@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helios-net.invalid/schemas/monitoring-snapshot-v1.schema.json",
+  "title": "HELIOS-NET Monitoring Snapshot v1.0",
+  "type": "object",
+  "required": ["schema_version", "monitoring_id", "sequence", "observed_at", "target", "scope", "scope_fingerprint", "graph", "graph_digest"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "monitoring_id": {"type": "string", "minLength": 1},
+    "sequence": {"type": "integer", "minimum": 0},
+    "observed_at": {"type": "string", "format": "date-time"},
+    "target": {"type": "string", "minLength": 1},
+    "scope": {
+      "type": "object",
+      "required": ["domains", "cidrs", "ports"],
+      "properties": {
+        "domains": {"type": "array", "items": {"type": "string"}},
+        "cidrs": {"type": "array", "items": {"type": "string"}},
+        "ports": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 65535}}
+      },
+      "additionalProperties": false
+    },
+    "scope_fingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "graph": {"$ref": "typed-asset-graph-v1.schema.json"},
+    "graph_digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+  },
+  "additionalProperties": false
+}
