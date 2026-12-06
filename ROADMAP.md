@@ -51,14 +51,15 @@ business logic or bypass scope enforcement.
 
 | Priority | Work | Completion evidence |
 |---|---|---|
-| P3 | Continuous asset monitoring | **In progress — offline contracts + durable ledger merged** | Scope-fingerprinted snapshots, active-policy validation, transactional SQLite snapshots/checkpoints, verified drift cycles, deduplicated alerts, append-only audit events, bounded database size, and restart-safe idempotent commits (PRs #112 and #113, both merged). Durable lease primitives are implemented (PR #116, merged); run scheduling/recovery, collection completeness/partial-failure handling, bounded retries/concurrency/request budgets, and archive/retention operations remain incomplete. |
+| P3 | Continuous asset monitoring | **In progress — durable run lifecycle contract added** | Scope-fingerprinted snapshots, transactional SQLite ledger, durable leases, idempotent run queue, ordered step progress, lease-bound recovery, bounded claim attempts, and explicit complete/partial/failed outcomes are implemented in the offline contract (PRs #112, #113, #116, and current run-lifecycle increment). Collector integration, credential-expiry policy, bounded request/concurrency budgets, retry/backoff scheduling, and archive/retention operations remain incomplete. |
 
 **Exit gate:** monitoring must reuse the same authorization policy, rate limits,
-and evidence model as one-time campaigns. Persistent checkpoints, alert history, and exclusive expiring lease primitives
-are implemented; recurring network collection remains disabled until a durable
-run lifecycle/recovery protocol, collection completeness and partial-failure
-semantics, retry/concurrency/request budgets, and operator-controlled
-archive/retention operations are implemented and tested.
+and evidence model as one-time campaigns. Persistent checkpoints, alert history, exclusive expiring leases, and an
+offline durable run lifecycle/recovery contract are implemented. Recurring
+network collection remains disabled until real collector integration,
+collection-completeness and partial-failure rules, credential-expiry handling,
+bounded retry/backoff and request/concurrency budgets, and
+operator-controlled archive/retention operations are implemented and tested.
 
 Offline snapshot and drift contracts live in `engine/monitoring.py`; durable
 SQLite persistence and checkpoints live in `engine/monitoring_store.py`. Both
