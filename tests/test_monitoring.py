@@ -178,7 +178,6 @@ def test_different_monitoring_ids_cannot_be_compared():
         compare_snapshots(before, after, scope=_scope())
 
 
-
 def test_durable_ledger_persists_baseline_cycle_alerts_and_checkpoint(tmp_path):
     store = MonitoringStore(tmp_path)
     before = _snapshot(1, 0)
@@ -233,7 +232,10 @@ def test_durable_ledger_rejects_forged_diff_without_advancing_checkpoint(tmp_pat
         store.commit_cycle(after, forged, scope=_scope())
 
     assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 1
-    assert store.read_audit_events("lab-monitor-01")[-1]["event_type"] == "baseline_created"
+    assert (
+        store.read_audit_events("lab-monitor-01")[-1]["event_type"]
+        == "baseline_created"
+    )
 
 
 def test_durable_ledger_rejects_scope_change_and_conflicting_sequence(tmp_path):
@@ -289,7 +291,11 @@ def test_durable_ledger_tracks_repeated_alert_occurrences(tmp_path):
 
     sequence = 1
     previous = baseline
-    for minute, host in ((1, "new.example.test"), (2, "app.example.test"), (3, "new.example.test")):
+    for minute, host in (
+        (1, "new.example.test"),
+        (2, "app.example.test"),
+        (3, "new.example.test"),
+    ):
         sequence += 1
         current = _snapshot(sequence, minute, _graph(host=host))
         diff = compare_snapshots(previous, current, scope=_scope())
