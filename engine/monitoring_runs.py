@@ -119,7 +119,9 @@ class MonitoringRunQueue:
             or len(owner_id.strip()) > 128
         ):
             raise ValueError("owner_id must be a non-empty string of at most 128 chars")
-        if not isinstance(lease_token, str) or not _LEASE_TOKEN_RE.fullmatch(lease_token):
+        if not isinstance(lease_token, str) or not _LEASE_TOKEN_RE.fullmatch(
+            lease_token
+        ):
             raise ValueError("lease_token must be a 32-character lowercase hex token")
         return owner_id.strip()
 
@@ -199,7 +201,9 @@ class MonitoringRunQueue:
             or not idempotency_key.strip()
             or len(idempotency_key.strip()) > 200
         ):
-            raise ValueError("idempotency_key must be a non-empty string of at most 200 chars")
+            raise ValueError(
+                "idempotency_key must be a non-empty string of at most 200 chars"
+            )
         if not isinstance(payload, dict):
             raise TypeError("payload must be an object")
         if (
@@ -218,7 +222,8 @@ class MonitoringRunQueue:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 baseline = connection.execute(
-                    "SELECT last_sequence FROM monitoring_state WHERE monitoring_id = ?",
+                    "SELECT last_sequence FROM monitoring_state "
+                    "WHERE monitoring_id = ?",
                     (monitoring_id,),
                 ).fetchone()
                 if baseline is None:
@@ -238,7 +243,8 @@ class MonitoringRunQueue:
                         or existing["max_attempts"] != max_attempts
                     ):
                         raise ValueError(
-                            "idempotency key was already used with different run content"
+                            "idempotency key was already used with different "
+                            "run content"
                         )
                     connection.commit()
                     return self._row_to_dict(existing)
@@ -439,13 +445,16 @@ class MonitoringRunQueue:
                     connection, monitoring_id, owner_id, lease_token, now_epoch
                 )
                 row = connection.execute(
-                    "SELECT * FROM monitoring_runs WHERE run_id = ? AND monitoring_id = ?",
+                    "SELECT * FROM monitoring_runs WHERE run_id = ? "
+                    "AND monitoring_id = ?",
                     (run_id, monitoring_id),
                 ).fetchone()
                 if row is None:
                     raise KeyError(f"monitoring run {run_id!r} does not exist")
                 if row["state"] != "running":
-                    raise ValueError("only a running monitoring run can advance progress")
+                    raise ValueError(
+                        "only a running monitoring run can advance progress"
+                    )
                 if (
                     row["claimed_owner"] != owner_id.strip()
                     or row["claimed_lease_hash"] != token_hash
@@ -454,12 +463,17 @@ class MonitoringRunQueue:
                 previous = json.loads(row["completed_steps_json"])
                 if completed_steps[: len(previous)] != previous:
                     raise ValueError("run progress cannot move backwards")
+                previous_details = json.loads(row["progress_json"])
+                merged_details = {**previous_details, **details}
+                merged_details_json = _canonical_json(merged_details)
+                if len(merged_details_json.encode("utf-8")) > _MAX_PROGRESS_BYTES:
+                    raise ValueError("progress details exceed the 16 KiB limit")
                 current_step = (
                     _STEPS[len(completed_steps)]
                     if len(completed_steps) < len(_STEPS)
                     else None
                 )
-                self.store._check_capacity(details_json)
+                self.store._check_capacity(merged_details_json)
                 connection.execute(
                     """
                     UPDATE monitoring_runs
@@ -470,7 +484,7 @@ class MonitoringRunQueue:
                     (
                         _canonical_json(completed_steps),
                         current_step,
-                        details_json,
+                        merged_details_json,
                         now_text,
                         run_id,
                     ),
@@ -508,7 +522,7 @@ class MonitoringRunQueue:
         *,
         now_epoch: int | float,
     ) -> dict[str, Any]:
-        """Finish a run with explicit completeness; partial results never authorize removals."""
+        """Finish a run with explicit completeness and safe removal semantics."""
         monitoring_id = _validate_monitoring_id(monitoring_id)
         if not isinstance(run_id, str) or not _RUN_ID_RE.fullmatch(run_id):
             raise ValueError("run_id must be a 32-character lowercase hex identifier")
@@ -593,7 +607,11 @@ class MonitoringRunQueue:
         self, monitoring_id: str, *, limit: int = 100
     ) -> list[dict[str, Any]]:
         monitoring_id = _validate_monitoring_id(monitoring_id)
-        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= 1000
+        ):
             raise ValueError("limit must be between 1 and 1000")
         with self.store._session() as connection:
             rows = connection.execute(
