@@ -278,7 +278,10 @@ def test_durable_ledger_rejects_symlink_database_path(tmp_path):
     target.write_bytes(b"not a database")
     link_dir = tmp_path / "linked"
     link_dir.mkdir()
-    (link_dir / "monitoring.sqlite3").symlink_to(target)
+    try:
+        (link_dir / "monitoring.sqlite3").symlink_to(target)
+    except OSError as exc:
+        pytest.skip(f"symlink creation is unavailable: {exc}")
     with pytest.raises(ValueError, match="must not be a symlink"):
         MonitoringStore(link_dir)
 
