@@ -187,9 +187,11 @@ discovery rows are skipped and counted.
 ## Continuous monitoring contracts
 
 `engine.monitoring.build_snapshot()` creates an offline, scope-bound snapshot
-from an existing `TypedAssetGraph`. `compare_snapshots()` checks monitoring
-identity, exact scope fingerprint, monotonic sequence, timestamp progression,
-and graph digest before reporting asset, relationship, or service-state drift.
+from an existing `TypedAssetGraph`. `compare_snapshots(previous, current, scope=...)` requires the active explicit
+`ScopeEnforcer`, rechecks both snapshot targets and every serialized graph host,
+IP, URL port, and parseable service port against that policy, then checks
+monitoring identity, exact scope fingerprint, monotonic sequence, timestamp
+progression, and graph digest before reporting drift.
 `deduplicate_alerts()` is a stable in-memory helper, not a durable alert store.
 No scheduler, network collection, or persistent monitoring ledger is enabled.
 See [Continuous Monitoring](CONTINUOUS-MONITORING.md) for limitations and
