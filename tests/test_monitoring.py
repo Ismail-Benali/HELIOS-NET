@@ -97,7 +97,7 @@ def test_diff_detects_added_and_removed_assets_and_relationships():
     changed = _graph()
     changed.add_asset("host", "new.example.test")
     after = _snapshot(2, 1, changed)
-    diff = compare_snapshots(before, after)
+    diff = compare_snapshots(before, after, scope=_scope())
     assert diff["summary"]["by_kind"]["asset_added"] == 1
     assert diff["summary"]["by_kind"]["asset_removed"] == 1
     assert diff["summary"]["by_kind"]["relationship_added"] == 1
@@ -167,7 +167,7 @@ def test_snapshot_integrity_tampering_is_rejected():
     tampered = copy.deepcopy(after)
     tampered["graph"]["assets"].clear()
     with pytest.raises(ValueError, match="digest mismatch"):
-        compare_snapshots(before, tampered)
+        compare_snapshots(before, tampered, scope=_scope())
 
 
 def test_different_monitoring_ids_cannot_be_compared():
