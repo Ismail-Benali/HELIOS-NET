@@ -165,6 +165,62 @@ def _verify_snapshot(
     return _timestamp(snapshot["observed_at"], f"{field}.observed_at"), graph
 
 
+
+def _validate_graph_document_scope(
+    graph: dict[str, Any], scope: ScopeEnforcer, field: str
+) -> None:
+    assets = graph.get("assets")
+    relationships = graph.get("relationships")
+    if not isinstance(assets, list) or not isinstance(relationships, list):
+        raise ValueError(f"{field} requires assets and relationships arrays")
+
+    asset_ids: set[str] = set()
+    for index, asset in enumerate(assets):
+        if not isinstance(asset, dict):
+            raise ValueError(f"{field}.assets[{index}] must be an object")
+        asset_id = asset.get("id")
+        kind = asset.get("type")
+        value = asset.get("value")
+        if (
+            not isinstance(asset_id, str)
+            or not asset_id
+            or asset_id in asset_ids
+            or not isinstance(value, str)
+        ):
+            raise ValueError(f"{field}.assets[{index}] has an invalid identity")
+        asset_ids.add(asset_id)
+        if kind in {"domain", "host", "ip"}:
+            scope.check(value)
+        elif kind == "url":
+            parts = urlsplit(value)
+            if not parts.hostname:
+                raise ValueError(f"{field}.assets[{index}] has an invalid URL")
+            scope.check(parts.hostname)
+            if parts.port is not None:
+                scope.check_ports([parts.port])
+        elif kind == "service":
+            pieces = value.split("/", 2)
+            if len(pieces) >= 2 and pieces[1].isdigit():
+                scope.check_ports([int(pieces[1])])
+
+    relationship_ids: set[str] = set()
+    for index, relationship in enumerate(relationships):
+        if not isinstance(relationship, dict):
+            raise ValueError(f"{field}.relationships[{index}] must be an object")
+        relationship_id = relationship.get("id")
+        if (
+            not isinstance(relationship_id, str)
+            or not relationship_id
+            or relationship_id in relationship_ids
+            or relationship.get("source") not in asset_ids
+            or relationship.get("target") not in asset_ids
+        ):
+            raise ValueError(
+                f"{field}.relationships[{index}] has invalid identity or endpoints"
+            )
+        relationship_ids.add(relationship_id)
+
+
 def _latest_service_state(asset: dict[str, Any]) -> str | None:
     evidence = asset.get("evidence", [])
     candidates: list[tuple[datetime, str, str]] = []
@@ -206,15 +262,27 @@ def _event(
 
 
 def compare_snapshots(
-    previous: dict[str, Any], current: dict[str, Any]
+    previous: dict[str, Any],
+    current: dict[str, Any],
+    *,
+    scope: ScopeEnforcer,
 ) -> dict[str, Any]:
     """Compare two verified snapshots; reject scope changes and clock rollback."""
     previous_time, old_graph = _verify_snapshot(previous, "previous")
     current_time, new_graph = _verify_snapshot(current, "current")
+    if not isinstance(scope, ScopeEnforcer):
+        raise TypeError("scope must be an explicit ScopeEnforcer")
     if previous["monitoring_id"] != current["monitoring_id"]:
         raise ValueError("snapshots belong to different monitoring identities")
     if previous["scope_fingerprint"] != current["scope_fingerprint"]:
         raise ValueError("monitoring scope changed; create a new monitoring identity")
+    expected_fingerprint = _scope_fingerprint(_scope_document(scope))
+    if current["scope_fingerprint"] != expected_fingerprint:
+        raise ValueError("snapshot scope does not match the active authorization policy")
+    scope.check(previous["target"])
+    scope.check(current["target"])
+    _validate_graph_document_scope(old_graph, scope, "previous.graph")
+    _validate_graph_document_scope(new_graph, scope, "current.graph")
     if previous["target"] != current["target"]:
         raise ValueError("monitoring target changed; create a new monitoring identity")
     if current["sequence"] <= previous["sequence"]:
