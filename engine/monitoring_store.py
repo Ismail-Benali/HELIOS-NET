@@ -743,9 +743,11 @@ class MonitoringStore:
     ) -> bool:
         """Release the lease only when both owner and opaque token still match."""
         monitoring_id = _validate_monitoring_id(monitoring_id)
-        owner_id = _validate_lease_request(owner_id, 1)[0]
+        owner_id = self._validate_lease_request(owner_id, 1)[0]
         now_text = self._lease_timestamp(now_epoch)
-        if not isinstance(lease_token, str) or not re.fullmatch(r"[0-9a-f]{32}", lease_token):
+        if not isinstance(lease_token, str) or not re.fullmatch(
+            r"[0-9a-f]{32}", lease_token
+        ):
             raise ValueError("lease_token must be a 32-character lowercase hex token")
         with self._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
