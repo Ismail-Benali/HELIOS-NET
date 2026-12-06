@@ -279,3 +279,33 @@ def test_durable_ledger_rejects_symlink_database_path(tmp_path):
     (link_dir / "monitoring.sqlite3").symlink_to(target)
     with pytest.raises(ValueError, match="must not be a symlink"):
         MonitoringStore(link_dir)
+
+
+
+def test_durable_ledger_tracks_repeated_alert_occurrences(tmp_path):
+    store = MonitoringStore(tmp_path)
+    baseline = _snapshot(1, 0, _graph())
+    store.create_baseline(baseline, scope=_scope())
+
+    sequence = 1
+    previous = baseline
+    for minute, host in ((1, "new.example.test"), (2, "app.example.test"), (3, "new.example.test")):
+        sequence += 1
+        current = _snapshot(sequence, minute, _graph(host=host))
+        diff = compare_snapshots(previous, current, scope=_scope())
+        store.commit_cycle(current, diff, scope=_scope())
+        previous = current
+
+    added_host = next(
+        alert
+        for alert in store.list_alerts("lab-monitor-01", limit=100)
+        if alert["kind"] == "asset_added"
+        and alert["payload"]["after"]["value"] == "new.example.test"
+    )
+    assert added_host["first_seen_sequence"] == 2
+    assert added_host["last_seen_sequence"] == 4
+    assert added_host["occurrence_count"] == 2
+    audit_types = [
+        item["event_type"] for item in store.read_audit_events("lab-monitor-01")
+    ]
+    assert "alert_reobserved" in audit_types
