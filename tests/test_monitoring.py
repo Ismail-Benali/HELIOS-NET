@@ -97,8 +97,10 @@ def test_diff_detects_added_and_removed_assets_and_relationships():
     changed.add_asset("host", "new.example.test")
     after = _snapshot(2, 1, changed)
     diff = compare_snapshots(before, after)
-    assert diff["summary"]["total"] == 1
-    assert diff["events"][0]["kind"] == "asset_added"
+    assert diff["summary"]["by_kind"]["asset_added"] == 1
+    assert diff["summary"]["by_kind"]["asset_removed"] == 1
+    assert diff["summary"]["by_kind"]["relationship_added"] == 1
+    assert diff["summary"]["by_kind"]["relationship_removed"] == 1
     assert diff["events"][0]["alert_id"].startswith("alert:")
 
 
