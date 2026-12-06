@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from core.scope import ScopeEnforcer
 from engine.monitoring import compare_snapshots, validate_snapshot
@@ -540,7 +540,7 @@ class MonitoringStore:
             ).fetchall()
         return [
             {
-                **{key: row[key] for key in row.keys() if key != "payload_json"},
+                **{key: row[key] for key in row if key != "payload_json"},
                 "payload": json.loads(row["payload_json"]),
             }
             for row in rows
