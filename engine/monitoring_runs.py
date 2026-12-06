@@ -349,17 +349,22 @@ class MonitoringRunQueue:
                     return None
                 resumed = row["state"] == "running"
                 attempts = int(row["attempt_count"]) + 1
+                completed = json.loads(row["completed_steps_json"])
+                current_step = (
+                    _STEPS[len(completed)] if len(completed) < len(_STEPS) else None
+                )
                 connection.execute(
                     """
                     UPDATE monitoring_runs
                     SET state = 'running', attempt_count = ?, claimed_owner = ?,
-                        claimed_lease_hash = ?, updated_at = ?
+                        claimed_lease_hash = ?, current_step = ?, updated_at = ?
                     WHERE run_id = ?
                     """,
                     (
                         attempts,
                         owner_id.strip(),
                         token_hash,
+                        current_step,
                         now_text,
                         row["run_id"],
                     ),
@@ -529,6 +534,12 @@ class MonitoringRunQueue:
                     or row["claimed_lease_hash"] != token_hash
                 ):
                     raise ValueError("monitoring run is owned by another lease")
+                if outcome == "succeeded" and json.loads(
+                    row["completed_steps_json"]
+                ) != list(_STEPS):
+                    raise ValueError(
+                        "successful run requires every lifecycle step to be completed"
+                    )
                 self.store._check_capacity(result_json)
                 connection.execute(
                     """
