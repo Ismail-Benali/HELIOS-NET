@@ -540,15 +540,13 @@ class MonitoringStore:
 
     @staticmethod
     def _lease_timestamp(now_epoch: int | float) -> str:
+        if isinstance(now_epoch, bool) or not isinstance(now_epoch, (int, float)):
+            raise ValueError("now_epoch must be a finite Unix timestamp")
         try:
             finite = math.isfinite(now_epoch)
         except OverflowError:
             finite = False
-        if (
-            isinstance(now_epoch, bool)
-            or not isinstance(now_epoch, (int, float))
-            or not finite
-        ):
+        if not finite:
             raise ValueError("now_epoch must be a finite Unix timestamp")
         try:
             return datetime.fromtimestamp(now_epoch, tz=UTC).isoformat().replace(
@@ -563,16 +561,13 @@ class MonitoringStore:
     ) -> tuple[str, float]:
         if not isinstance(owner_id, str) or not owner_id.strip() or len(owner_id.strip()) > 128:
             raise ValueError("owner_id must be a non-empty string of at most 128 chars")
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, (int, float)):
+            raise ValueError("lease_seconds must be between 1 and 3600")
         try:
             finite = math.isfinite(lease_seconds)
         except OverflowError:
             finite = False
-        if (
-            isinstance(lease_seconds, bool)
-            or not isinstance(lease_seconds, (int, float))
-            or not finite
-            or not 1 <= lease_seconds <= 3600
-        ):
+        if not finite or not 1 <= lease_seconds <= 3600:
             raise ValueError("lease_seconds must be between 1 and 3600")
         return owner_id.strip(), float(lease_seconds)
 
@@ -613,6 +608,21 @@ class MonitoringStore:
                     if float(now_epoch) < lease["last_now"]:
                         raise ValueError("scheduler clock moved backwards")
                     if lease["expires_at"] > float(now_epoch):
+                        denied = {
+                            "requesting_owner": owner_id,
+                            "current_owner": lease["owner_id"],
+                            "expires_at": lease["expires_at"],
+                        }
+                        self._check_capacity(_canonical_json(denied))
+                        connection.execute(
+                            "UPDATE monitoring_leases SET last_now = ? "
+                            "WHERE monitoring_id = ?",
+                            (float(now_epoch), monitoring_id),
+                        )
+                        self._audit(
+                            connection, monitoring_id, state["last_sequence"],
+                            "scheduler_lease_denied", denied, now_text
+                        )
                         connection.commit()
                         return {
                             "acquired": False,
