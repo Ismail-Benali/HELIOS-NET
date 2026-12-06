@@ -51,12 +51,12 @@ business logic or bypass scope enforcement.
 
 | Priority | Work | Completion evidence |
 |---|---|---|
-| P3 | Continuous asset monitoring | **In progress — offline contract v1** | Deterministic scope-fingerprinted snapshots, graph integrity digest, asset/relationship/service-state drift, stable alert IDs, and offline regression tests. Scheduled collection, durable alert ledger, and crash-safe recovery remain incomplete (PR pending). |
+| P3 | Continuous asset monitoring | **In progress — offline contracts + durable ledger** | Scope-fingerprinted snapshots, active-policy validation, transactional SQLite snapshots/checkpoints, verified drift cycles, deduplicated alerts, append-only audit events, bounded database size, and restart-safe idempotent commits (PR #112 and follow-up ledger PR). Scheduled collection and crash-safe scheduler recovery remain disabled. |
 
 **Exit gate:** monitoring reuses the same authorization policy, rate limits,
 and evidence model as one-time campaigns. No recurring network collection is
-allowed until scheduler limits, persistent checkpoints, alert history, and
-partial-collection semantics are implemented and tested.
+allowed until scheduler limits, persistent checkpoints, alert history, retry/recovery,
+partial-collection semantics, and retention operations are implemented and tested.
 
 The first offline increment lives in `engine/monitoring.py` and is specified
 in `docs/CONTINUOUS-MONITORING.md`. It does not enable scheduling or discovery.
