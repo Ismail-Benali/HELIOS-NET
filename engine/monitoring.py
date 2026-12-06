@@ -4,6 +4,7 @@ This module never performs DNS resolution, opens sockets, schedules jobs, or
 widens scope. Callers must provide an explicit ScopeEnforcer and an already
 collected TypedAssetGraph.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -120,8 +121,15 @@ def _verify_snapshot(
     if not isinstance(snapshot, dict):
         raise TypeError(f"{field} must be an object")
     required = {
-        "schema_version", "monitoring_id", "sequence", "observed_at",
-        "target", "scope", "scope_fingerprint", "graph", "graph_digest",
+        "schema_version",
+        "monitoring_id",
+        "sequence",
+        "observed_at",
+        "target",
+        "scope",
+        "scope_fingerprint",
+        "graph",
+        "graph_digest",
     }
     missing = sorted(required - snapshot.keys())
     if missing:
@@ -137,7 +145,9 @@ def _verify_snapshot(
         raise ValueError(f"{field}.target must be non-empty")
     scope_doc = snapshot["scope"]
     if not isinstance(scope_doc, dict) or set(scope_doc) != {
-        "domains", "cidrs", "ports"
+        "domains",
+        "cidrs",
+        "ports",
     }:
         raise ValueError(f"{field}.scope has an invalid shape")
     if _scope_fingerprint(scope_doc) != snapshot["scope_fingerprint"]:
@@ -189,9 +199,9 @@ def _event(
         "after": after,
         "evidence_refs": sorted(set(evidence_refs)),
     }
-    alert_id = hashlib.sha256(
-        _canonical_json(identity).encode("utf-8")
-    ).hexdigest()[:24]
+    alert_id = hashlib.sha256(_canonical_json(identity).encode("utf-8")).hexdigest()[
+        :24
+    ]
     return {"alert_id": f"alert:{alert_id}", **identity}
 
 
@@ -222,24 +232,48 @@ def compare_snapshots(
 
     for asset_id in sorted(new_assets.keys() - old_assets.keys()):
         item = new_assets[asset_id]
-        events.append(_event("asset_added", asset_id, None, item["type"], [
-            e["id"] for e in item.get("evidence", [])
-        ]))
+        events.append(
+            _event(
+                "asset_added",
+                asset_id,
+                None,
+                item["type"],
+                [e["id"] for e in item.get("evidence", [])],
+            )
+        )
     for asset_id in sorted(old_assets.keys() - new_assets.keys()):
         item = old_assets[asset_id]
-        events.append(_event("asset_removed", asset_id, item["type"], None, [
-            e["id"] for e in item.get("evidence", [])
-        ]))
+        events.append(
+            _event(
+                "asset_removed",
+                asset_id,
+                item["type"],
+                None,
+                [e["id"] for e in item.get("evidence", [])],
+            )
+        )
     for edge_id in sorted(new_edges.keys() - old_edges.keys()):
         edge = new_edges[edge_id]
-        events.append(_event("relationship_added", edge_id, None, edge["type"], [
-            e["id"] for e in edge.get("evidence", [])
-        ]))
+        events.append(
+            _event(
+                "relationship_added",
+                edge_id,
+                None,
+                edge["type"],
+                [e["id"] for e in edge.get("evidence", [])],
+            )
+        )
     for edge_id in sorted(old_edges.keys() - new_edges.keys()):
         edge = old_edges[edge_id]
-        events.append(_event("relationship_removed", edge_id, edge["type"], None, [
-            e["id"] for e in edge.get("evidence", [])
-        ]))
+        events.append(
+            _event(
+                "relationship_removed",
+                edge_id,
+                edge["type"],
+                None,
+                [e["id"] for e in edge.get("evidence", [])],
+            )
+        )
 
     for asset_id in sorted(old_assets.keys() & new_assets.keys()):
         old_asset, new_asset = old_assets[asset_id], new_assets[asset_id]
