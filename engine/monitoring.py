@@ -165,7 +165,6 @@ def _verify_snapshot(
     return _timestamp(snapshot["observed_at"], f"{field}.observed_at"), graph
 
 
-
 def _validate_graph_document_scope(
     graph: dict[str, Any], scope: ScopeEnforcer, field: str
 ) -> None:
