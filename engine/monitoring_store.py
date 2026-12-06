@@ -540,10 +540,14 @@ class MonitoringStore:
 
     @staticmethod
     def _lease_timestamp(now_epoch: int | float) -> str:
+        try:
+            finite = math.isfinite(now_epoch)
+        except OverflowError:
+            finite = False
         if (
             isinstance(now_epoch, bool)
             or not isinstance(now_epoch, (int, float))
-            or not math.isfinite(now_epoch)
+            or not finite
         ):
             raise ValueError("now_epoch must be a finite Unix timestamp")
         try:
@@ -559,10 +563,14 @@ class MonitoringStore:
     ) -> tuple[str, float]:
         if not isinstance(owner_id, str) or not owner_id.strip() or len(owner_id.strip()) > 128:
             raise ValueError("owner_id must be a non-empty string of at most 128 chars")
+        try:
+            finite = math.isfinite(lease_seconds)
+        except OverflowError:
+            finite = False
         if (
             isinstance(lease_seconds, bool)
             or not isinstance(lease_seconds, (int, float))
-            or not math.isfinite(lease_seconds)
+            or not finite
             or not 1 <= lease_seconds <= 3600
         ):
             raise ValueError("lease_seconds must be between 1 and 3600")
@@ -736,9 +744,12 @@ class MonitoringStore:
                     raise ValueError("scheduler clock moved backwards")
                 payload = {"owner_id": owner_id}
                 self._check_capacity(_canonical_json(payload))
+                # Keep the row as a per-monitoring clock watermark. Deleting it
+                # would let a later process reacquire with a rolled-back clock.
                 connection.execute(
-                    "DELETE FROM monitoring_leases WHERE monitoring_id = ?",
-                    (monitoring_id,),
+                    "UPDATE monitoring_leases SET owner_id = '', lease_token = '', "
+                    "expires_at = 0, last_now = ? WHERE monitoring_id = ?",
+                    (float(now_epoch), monitoring_id),
                 )
                 self._audit(
                     connection, monitoring_id, state["last_sequence"],
