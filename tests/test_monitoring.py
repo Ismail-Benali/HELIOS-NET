@@ -354,7 +354,6 @@ def test_durable_ledger_retry_succeeds_when_database_is_at_capacity(tmp_path):
     }
 
 
-
 def test_monitoring_lease_is_exclusive_and_recovers_after_expiry(tmp_path):
     store = MonitoringStore(tmp_path)
     store.create_baseline(_snapshot(1, 0), scope=_scope())
@@ -455,9 +454,7 @@ def test_expired_monitoring_lease_cannot_be_renewed(tmp_path):
     ("owner", "duration"),
     [("", 10), ("worker", 0), ("worker", 3601), ("worker", float("nan"))],
 )
-def test_monitoring_lease_rejects_invalid_owner_or_duration(
-    tmp_path, owner, duration
-):
+def test_monitoring_lease_rejects_invalid_owner_or_duration(tmp_path, owner, duration):
     store = MonitoringStore(tmp_path)
     store.create_baseline(_snapshot(1, 0), scope=_scope())
     with pytest.raises(ValueError):
