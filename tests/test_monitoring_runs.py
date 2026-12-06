@@ -114,7 +114,7 @@ def test_run_progress_is_ordered_durable_and_lease_bound(tmp_path):
     assert claimed is not None
     assert claimed["run_id"] == queued["run_id"]
     assert claimed["attempt_count"] == 1
-    assert claimed["current_step"] is None
+    assert claimed["current_step"] == "preflight"
 
     progressed = queue.update_progress(
         queued["run_id"],
@@ -272,3 +272,51 @@ def test_run_operations_reject_stale_lease_token(tmp_path):
             {},
             now_epoch=1767225603,
         )
+
+
+
+def test_success_requires_every_lifecycle_step(tmp_path):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue = MonitoringRunQueue(store)
+    queued = queue.enqueue("lab-monitor-01", "once", {}, now_epoch=1767225600)
+    lease = _lease(store, "worker-a", 1767225601)
+    queue.claim_next(
+        "lab-monitor-01",
+        "worker-a",
+        lease["lease_token"],
+        now_epoch=1767225602,
+    )
+    with pytest.raises(ValueError, match="every lifecycle step"):
+        queue.finish(
+            queued["run_id"],
+            "lab-monitor-01",
+            "worker-a",
+            lease["lease_token"],
+            "succeeded",
+            "complete",
+            {},
+            now_epoch=1767225603,
+        )
+    completed = queue.update_progress(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-a",
+        lease["lease_token"],
+        ["preflight", "discovery", "normalization", "analysis", "commit"],
+        {"checkpoint_committed": True},
+        now_epoch=1767225604,
+    )
+    assert completed["current_step"] is None
+    finished = queue.finish(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-a",
+        lease["lease_token"],
+        "succeeded",
+        "complete",
+        {"observed_assets": 4},
+        now_epoch=1767225605,
+    )
+    assert finished["state"] == "succeeded"
+    assert finished["outcome"]["removals_actionable"] is True
