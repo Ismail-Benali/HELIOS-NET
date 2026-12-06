@@ -46,6 +46,8 @@ def test_all_published_schemas_are_valid_draft_2020_12_documents():
         "risk-assessment-v1.schema.json",
         "campaign-risk-report-v1.schema.json",
         "typed-asset-graph-v1.schema.json",
+        "monitoring-snapshot-v1.schema.json",
+        "monitoring-diff-v1.schema.json",
     }
     for schema in schemas.values():
         Draft202012Validator.check_schema(schema)
@@ -256,3 +258,54 @@ def test_v1_schema_accepts_case_insensitive_normalized_protocols():
     _validator("anomaly-result-v1.schema.json").validate(result)
     assert result["observations_analyzed"] == 3
     assert result["anomalies"] == []
+
+
+def test_monitoring_snapshot_and_drift_producers_match_v1_schemas():
+    from core.scope import ScopeEnforcer
+    from engine.graph.model import Evidence, TypedAssetGraph
+    from engine.monitoring import build_snapshot, compare_snapshots
+
+    scope = ScopeEnforcer(
+        allowed_cidrs=["10.0.0.0/8"],
+        allowed_domains=["example.test"],
+        ports=[443],
+    )
+
+    def graph(open_state):
+        result = TypedAssetGraph()
+        host_id = result.add_asset("host", "api.example.test")
+        service_id = result.add_asset(
+            "service",
+            "tcp/443/https",
+            evidence=Evidence(
+                source="contract-fixture",
+                observed_at="2026-01-01T10:00:00Z",
+                reference="fixture:service",
+                attributes={"open": open_state},
+            ),
+        )
+        result.add_relationship(host_id, service_id, "hosts_service")
+        return result
+
+    previous = build_snapshot(
+        monitoring_id="contract-monitor",
+        sequence=1,
+        observed_at="2026-01-01T10:00:00Z",
+        target="api.example.test",
+        graph=graph(True),
+        scope=scope,
+    )
+    current = build_snapshot(
+        monitoring_id="contract-monitor",
+        sequence=2,
+        observed_at="2026-01-01T10:01:00Z",
+        target="api.example.test",
+        graph=graph(False),
+        scope=scope,
+    )
+    _validator("monitoring-snapshot-v1.schema.json").validate(previous)
+    _validator("monitoring-snapshot-v1.schema.json").validate(current)
+
+    drift = compare_snapshots(previous, current, scope=scope)
+    _validator("monitoring-diff-v1.schema.json").validate(drift)
+    assert drift["summary"]["by_kind"]["service_state_changed"] == 1

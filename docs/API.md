@@ -122,6 +122,8 @@ invalid producer/consumer fixtures.
 | Evidence correlation result | [evidence-correlation-v1.schema.json](../schemas/evidence-correlation-v1.schema.json) | schema_version = 1.0; correlation_version identifies correlation semantics |
 | Risk assessment | [risk-assessment-v1.schema.json](../schemas/risk-assessment-v1.schema.json) | scoring_version = 1.0 |
 | Campaign risk report | [campaign-risk-report-v1.schema.json](../schemas/campaign-risk-report-v1.schema.json) | schema_version = 1.0 |
+| Monitoring snapshot | [monitoring-snapshot-v1.schema.json](../schemas/monitoring-snapshot-v1.schema.json) | schema_version = 1.0 |
+| Monitoring drift report | [monitoring-diff-v1.schema.json](../schemas/monitoring-diff-v1.schema.json) | schema_version = 1.0 |
 
 The risk assessment intentionally retains scoring_version rather than adding a
 second schema_version property: this is the existing serialized v1.0 contract
@@ -181,6 +183,19 @@ discovery rows are skipped and counted.
   only their documented to_dict/to_json envelopes are serialized contracts.
 - Schema changes must update producer tests, consumer tests, valid/invalid
   fixtures, and the compatibility matrix in this document.
+
+## Continuous monitoring contracts
+
+`engine.monitoring.build_snapshot()` creates an offline, scope-bound snapshot
+from an existing `TypedAssetGraph`. `compare_snapshots(previous, current, scope=...)` requires the active explicit
+`ScopeEnforcer`, rechecks both snapshot targets and every serialized graph host,
+IP, URL port, and parseable service port against that policy, then checks
+monitoring identity, exact scope fingerprint, monotonic sequence, timestamp
+progression, and graph digest before reporting drift.
+`deduplicate_alerts()` is a stable in-memory helper, not a durable alert store.
+No scheduler, network collection, or persistent monitoring ledger is enabled.
+See [Continuous Monitoring](CONTINUOUS-MONITORING.md) for limitations and
+operational requirements.
 
 ## Change control
 

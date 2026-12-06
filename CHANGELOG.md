@@ -8,6 +8,7 @@ actually contains; `helios version` reports the revision with
 
 ### Added
 
+- Offline continuous-monitoring snapshot and drift contracts (`engine.monitoring`): scope-fingerprinted snapshots, graph digests, asset/relationship/service-state change events, stable alert IDs, and in-memory alert de-duplication. No scheduled network collection or persistent alert ledger is enabled (PR #112).
 - Deterministic offline behavioral anomaly analysis (`helios anomalies`) over
   typed asset evidence, with versioned observation/result contracts, stable
   anomaly IDs, evidence provenance, indexed diagnostics, and conservative
