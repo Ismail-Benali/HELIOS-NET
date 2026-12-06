@@ -370,6 +370,14 @@ def test_monitoring_lease_is_exclusive_and_recovers_after_expiry(tmp_path):
     )
     assert blocked["acquired"] is False
     assert blocked["owner_id"] == "worker-a"
+    assert any(
+        event["event_type"] == "scheduler_lease_denied"
+        for event in store.read_audit_events("lab-monitor-01")
+    )
+    with pytest.raises(ValueError, match="clock moved backwards"):
+        store.acquire_lease(
+            "lab-monitor-01", "worker-c", now_epoch=1009, lease_seconds=30
+        )
 
     recovered = store.acquire_lease(
         "lab-monitor-01", "worker-b", now_epoch=1031, lease_seconds=30
