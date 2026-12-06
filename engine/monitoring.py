@@ -261,7 +261,9 @@ def validate_snapshot(
     _, graph = _verify_snapshot(snapshot, "snapshot")
     expected_fingerprint = _scope_fingerprint(_scope_document(scope))
     if snapshot["scope_fingerprint"] != expected_fingerprint:
-        raise ValueError("snapshot scope does not match the active authorization policy")
+        raise ValueError(
+            "snapshot scope does not match the active authorization policy"
+        )
     scope.check(snapshot["target"])
     _validate_graph_document_scope(graph, scope, "snapshot.graph")
     return snapshot
