@@ -549,8 +549,10 @@ class MonitoringStore:
         if not finite:
             raise ValueError("now_epoch must be a finite Unix timestamp")
         try:
-            return datetime.fromtimestamp(now_epoch, tz=UTC).isoformat().replace(
-                "+00:00", "Z"
+            return (
+                datetime.fromtimestamp(now_epoch, tz=UTC)
+                .isoformat()
+                .replace("+00:00", "Z")
             )
         except (OverflowError, OSError, ValueError) as exc:
             raise ValueError(
@@ -566,9 +568,7 @@ class MonitoringStore:
             or not owner_id.strip()
             or len(owner_id.strip()) > 128
         ):
-            raise ValueError(
-                "owner_id must be a non-empty string of at most 128 chars"
-            )
+            raise ValueError("owner_id must be a non-empty string of at most 128 chars")
         if isinstance(lease_seconds, bool) or not isinstance(
             lease_seconds, (int, float)
         ):
@@ -608,7 +608,9 @@ class MonitoringStore:
                     (monitoring_id,),
                 ).fetchone()
                 if state is None:
-                    raise KeyError(f"monitoring identity {monitoring_id!r} has no baseline")
+                    raise KeyError(
+                        f"monitoring identity {monitoring_id!r} has no baseline"
+                    )
                 lease = connection.execute(
                     "SELECT owner_id, lease_token, expires_at, last_now "
                     "FROM monitoring_leases WHERE monitoring_id = ?",
@@ -630,8 +632,12 @@ class MonitoringStore:
                             (float(now_epoch), monitoring_id),
                         )
                         self._audit(
-                            connection, monitoring_id, state["last_sequence"],
-                            "scheduler_lease_denied", denied, now_text
+                            connection,
+                            monitoring_id,
+                            state["last_sequence"],
+                            "scheduler_lease_denied",
+                            denied,
+                            now_text,
                         )
                         connection.commit()
                         return {
@@ -660,8 +666,12 @@ class MonitoringStore:
                 }
                 self._check_capacity(_canonical_json(payload))
                 self._audit(
-                    connection, monitoring_id, state["last_sequence"], action,
-                    payload, now_text
+                    connection,
+                    monitoring_id,
+                    state["last_sequence"],
+                    action,
+                    payload,
+                    now_text,
                 )
                 connection.commit()
                 return {
@@ -707,10 +717,7 @@ class MonitoringStore:
                 ).fetchone()
                 if state is None or lease is None:
                     raise ValueError("monitoring lease does not exist")
-                if (
-                    lease["owner_id"] != owner_id
-                    or lease["lease_token"] != lease_token
-                ):
+                if lease["owner_id"] != owner_id or lease["lease_token"] != lease_token:
                     raise ValueError("monitoring lease ownership changed")
                 if float(now_epoch) < lease["last_now"]:
                     raise ValueError("scheduler clock moved backwards")
@@ -719,13 +726,23 @@ class MonitoringStore:
                 connection.execute(
                     "UPDATE monitoring_leases SET expires_at = ?, last_now = ? "
                     "WHERE monitoring_id = ? AND owner_id = ? AND lease_token = ?",
-                    (expires_at, float(now_epoch), monitoring_id, owner_id, lease_token),
+                    (
+                        expires_at,
+                        float(now_epoch),
+                        monitoring_id,
+                        owner_id,
+                        lease_token,
+                    ),
                 )
                 payload = {"owner_id": owner_id, "expires_at": expires_at}
                 self._check_capacity(_canonical_json(payload))
                 self._audit(
-                    connection, monitoring_id, state["last_sequence"],
-                    "scheduler_lease_renewed", payload, now_text
+                    connection,
+                    monitoring_id,
+                    state["last_sequence"],
+                    "scheduler_lease_renewed",
+                    payload,
+                    now_text,
                 )
                 connection.commit()
                 return {"renewed": True, "expires_at": expires_at}
@@ -779,8 +796,12 @@ class MonitoringStore:
                     (float(now_epoch), monitoring_id),
                 )
                 self._audit(
-                    connection, monitoring_id, state["last_sequence"],
-                    "scheduler_lease_released", payload, now_text
+                    connection,
+                    monitoring_id,
+                    state["last_sequence"],
+                    "scheduler_lease_released",
+                    payload,
+                    now_text,
                 )
                 connection.commit()
                 return True
