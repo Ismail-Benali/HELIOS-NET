@@ -16,7 +16,11 @@ from pathlib import Path
 from typing import Any
 
 from core.scope import ScopeEnforcer
-from engine.monitoring import compare_snapshots, validate_snapshot
+from engine.monitoring import (
+    _verify_snapshot,
+    compare_snapshots,
+    validate_snapshot,
+)
 
 _ALERT_ID_RE = re.compile(r"alert:[0-9a-f]{24}", re.ASCII)
 _DB_SCHEMA_VERSION = 1
@@ -519,7 +523,9 @@ class MonitoringStore:
             ).fetchone()
         if row is None:
             raise KeyError(f"snapshot {monitoring_id!r}/{sequence} does not exist")
-        return json.loads(row["snapshot_json"])
+        snapshot = json.loads(row["snapshot_json"])
+        _verify_snapshot(snapshot, "stored snapshot")
+        return snapshot
 
     def list_alerts(
         self, monitoring_id: str, *, limit: int = 100
