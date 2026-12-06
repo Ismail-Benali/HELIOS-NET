@@ -13,7 +13,7 @@ import re
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from core.scope import ScopeEnforcer
 from engine.monitoring import compare_snapshots, validate_snapshot
@@ -107,7 +107,7 @@ class MonitoringStore:
         return connection
 
     @contextmanager
-    def _session(self):
+    def _session(self) -> Iterator[sqlite3.Connection]:
         connection = self._connect()
         try:
             yield connection
@@ -229,7 +229,6 @@ class MonitoringStore:
         monitoring_id = snapshot["monitoring_id"]
         sequence = snapshot["sequence"]
         observed_at = snapshot["observed_at"]
-        self._check_capacity(snapshot_json)
         with self._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
@@ -246,6 +245,7 @@ class MonitoringStore:
                         connection.commit()
                         return {"created": False, "already_committed": True}
                     raise ValueError("monitoring identity already has a different baseline")
+                self._check_capacity(snapshot_json)
                 connection.execute(
                     """
                     INSERT INTO monitoring_state
@@ -320,10 +320,10 @@ class MonitoringStore:
         observed_at = snapshot["observed_at"]
         if len(events) > _MAX_EVENTS_PER_CYCLE:
             raise ValueError("diff exceeds the maximum events per cycle")
-        self._check_capacity(snapshot_json, diff_json)
-        with self._connect() as connection:
+        with self._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
+                self._check_capacity(snapshot_json, diff_json)
                 state = connection.execute(
                     "SELECT * FROM monitoring_state WHERE monitoring_id = ?",
                     (monitoring_id,),
