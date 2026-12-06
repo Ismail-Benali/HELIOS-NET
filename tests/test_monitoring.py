@@ -334,3 +334,19 @@ def test_durable_ledger_verifies_snapshot_integrity_on_read(tmp_path):
 
     with pytest.raises(ValueError, match="digest mismatch"):
         store.load_snapshot("lab-monitor-01", 1)
+
+
+
+def test_durable_ledger_retry_succeeds_when_database_is_at_capacity(tmp_path):
+    store = MonitoringStore(tmp_path)
+    before = _snapshot(1, 0)
+    after = _snapshot(2, 1, _graph(host="new.example.test"))
+    diff = compare_snapshots(before, after, scope=_scope())
+    store.create_baseline(before, scope=_scope())
+    store.commit_cycle(after, diff, scope=_scope())
+    store.max_db_bytes = store.database_size_bytes()
+
+    assert store.commit_cycle(after, diff, scope=_scope()) == {
+        "committed": False,
+        "already_committed": True,
+    }
