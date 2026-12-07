@@ -156,6 +156,7 @@ def test_recovery_detects_projection_tampering(tmp_path):
     with pytest.raises(ValueError, match="integrity mismatch"):
         recover_temporal_graph(store, "recovery-test", scope=_scope())
 
+
 def _rewrite_latest_projection(store, mutate):
     with sqlite3.connect(store.db_path) as connection:
         row = connection.execute(
