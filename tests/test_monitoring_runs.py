@@ -345,6 +345,15 @@ def test_success_requires_committed_candidate_and_recovers_after_commit_crash(tm
         now_epoch=1767225603,
     )
     assert repeated_stage["already_staged"] is True
+    with pytest.raises(ValueError, match="only a complete candidate"):
+        queue.stage_candidate(
+            queued["run_id"],
+            "lab-monitor-01",
+            "worker-a",
+            first_lease["lease_token"],
+            {"complete": False, "snapshot": snapshot, "diff": diff},
+            now_epoch=1767225603,
+        )
     conflicting_candidate = {
         **candidate,
         "diff": {**diff, "events": [{"kind": "tampered"}]},
@@ -368,6 +377,18 @@ def test_success_requires_committed_candidate_and_recovers_after_commit_crash(tm
             ["preflight", "discovery", "normalization", "analysis", "commit"],
             {"checkpoint_committed": True},
             now_epoch=1767225603,
+        )
+
+    with pytest.raises(ValueError, match="lease ownership changed"):
+        store.commit_cycle(
+            snapshot,
+            diff,
+            scope=_scope(),
+            run_id=queued["run_id"],
+            owner_id="worker-a",
+            lease_token="f" * 32,
+            now_epoch=1767225603,
+            candidate_digest=staged["candidate_digest"],
         )
 
     committed = store.commit_cycle(
