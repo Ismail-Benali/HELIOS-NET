@@ -390,7 +390,8 @@ class MonitoringStore:
             {"complete": True, "diff": diff, "snapshot": snapshot}
         )
         if fenced:
-            assert candidate_digest is not None
+            if candidate_digest is None:
+                raise ValueError("candidate digest is required for a fenced cycle")
             if _digest(candidate_json) != candidate_digest:
                 raise ValueError("candidate digest does not match cycle content")
         with self._session() as connection:
@@ -405,11 +406,16 @@ class MonitoringStore:
                         "monitoring baseline must be created before cycles"
                     )
                 if fenced:
-                    assert run_id is not None
-                    assert owner_id is not None
-                    assert lease_token is not None
-                    assert now_epoch is not None
-                    assert candidate_digest is not None
+                    if (
+                        run_id is None
+                        or owner_id is None
+                        or lease_token is None
+                        or now_epoch is None
+                        or candidate_digest is None
+                    ):
+                        raise ValueError(
+                            "complete run-fencing arguments are required"
+                        )
                     lease = connection.execute(
                         "SELECT owner_id, lease_token, expires_at, last_now "
                         "FROM monitoring_leases WHERE monitoring_id = ?",
