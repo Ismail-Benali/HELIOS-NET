@@ -661,7 +661,6 @@ class MonitoringStore:
                 connection.rollback()
                 raise
 
-
     def save_temporal_projection(
         self,
         snapshot: dict[str, Any],
