@@ -59,4 +59,4 @@ def test_coverage_is_explicitly_informational_and_runs_on_pr_and_master():
         for step in workflow["jobs"]["coverage"]["steps"]
         if step["name"] == "Preserve coverage report"
     )
-    assert artifact["uses"] == "actions/upload-artifact@v6"
+    assert artifact["uses"] == "actions/upload-artifact@v7"
