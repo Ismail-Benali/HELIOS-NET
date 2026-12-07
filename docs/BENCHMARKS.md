@@ -82,7 +82,8 @@ The broader pipeline harness measures the components introduced after the
 original native-core microbenchmarks:
 
 - evidence correlation over multiple independent observations per asset;
-- risk scoring with endpoint-matched behavioral-anomaly provenance;
+- behavioral anomaly analysis over ordered endpoint observations;
+- risk scoring using the anomaly engine output and preserving evidence provenance;
 - temporal graph ingestion across ordered, complete snapshots;
 - bounded temporal soak to verify per-subject history and event-retention limits;
 - SQLite baseline, cycle, checkpoint, projection and audit persistence;
