@@ -1,4 +1,5 @@
 """Bounded, offline temporal projection for authorized asset snapshots."""
+
 from __future__ import annotations
 
 import copy
