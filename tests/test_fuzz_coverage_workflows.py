@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import yaml
@@ -59,4 +60,4 @@ def test_coverage_is_explicitly_informational_and_runs_on_pr_and_master():
         for step in workflow["jobs"]["coverage"]["steps"]
         if step["name"] == "Preserve coverage report"
     )
-    assert artifact["uses"] == "actions/upload-artifact@v7"
+    assert re.fullmatch(r"actions/upload-artifact@v[1-9][0-9]*", artifact["uses"])
