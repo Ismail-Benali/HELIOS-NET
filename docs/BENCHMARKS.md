@@ -84,6 +84,7 @@ original native-core microbenchmarks:
 - evidence correlation over multiple independent observations per asset;
 - risk scoring with endpoint-matched behavioral-anomaly provenance;
 - temporal graph ingestion across ordered, complete snapshots;
+- bounded temporal soak to verify per-subject history and event-retention limits;
 - SQLite baseline, cycle, checkpoint, projection and audit persistence;
 - explicit temporal recovery from the durable ledger (without collection);
 - concurrent SQLite writers using independent monitoring identities.
@@ -111,6 +112,8 @@ Every measured case receives one untimed warm-up.
 
 All generated targets are under `example.test` and `10.0.0.0/8`, explicitly
 authorized by the fixture scope. The harness is offline: it performs no DNS,
-socket, port scan, or external network operation. CI runs a small smoke profile
-on Linux and preserves its JSON report as an artifact. Larger profiles should
+socket, port scan, or external network operation. CI runs a representative profile of 250 hosts across 8 cycles with 3 measured
+runs on Linux and preserves its JSON report as an artifact. The harness caps
+manual workloads at 10,000 hosts, 64 cycles, 25 repeats, and 50,000 host-cycles
+to avoid accidental resource exhaustion. Larger profiles should
 be compared on the same host and runner image; absolute timings are not portable.
