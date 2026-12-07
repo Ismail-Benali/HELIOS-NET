@@ -26,9 +26,20 @@ def recover_temporal_graph(
     limits = persisted.get("limits")
     if not isinstance(limits, dict):
         raise ValueError("persisted temporal projection limits are invalid")
+    history_limit = limits.get("max_history_per_subject")
+    event_limit = limits.get("max_events")
+    if (
+        isinstance(history_limit, bool)
+        or not isinstance(history_limit, int)
+        or history_limit < 1
+        or isinstance(event_limit, bool)
+        or not isinstance(event_limit, int)
+        or event_limit < 1
+    ):
+        raise ValueError("persisted temporal projection limits are invalid")
     timeline = TemporalAssetGraph(
-        max_history_per_subject=limits.get("max_history_per_subject"),
-        max_events=limits.get("max_events"),
+        max_history_per_subject=history_limit,
+        max_events=event_limit,
     )
     last_result: dict[str, Any] | None = None
     for record in ledger["records"]:
