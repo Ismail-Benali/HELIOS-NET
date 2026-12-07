@@ -1,4 +1,5 @@
 """Temporal graph safety and lifecycle tests."""
+
 from __future__ import annotations
 
 import pytest
@@ -19,24 +20,34 @@ def scope():
 
 def snapshot(sequence, minute, *, address="10.2.3.4"):
     graph = TypedAssetGraph()
-    host_id = graph.add_asset("host", "app.example.test", evidence=Evidence(
-        source="fixture", observed_at=f"2026-01-01T00:{minute:02d}:00Z",
-        reference="host-observation",
-    ))
+    host_id = graph.add_asset(
+        "host",
+        "app.example.test",
+        evidence=Evidence(
+            source="fixture",
+            observed_at=f"2026-01-01T00:{minute:02d}:00Z",
+            reference="host-observation",
+        ),
+    )
     ip_id = graph.add_asset("ip", address)
     graph.add_relationship(host_id, ip_id, "resolves_to")
     return build_snapshot(
-        monitoring_id="temporal-test", sequence=sequence,
+        monitoring_id="temporal-test",
+        sequence=sequence,
         observed_at=f"2026-01-01T00:{minute:02d}:00Z",
-        target="app.example.test", graph=graph, scope=scope(),
+        target="app.example.test",
+        graph=graph,
+        scope=scope(),
     )
 
 
 def empty_snapshot(sequence, minute, active_scope=None):
     return build_snapshot(
-        monitoring_id="temporal-test", sequence=sequence,
+        monitoring_id="temporal-test",
+        sequence=sequence,
         observed_at=f"2026-01-01T00:{minute:02d}:00Z",
-        target="app.example.test", graph=TypedAssetGraph(),
+        target="app.example.test",
+        graph=TypedAssetGraph(),
         scope=active_scope or scope(),
     )
 
@@ -45,8 +56,11 @@ def test_stable_host_identity_survives_ip_change_and_keeps_history():
     timeline = TemporalAssetGraph()
     timeline.ingest(snapshot(1, 0), complete=True, scope=scope())
     timeline.ingest(snapshot(2, 1, address="10.2.3.5"), complete=True, scope=scope())
-    host = next(item for item in timeline.to_dict()["subjects"]
-                if item["descriptor"].get("value") == "app.example.test")
+    host = next(
+        item
+        for item in timeline.to_dict()["subjects"]
+        if item["descriptor"].get("value") == "app.example.test"
+    )
     assert host["first_seen_sequence"] == 1
     assert host["last_seen_sequence"] == 2
     assert host["status"] == "present"
@@ -75,7 +89,8 @@ def test_scope_change_requires_a_new_temporal_projection():
     timeline.ingest(snapshot(1, 0), complete=True, scope=scope())
     changed = ScopeEnforcer(
         allowed_cidrs=["10.0.0.0/8", "192.0.2.0/24"],
-        allowed_domains=["example.test"], ports=[443],
+        allowed_domains=["example.test"],
+        ports=[443],
     )
     with pytest.raises(ValueError, match="scope changed"):
         timeline.ingest(empty_snapshot(2, 1, changed), complete=True, scope=changed)
@@ -107,9 +122,13 @@ def test_history_and_event_storage_are_bounded():
     assert len(timeline.events) <= 3
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"max_events": 0}, {"max_history_per_subject": True},
-])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"max_events": 0},
+        {"max_history_per_subject": True},
+    ],
+)
 def test_invalid_retention_limits_are_rejected(kwargs):
     with pytest.raises(ValueError):
         TemporalAssetGraph(**kwargs)
