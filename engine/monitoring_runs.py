@@ -171,8 +171,7 @@ class MonitoringRunQueue:
             (float(now_epoch), monitoring_id),
         )
         state = connection.execute(
-            "SELECT last_sequence FROM monitoring_state "
-            "WHERE monitoring_id = ?",
+            "SELECT last_sequence FROM monitoring_state WHERE monitoring_id = ?",
             (monitoring_id,),
         ).fetchone()
         if state is None:
@@ -826,10 +825,7 @@ class MonitoringRunQueue:
                 ):
                     raise ValueError("monitoring run is owned by another lease")
                 if row["state"] != "running":
-                    if (
-                        row["state"] == outcome
-                        and row["outcome_json"] == result_json
-                    ):
+                    if row["state"] == outcome and row["outcome_json"] == result_json:
                         connection.commit()
                         return self._row_to_dict(row)
                     raise ValueError("only a running monitoring run can be completed")
