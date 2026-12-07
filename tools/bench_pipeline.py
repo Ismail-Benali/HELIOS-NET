@@ -123,8 +123,10 @@ def _anomaly_input(asset_count: int) -> dict:
         hostname = f"node-{index:06d}.example.test"
         for offset, state in enumerate(("open", "closed", "open")):
             observed_at = (
-                BASE_TIME + timedelta(minutes=offset)
-            ).isoformat().replace("+00:00", "Z")
+                (BASE_TIME + timedelta(minutes=offset))
+                .isoformat()
+                .replace("+00:00", "Z")
+            )
             observations.append(
                 {
                     "target": hostname,
@@ -235,6 +237,7 @@ def build_cases(
         }
         for index in range(asset_count)
     ]
+
     def correlate() -> None:
         correlation.correlate(graph)
 
