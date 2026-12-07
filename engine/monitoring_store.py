@@ -441,7 +441,9 @@ class MonitoringStore:
                         or candidate["candidate_json"] != candidate_json
                         or candidate["sequence"] != sequence
                     ):
-                        raise ValueError("matching immutable staged candidate is required")
+                        raise ValueError(
+                            "matching immutable staged candidate is required"
+                        )
                     connection.execute(
                         "UPDATE monitoring_leases SET last_now = ? "
                         "WHERE monitoring_id = ?",
