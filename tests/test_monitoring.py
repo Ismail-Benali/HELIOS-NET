@@ -534,9 +534,7 @@ def test_temporal_projection_rejects_identity_and_scope_mismatch(tmp_path):
     altered["scope_fingerprint"] = "0" * 64
 
     with pytest.raises(ValueError, match="does not match"):
-        store.save_temporal_projection(
-            snapshot, altered, complete=True, scope=_scope()
-        )
+        store.save_temporal_projection(snapshot, altered, complete=True, scope=_scope())
 
 
 def test_temporal_projection_read_detects_tampering(tmp_path):

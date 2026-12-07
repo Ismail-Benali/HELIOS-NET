@@ -692,7 +692,9 @@ class MonitoringStore:
             or not isinstance(projection.get("events"), list)
             or not isinstance(projection.get("limits"), dict)
         ):
-            raise ValueError("temporal projection does not match the authorized snapshot")
+            raise ValueError(
+                "temporal projection does not match the authorized snapshot"
+            )
         projection_json = _canonical_json(projection)
         projection_digest = _digest(projection_json)
         monitoring_id = snapshot["monitoring_id"]
@@ -708,14 +710,21 @@ class MonitoringStore:
                     (monitoring_id,),
                 ).fetchone()
                 if state is None:
-                    raise ValueError("monitoring baseline must exist before temporal persistence")
+                    raise ValueError(
+                        "monitoring baseline must exist before temporal persistence"
+                    )
                 stored_snapshot = connection.execute(
                     "SELECT snapshot_json FROM snapshots "
                     "WHERE monitoring_id = ? AND sequence = ?",
                     (monitoring_id, sequence),
                 ).fetchone()
-                if stored_snapshot is None or stored_snapshot["snapshot_json"] != snapshot_json:
-                    raise ValueError("temporal projection requires the exact durable snapshot")
+                if (
+                    stored_snapshot is None
+                    or stored_snapshot["snapshot_json"] != snapshot_json
+                ):
+                    raise ValueError(
+                        "temporal projection requires the exact durable snapshot"
+                    )
 
                 prior = connection.execute(
                     "SELECT projection_digest, complete FROM temporal_graph_cycles "
@@ -737,7 +746,9 @@ class MonitoringStore:
                 ):
                     raise ValueError("monitoring identity or scope changed")
                 if state["last_sequence"] != sequence:
-                    raise ValueError("temporal projection must match the latest durable checkpoint")
+                    raise ValueError(
+                        "temporal projection must match the latest durable checkpoint"
+                    )
 
                 current = connection.execute(
                     "SELECT sequence FROM temporal_graph_state WHERE monitoring_id = ?",
@@ -753,7 +764,13 @@ class MonitoringStore:
                         (monitoring_id, sequence, projection_digest, complete, committed_at)
                     VALUES (?, ?, ?, ?, ?)
                     """,
-                    (monitoring_id, sequence, projection_digest, int(complete), observed_at),
+                    (
+                        monitoring_id,
+                        sequence,
+                        projection_digest,
+                        int(complete),
+                        observed_at,
+                    ),
                 )
                 connection.execute(
                     """
@@ -810,9 +827,10 @@ class MonitoringStore:
         if _digest(row["projection_json"]) != row["projection_digest"]:
             raise ValueError("temporal projection digest mismatch")
         projection = json.loads(row["projection_json"])
-        if projection.get("monitoring_id") != normalized_id or projection.get(
-            "last_sequence"
-        ) != row["sequence"]:
+        if (
+            projection.get("monitoring_id") != normalized_id
+            or projection.get("last_sequence") != row["sequence"]
+        ):
             raise ValueError("temporal projection checkpoint mismatch")
         return {
             "sequence": row["sequence"],
