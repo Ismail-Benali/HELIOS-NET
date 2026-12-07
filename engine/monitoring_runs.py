@@ -702,6 +702,72 @@ class MonitoringRunQueue:
                 connection.rollback()
                 raise
 
+    def commit_staged_candidate(
+        self,
+        run_id: str,
+        monitoring_id: str,
+        owner_id: str,
+        lease_token: str,
+        *,
+        scope: Any,
+        now_epoch: int | float,
+        result: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Commit and finish a run using its immutable staged candidate.
+
+        This is the recovery-safe worker boundary. If the process stops after
+        the cycle transaction, a later lease holder can call this method again:
+        the same candidate is loaded, the cycle commit is replayed idempotently,
+        progress is advanced, and the terminal run write is retried.
+        """
+        candidate = self.load_candidate(
+            run_id,
+            monitoring_id,
+            owner_id,
+            lease_token,
+            now_epoch=now_epoch,
+        )
+        if candidate is None:
+            raise ValueError("run has no staged candidate to commit")
+        cycle = self.store.commit_cycle(
+            candidate["snapshot"],
+            candidate["diff"],
+            scope=scope,
+            run_id=run_id,
+            owner_id=owner_id,
+            lease_token=lease_token,
+            now_epoch=now_epoch,
+            candidate_digest=candidate["candidate_digest"],
+        )
+        progress = self.update_progress(
+            run_id,
+            monitoring_id,
+            owner_id,
+            lease_token,
+            list(_STEPS),
+            {
+                "checkpoint_committed": True,
+                "candidate_digest": candidate["candidate_digest"],
+            },
+            now_epoch=now_epoch,
+        )
+        finished = self.finish(
+            run_id,
+            monitoring_id,
+            owner_id,
+            lease_token,
+            "succeeded",
+            "complete",
+            result,
+            now_epoch=now_epoch,
+        )
+        return {
+            "cycle": cycle,
+            "progress": progress,
+            "run": finished,
+            "candidate_digest": candidate["candidate_digest"],
+        }
+
     def finish(
         self,
         run_id: str,
