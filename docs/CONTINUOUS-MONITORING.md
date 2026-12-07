@@ -109,6 +109,14 @@ and audit events. Queue capacity defaults to 100 pending/running runs per
 monitoring identity and is configurable. Payloads and progress/result documents
 have explicit size ceilings.
 
+Asset discovery results now carry explicit `completeness`, a boolean
+`complete`, and `termination_reasons`. Hitting the request budget is
+conservatively partial; reaching the host cap while queued hosts remain is
+partial; unresolved names are partial. Out-of-scope names remain visible in
+`blocked` but are not treated as a collection failure because they are outside
+the authorized collection boundary. Consumers must not use partial results to
+infer removals.
+
 The lifecycle is ordered:
 
 1. `preflight` — validate the run request and its authorization context.
