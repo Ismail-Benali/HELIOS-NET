@@ -881,9 +881,12 @@ class MonitoringStore:
 
         if not rows:
             raise ValueError("temporal recovery requires a durable baseline snapshot")
-        if len(rows) != marker_count or any(row["projection_digest"] is None for row in rows):
+        if len(rows) != marker_count or any(
+            row["projection_digest"] is None for row in rows
+        ):
             raise ValueError(
-                "temporal recovery is incomplete: every snapshot needs a persisted completeness marker"
+                "temporal recovery is incomplete: every snapshot needs "
+                "a persisted completeness marker"
             )
 
         records: list[dict[str, Any]] = []
@@ -902,7 +905,9 @@ class MonitoringStore:
                 or snapshot["scope_fingerprint"] != state["scope_fingerprint"]
                 or snapshot["sequence"] != sequence
             ):
-                raise ValueError("temporal recovery snapshot identity or scope mismatch")
+                raise ValueError(
+                    "temporal recovery snapshot identity or scope mismatch"
+                )
             observed_at = datetime.fromisoformat(
                 snapshot["observed_at"].replace("Z", "+00:00")
             )
