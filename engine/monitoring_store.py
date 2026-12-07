@@ -916,9 +916,7 @@ class MonitoringStore:
             complete_value = row["complete"]
             if complete_value not in (0, 1):
                 raise ValueError("temporal recovery completeness marker is invalid")
-            records.append(
-                {"snapshot": snapshot, "complete": bool(complete_value)}
-            )
+            records.append({"snapshot": snapshot, "complete": bool(complete_value)})
             previous_sequence = sequence
             previous_time = observed_at
 
