@@ -222,7 +222,7 @@ def collect_authorized_assets(
     # Preserve resolved hosts and authorized addresses even when every service
     # probe is closed. Otherwise an empty findings list could falsely imply
     # that previously known hosts disappeared.
-    for host in summary.get("hosts", []):
+    for host in summary.get("resolved_hosts", []):
         if not isinstance(host, dict):
             skipped += 1
             continue
