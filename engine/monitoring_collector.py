@@ -64,6 +64,8 @@ def _validate_limits(
     )
     if not ports:
         raise ValueError("no authorized web ports are available for asset discovery")
+    if len(ports) > 64:
+        raise ValueError("web_ports must contain at most 64 entries")
     scope.check_ports(ports)
     return ports
 
@@ -96,6 +98,10 @@ def collect_authorized_assets(
         raise ValueError("target must be a non-empty scoped name")
     active_scope.check(target)
 
+    if seeds is not None and not isinstance(seeds, list):
+        raise TypeError("seeds must be a list of host names")
+    if seeds is not None and len(seeds) > max_hosts:
+        raise ValueError("seeds cannot exceed the max_hosts limit")
     requested_seeds = [target] if seeds is None else list(seeds)
     if not requested_seeds:
         requested_seeds = [target]
@@ -107,14 +113,16 @@ def collect_authorized_assets(
         active_scope.check(normalized)
         if normalized not in normalized_seeds:
             normalized_seeds.append(normalized)
+    if len(normalized_seeds) > max_hosts:
+        raise ValueError("target plus unique seeds cannot exceed max_hosts")
 
     selected_ports = _validate_limits(
         max_hosts, max_requests, timeout, web_ports, active_scope
     )
     timestamp = observed_at or datetime.now(UTC).isoformat()
     _timestamp(timestamp, "observed_at")
-    if not isinstance(reference, str):
-        raise TypeError("reference must be a string")
+    if not isinstance(reference, str) or len(reference) > 256:
+        raise ValueError("reference must be a string of at most 256 characters")
     policy_before = _scope_fingerprint(_scope_document(active_scope))
 
     if pace is None:
