@@ -277,6 +277,7 @@ def collect_authorized_assets(
         "target": target.strip(),
         "observed_at": timestamp,
         "scope_fingerprint": policy_before,
+        "scope_policy": _scope_document(active_scope),
         "dns_queries": dns_queries,
         "completeness": "complete" if complete else "partial",
         "complete": complete,
