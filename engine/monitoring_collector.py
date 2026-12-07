@@ -54,9 +54,7 @@ def _validate_limits(
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
         raise ValueError("timeout must be a finite number between 0.1 and 10 seconds")
     if not math.isfinite(timeout) or not 0.1 <= timeout <= 10:
-        raise ValueError(
-            "timeout must be a finite number between 0.1 and 10 seconds"
-        )
+        raise ValueError("timeout must be a finite number between 0.1 and 10 seconds")
     ports = (
         [port for port in WEB_PORTS if not scope.ports or port in scope.ports]
         if web_ports is None
