@@ -838,6 +838,111 @@ class MonitoringStore:
             "projection": projection,
         }
 
+    def load_temporal_recovery_records(
+        self, monitoring_id: str, *, scope: ScopeEnforcer
+    ) -> dict[str, Any]:
+        """Load a complete, verified snapshot/completeness ledger for explicit replay.
+
+        Recovery is intentionally fail-closed: every durable snapshot must have
+        a temporal cycle marker, sequences must be contiguous, and the latest
+        materialized projection must agree with its marker and checkpoint.
+        """
+        normalized_id = _validate_monitoring_id(monitoring_id)
+        with self._session() as connection:
+            state = connection.execute(
+                "SELECT monitoring_id, target, scope_fingerprint, last_sequence "
+                "FROM monitoring_state WHERE monitoring_id = ?",
+                (normalized_id,),
+            ).fetchone()
+            if state is None:
+                raise KeyError(f"monitoring identity {normalized_id!r} has no baseline")
+            rows = connection.execute(
+                """
+                SELECT s.sequence, s.snapshot_json, c.projection_digest, c.complete
+                FROM snapshots AS s
+                LEFT JOIN temporal_graph_cycles AS c
+                  ON c.monitoring_id = s.monitoring_id AND c.sequence = s.sequence
+                WHERE s.monitoring_id = ?
+                ORDER BY s.sequence ASC
+                """,
+                (normalized_id,),
+            ).fetchall()
+            latest = connection.execute(
+                """
+                SELECT sequence, projection_digest, projection_json, complete
+                FROM temporal_graph_state WHERE monitoring_id = ?
+                """,
+                (normalized_id,),
+            ).fetchone()
+            marker_count = connection.execute(
+                "SELECT COUNT(*) FROM temporal_graph_cycles WHERE monitoring_id = ?",
+                (normalized_id,),
+            ).fetchone()[0]
+
+        if not rows:
+            raise ValueError("temporal recovery requires a durable baseline snapshot")
+        if len(rows) != marker_count or any(row["projection_digest"] is None for row in rows):
+            raise ValueError(
+                "temporal recovery is incomplete: every snapshot needs a persisted completeness marker"
+            )
+
+        records: list[dict[str, Any]] = []
+        previous_sequence: int | None = None
+        previous_time: datetime | None = None
+        for row in rows:
+            sequence = row["sequence"]
+            if previous_sequence is not None and sequence != previous_sequence + 1:
+                raise ValueError("temporal recovery snapshot sequence gap")
+            snapshot = cast(dict[str, Any], json.loads(row["snapshot_json"]))
+            _verify_snapshot(snapshot, "stored recovery snapshot")
+            _validate_snapshot(snapshot, scope)
+            if (
+                snapshot["monitoring_id"] != normalized_id
+                or snapshot["target"] != state["target"]
+                or snapshot["scope_fingerprint"] != state["scope_fingerprint"]
+                or snapshot["sequence"] != sequence
+            ):
+                raise ValueError("temporal recovery snapshot identity or scope mismatch")
+            observed_at = datetime.fromisoformat(
+                snapshot["observed_at"].replace("Z", "+00:00")
+            )
+            if previous_time is not None and observed_at <= previous_time:
+                raise ValueError("temporal recovery snapshot time did not advance")
+            complete_value = row["complete"]
+            if complete_value not in (0, 1):
+                raise ValueError("temporal recovery completeness marker is invalid")
+            records.append(
+                {"snapshot": snapshot, "complete": bool(complete_value)}
+            )
+            previous_sequence = sequence
+            previous_time = observed_at
+
+        if previous_sequence != state["last_sequence"]:
+            raise ValueError("temporal recovery does not reach the durable checkpoint")
+        if latest is None or latest["sequence"] != previous_sequence:
+            raise ValueError("latest temporal projection is missing or stale")
+        if (
+            latest["projection_digest"] != rows[-1]["projection_digest"]
+            or latest["complete"] != rows[-1]["complete"]
+            or _digest(latest["projection_json"]) != latest["projection_digest"]
+        ):
+            raise ValueError("latest temporal projection integrity mismatch")
+        projection = cast(dict[str, Any], json.loads(latest["projection_json"]))
+        if (
+            projection.get("monitoring_id") != normalized_id
+            or projection.get("target") != state["target"]
+            or projection.get("scope_fingerprint") != state["scope_fingerprint"]
+            or projection.get("last_sequence") != previous_sequence
+        ):
+            raise ValueError("latest temporal projection checkpoint mismatch")
+        return {
+            "checkpoint": dict(state),
+            "records": records,
+            "latest_projection": projection,
+            "latest_complete": bool(latest["complete"]),
+            "latest_sequence": latest["sequence"],
+        }
+
     @staticmethod
     def _lease_timestamp(now_epoch: int | float) -> str:
         if isinstance(now_epoch, bool) or not isinstance(now_epoch, (int, float)):
