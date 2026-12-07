@@ -530,7 +530,10 @@ def test_exhausted_work_queue_is_reported_complete():
 
 def test_request_budget_exhaustion_is_explicitly_partial():
     summary = discover_assets(
-        ScopeEnforcer(allowed_domains=["example.test"], allowed_cidrs=["127.0.0.1/32"]),
+        ScopeEnforcer(
+            allowed_domains=["example.test"],
+            allowed_cidrs=["127.0.0.1/32"],
+        ),
         ["app.example.test"],
         resolve=lambda name: ["127.0.0.1"],
         probe=lambda *args, **kwargs: {
@@ -545,12 +548,15 @@ def test_request_budget_exhaustion_is_explicitly_partial():
     assert summary["requests"] == 1
     assert summary["completeness"] == "partial"
     assert summary["complete"] is False
-    assert "request_budget_exhausted" in summary["termination_reasons"]
+    assert "http_request_budget_exhausted" in summary["termination_reasons"]
 
 
 def test_host_budget_exhaustion_is_explicitly_partial():
     summary = discover_assets(
-        ScopeEnforcer(allowed_domains=["example.test"], allowed_cidrs=["127.0.0.1/32"]),
+        ScopeEnforcer(
+            allowed_domains=["example.test"],
+            allowed_cidrs=["127.0.0.1/32"],
+        ),
         ["seed.example.test", "second.example.test"],
         max_hosts=1,
         max_requests=10,
