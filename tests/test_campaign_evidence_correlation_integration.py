@@ -49,9 +49,7 @@ def test_campaign_report_exposes_cross_source_correlation_without_identity_merge
     assert correlation["subjects_analyzed"] > 0
     assert correlation["evidence_records"] >= 2
     links = [
-        link
-        for subject in correlation["correlations"]
-        for link in subject["links"]
+        link for subject in correlation["correlations"] for link in subject["links"]
     ]
     assert any(link["kind"] == "cross_source_corroboration" for link in links)
     assert report["analysis"]["graph_assets"] == 4
