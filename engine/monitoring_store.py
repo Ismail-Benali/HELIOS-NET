@@ -413,9 +413,7 @@ class MonitoringStore:
                         or now_epoch is None
                         or candidate_digest is None
                     ):
-                        raise ValueError(
-                            "complete run-fencing arguments are required"
-                        )
+                        raise ValueError("complete run-fencing arguments are required")
                     lease = connection.execute(
                         "SELECT owner_id, lease_token, expires_at, last_now "
                         "FROM monitoring_leases WHERE monitoring_id = ?",
