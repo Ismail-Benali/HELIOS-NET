@@ -745,6 +745,11 @@ class MonitoringRunQueue:
                 ).fetchone()
                 if row is None:
                     raise KeyError(f"monitoring run {run_id!r} does not exist")
+                if (
+                    row["claimed_owner"] != owner_id.strip()
+                    or row["claimed_lease_hash"] != token_hash
+                ):
+                    raise ValueError("monitoring run is owned by another lease")
                 if row["state"] != "running":
                     if (
                         row["state"] == outcome
@@ -753,11 +758,6 @@ class MonitoringRunQueue:
                         connection.commit()
                         return self._row_to_dict(row)
                     raise ValueError("only a running monitoring run can be completed")
-                if (
-                    row["claimed_owner"] != owner_id.strip()
-                    or row["claimed_lease_hash"] != token_hash
-                ):
-                    raise ValueError("monitoring run is owned by another lease")
                 if outcome == "succeeded":
                     if json.loads(row["completed_steps_json"]) != list(_STEPS):
                         raise ValueError(
