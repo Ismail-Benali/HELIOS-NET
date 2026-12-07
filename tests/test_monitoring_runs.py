@@ -391,6 +391,18 @@ def test_success_requires_committed_candidate_and_recovers_after_commit_crash(tm
             candidate_digest=staged["candidate_digest"],
         )
 
+    with pytest.raises(ValueError, match="lease has expired"):
+        store.commit_cycle(
+            snapshot,
+            diff,
+            scope=_scope(),
+            run_id=queued["run_id"],
+            owner_id="worker-a",
+            lease_token=first_lease["lease_token"],
+            now_epoch=1767225604,
+            candidate_digest=staged["candidate_digest"],
+        )
+
     committed = store.commit_cycle(
         snapshot,
         diff,
