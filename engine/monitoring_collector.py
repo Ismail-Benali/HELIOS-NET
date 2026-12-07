@@ -52,9 +52,7 @@ def _validate_limits(
     ):
         raise ValueError("max_requests must be an integer between 1 and 2000")
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
-        raise ValueError(
-            "timeout must be a finite number between 0.1 and 10 seconds"
-        )
+        raise ValueError("timeout must be a finite number between 0.1 and 10 seconds")
     if not math.isfinite(timeout) or not 0.1 <= timeout <= 10:
         raise ValueError(
             "timeout must be a finite number between 0.1 and 10 seconds"
@@ -182,7 +180,9 @@ def collect_authorized_assets(
         )
         host_id = graph.add_asset(AssetType.HOST, name, evidence=evidence)
         for address in addresses:
-            if not isinstance(address, str) or not active_scope.is_target_allowed(address):
+            if not isinstance(address, str) or not active_scope.is_target_allowed(
+                address
+            ):
                 skipped += 1
                 continue
             ip_id = graph.add_asset(AssetType.IP, address, evidence=evidence)
