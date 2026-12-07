@@ -49,6 +49,7 @@ def test_closed_services_still_preserve_resolved_host_and_ip_assets():
         resolve=lambda name: ["10.0.0.5"],
         probe=lambda *args, **kwargs: {"open": False},
         observed_at="2026-12-07T12:00:00Z",
+        pace=lambda: None,
     )
 
     assert result["completeness"] == "complete"
@@ -75,12 +76,36 @@ def test_http_request_budget_exhaustion_is_partial_and_not_actionable():
             "status": 200,
         },
         observed_at="2026-12-07T12:00:00Z",
+        pace=lambda: None,
     )
 
     assert result["completeness"] == "partial"
     assert result["complete"] is False
     assert result["removals_actionable"] is False
     assert "http_request_budget_exhausted" in result["termination_reasons"]
+
+
+def test_collection_uses_a_frozen_copy_of_the_authorization_policy():
+    scope = _scope()
+    calls: list[str] = []
+
+    def resolve(name: str) -> list[str]:
+        scope.domains.clear()
+        calls.append(name)
+        return ["10.0.0.5"]
+
+    result = collect_authorized_assets(
+        scope=scope,
+        target="app.example.test",
+        resolve=resolve,
+        probe=lambda *args, **kwargs: {"open": False},
+        pace=lambda: None,
+        observed_at="2026-12-07T12:00:00Z",
+    )
+
+    assert calls == ["app.example.test"]
+    assert result["completeness"] == "complete"
+    assert result["scope_fingerprint"]
 
 
 def test_out_of_cidr_dns_answers_are_never_probed_and_mark_partial():
@@ -96,6 +121,7 @@ def test_out_of_cidr_dns_answers_are_never_probed_and_mark_partial():
         resolve=lambda name: ["192.0.2.44"],
         probe=probe,
         observed_at="2026-12-07T12:00:00Z",
+        pace=lambda: None,
     )
 
     assert probes == []
