@@ -140,8 +140,6 @@ def test_recovery_rejects_a_changed_authorization_scope(tmp_path):
 
 
 def test_recovery_detects_projection_tampering(tmp_path):
-    import sqlite3
-
     store = MonitoringStore(tmp_path)
     first = _snapshot(1, 0)
     store.create_baseline(first, scope=_scope())
@@ -157,7 +155,6 @@ def test_recovery_detects_projection_tampering(tmp_path):
         )
     with pytest.raises(ValueError, match="integrity mismatch"):
         recover_temporal_graph(store, "recovery-test", scope=_scope())
-
 
 
 def _rewrite_latest_projection(store, mutate):
