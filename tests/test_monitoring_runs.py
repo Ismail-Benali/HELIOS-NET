@@ -336,6 +336,28 @@ def test_success_requires_committed_candidate_and_recovers_after_commit_crash(tm
         now_epoch=1767225603,
     )
     assert staged["staged"] is True
+    repeated_stage = queue.stage_candidate(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-a",
+        first_lease["lease_token"],
+        candidate,
+        now_epoch=1767225603,
+    )
+    assert repeated_stage["already_staged"] is True
+    conflicting_candidate = {
+        **candidate,
+        "diff": {**diff, "events": [{"kind": "tampered"}]},
+    }
+    with pytest.raises(ValueError, match="different immutable candidate"):
+        queue.stage_candidate(
+            queued["run_id"],
+            "lab-monitor-01",
+            "worker-a",
+            first_lease["lease_token"],
+            conflicting_candidate,
+            now_epoch=1767225603,
+        )
 
     with pytest.raises(ValueError, match="durably committed staged candidate"):
         queue.update_progress(
@@ -372,6 +394,14 @@ def test_success_requires_committed_candidate_and_recovers_after_commit_crash(tm
     assert resumed is not None
     assert resumed["run_id"] == queued["run_id"]
     assert resumed["resumed"] is True
+    with pytest.raises(ValueError, match="ownership changed"):
+        queue.load_candidate(
+            queued["run_id"],
+            "lab-monitor-01",
+            "worker-a",
+            first_lease["lease_token"],
+            now_epoch=1767225606,
+        )
 
     recovered = queue.load_candidate(
         queued["run_id"],
