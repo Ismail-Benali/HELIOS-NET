@@ -1,0 +1,178 @@
+"""Offline tests for the scope-bound monitoring collector adapter."""
+
+from __future__ import annotations
+
+import pytest
+
+from core.scope import ScopeEnforcer, ScopeError
+from engine.graph.model import AssetType
+from engine.monitoring_collector import collect_authorized_assets
+
+
+def _scope() -> ScopeEnforcer:
+    return ScopeEnforcer(
+        allowed_domains=["example.test"],
+        allowed_cidrs=["10.0.0.0/8"],
+        ports=[80, 443],
+    )
+
+
+def test_empty_authorized_web_port_plan_fails_before_dns():
+    scope = ScopeEnforcer(
+        allowed_domains=["example.test"],
+        allowed_cidrs=["10.0.0.0/8"],
+        ports=[22],
+    )
+    calls: list[str] = []
+
+    with pytest.raises(ValueError, match="no authorized web ports"):
+        collect_authorized_assets(
+            scope=scope,
+            target="app.example.test",
+            resolve=lambda name: calls.append("dns") or ["10.0.0.5"],
+            probe=lambda *args, **kwargs: calls.append("probe") or {"open": False},
+        )
+
+    assert calls == []
+
+
+def test_out_of_scope_seed_is_rejected_before_dns_or_probe():
+    calls: list[str] = []
+
+    def resolve(name: str) -> list[str]:
+        calls.append("dns")
+        return ["10.0.0.5"]
+
+    def probe(*args, **kwargs):
+        calls.append("probe")
+        return {"open": False}
+
+    with pytest.raises(ScopeError, match="outside the authorized scope"):
+        collect_authorized_assets(
+            scope=_scope(),
+            target="app.example.test",
+            seeds=["outside.invalid"],
+            resolve=resolve,
+            probe=probe,
+        )
+
+    assert calls == []
+
+
+def test_closed_services_still_preserve_resolved_host_and_ip_assets():
+    result = collect_authorized_assets(
+        scope=_scope(),
+        target="app.example.test",
+        max_requests=4,
+        web_ports=[80],
+        resolve=lambda name: ["10.0.0.5"],
+        probe=lambda *args, **kwargs: {"open": False},
+        observed_at="2026-12-07T12:00:00Z",
+        pace=lambda: None,
+    )
+
+    assert result["completeness"] == "complete"
+    assert result["removals_actionable"] is True
+    kinds = {asset.type for asset in result["graph"].assets.values()}
+    values = {asset.canonical_value for asset in result["graph"].assets.values()}
+    assert AssetType.HOST in kinds
+    assert AssetType.IP in kinds
+    assert "app.example.test" in values
+    assert "10.0.0.5" in values
+    assert AssetType.SERVICE not in kinds
+
+
+def test_http_request_budget_exhaustion_is_partial_and_not_actionable():
+    result = collect_authorized_assets(
+        scope=_scope(),
+        target="app.example.test",
+        max_requests=1,
+        web_ports=[80],
+        resolve=lambda name: ["10.0.0.5"],
+        probe=lambda *args, **kwargs: {
+            "open": True,
+            "scheme": "http",
+            "status": 200,
+        },
+        observed_at="2026-12-07T12:00:00Z",
+        pace=lambda: None,
+    )
+
+    assert result["completeness"] == "partial"
+    assert result["complete"] is False
+    assert result["removals_actionable"] is False
+    assert "http_request_budget_exhausted" in result["termination_reasons"]
+
+
+def test_collection_uses_a_frozen_copy_of_the_authorization_policy():
+    scope = _scope()
+    calls: list[str] = []
+
+    def resolve(name: str) -> list[str]:
+        scope.domains.clear()
+        calls.append(name)
+        return ["10.0.0.5"]
+
+    result = collect_authorized_assets(
+        scope=scope,
+        target="app.example.test",
+        resolve=resolve,
+        probe=lambda *args, **kwargs: {"open": False},
+        pace=lambda: None,
+        observed_at="2026-12-07T12:00:00Z",
+    )
+
+    assert calls == ["app.example.test"]
+    assert result["completeness"] == "complete"
+    assert result["scope_fingerprint"]
+
+
+def test_out_of_cidr_dns_answers_are_never_probed_and_mark_partial():
+    probes: list[str] = []
+
+    def probe(host, ip, port, **kwargs):
+        probes.append(ip)
+        return {"open": True, "scheme": "http", "status": 200}
+
+    result = collect_authorized_assets(
+        scope=_scope(),
+        target="app.example.test",
+        resolve=lambda name: ["192.0.2.44"],
+        probe=probe,
+        observed_at="2026-12-07T12:00:00Z",
+        pace=lambda: None,
+    )
+
+    assert probes == []
+    assert result["completeness"] == "partial"
+    assert result["removals_actionable"] is False
+    assert "resolved_addresses_outside_scope" in result["termination_reasons"]
+
+
+@pytest.mark.parametrize(
+    ("max_hosts", "max_requests", "timeout"),
+    [
+        (0, 10, 1.0),
+        (10, 0, 1.0),
+        (10, 10, 0.0),
+        (True, 10, 1.0),
+        (10, False, 1.0),
+    ],
+)
+def test_invalid_collector_limits_fail_before_collection(
+    max_hosts, max_requests, timeout
+):
+    calls: list[str] = []
+
+    with pytest.raises(ValueError):
+        collect_authorized_assets(
+            scope=_scope(),
+            target="app.example.test",
+            max_hosts=max_hosts,
+            max_requests=max_requests,
+            timeout=timeout,
+            resolve=lambda name: calls.append("dns") or ["10.0.0.5"],
+            probe=lambda *args, **kwargs: calls.append("probe") or {"open": False},
+        )
+
+    assert calls == []
