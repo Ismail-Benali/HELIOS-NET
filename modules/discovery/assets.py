@@ -677,9 +677,7 @@ def discover_assets(
                     if child in seen:
                         continue
                     if not scope.is_target_allowed(child):
-                        blocked.append(
-                            {"host": child, "reason": "name-outside-scope"}
-                        )
+                        blocked.append({"host": child, "reason": "name-outside-scope"})
                         continue
                     queue.append((child, level + 1))
 
