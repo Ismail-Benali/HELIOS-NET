@@ -385,6 +385,7 @@ class MonitoringStore:
                 or re.fullmatch(r"[0-9a-f]{64}", candidate_digest) is None
             ):
                 raise ValueError("complete run-fencing arguments are required")
+            self._lease_timestamp(now_epoch)
         candidate_json = _canonical_json(
             {"complete": True, "diff": diff, "snapshot": snapshot}
         )
