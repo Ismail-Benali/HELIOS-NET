@@ -509,6 +509,59 @@ def test_expansion_honours_the_host_and_request_budgets():
     assert len(calls) <= 5
 
 
+def test_request_budget_exhaustion_is_explicitly_partial():
+    summary = discover_assets(
+        ScopeEnforcer(allowed_domains=["example.test"], allowed_cidrs=["127.0.0.1/32"]),
+        ["app.example.test"],
+        resolve=lambda name: ["127.0.0.1"],
+        probe=lambda *args, **kwargs: {
+            "open": True,
+            "scheme": "http",
+            "status": 200,
+        },
+        web_ports=[80],
+        max_requests=1,
+    )
+
+    assert summary["requests"] == 1
+    assert summary["completeness"] == "partial"
+    assert summary["complete"] is False
+    assert "request_budget_exhausted" in summary["termination_reasons"]
+
+
+def test_host_budget_exhaustion_is_explicitly_partial():
+    payload = b'[{"name_value": "child.example.test"}]'
+    summary = discover_assets(
+        ScopeEnforcer(allowed_domains=["example.test"]),
+        ["seed.example.test"],
+        ct=True,
+        fetcher=lambda url: payload,
+        depth=1,
+        max_hosts=1,
+        max_requests=10,
+        web_ports=[80],
+        resolve=lambda name: [],
+        probe=lambda *args, **kwargs: {"open": False},
+    )
+
+    assert summary["completeness"] == "partial"
+    assert "host_budget_exhausted" in summary["termination_reasons"]
+
+
+def test_unresolved_targets_are_explicitly_partial():
+    summary = discover_assets(
+        ScopeEnforcer(allowed_domains=["example.test"]),
+        ["missing.example.test"],
+        resolve=lambda name: [],
+        probe=lambda *args, **kwargs: {"open": False},
+        web_ports=[80],
+        max_requests=10,
+    )
+
+    assert summary["completeness"] == "partial"
+    assert "unresolved_seed_or_child" in summary["termination_reasons"]
+
+
 def test_depth_zero_disables_ct_expansion():
     fetched: list[str] = []
 
