@@ -93,7 +93,12 @@ def test_closed_services_still_preserve_resolved_host_and_ip_assets():
         pace=lambda: None,
     )
 
-    assert result["completeness"] == "complete"
+    assert result["completeness"] == "complete", (
+        result["summary"].get("blocked"),
+        result["summary"].get("hosts"),
+        result["termination_reasons"],
+        result["dns_queries"],
+    )
     assert result["removals_actionable"] is True
     kinds = {asset.type for asset in result["graph"].assets.values()}
     values = {asset.canonical_value for asset in result["graph"].assets.values()}
@@ -120,7 +125,12 @@ def test_custom_dns_resolution_is_paced_before_http_probes():
 
     assert events == ["pace", "dns", "pace", "probe"]
     assert result["dns_queries"] == 1
-    assert result["completeness"] == "complete"
+    assert result["completeness"] == "complete", (
+        result["summary"].get("blocked"),
+        result["summary"].get("hosts"),
+        result["termination_reasons"],
+        result["dns_queries"],
+    )
 
 
 def test_default_resolver_preserves_ipv4_and_ipv6_inventory(monkeypatch):
@@ -159,7 +169,12 @@ def test_default_resolver_preserves_ipv4_and_ipv6_inventory(monkeypatch):
     )
 
     values = {asset.canonical_value for asset in result["graph"].assets.values()}
-    assert "10.0.0.5" in values
+    assert "10.0.0.5" in values, (
+        result["summary"].get("blocked"),
+        result["summary"].get("hosts"),
+        result["termination_reasons"],
+        result["dns_queries"],
+    )
     assert "2001:db8::5" in values
     assert result["dns_queries"] == 1
     assert result["completeness"] == "complete"
@@ -183,7 +198,12 @@ def test_dns_answer_set_is_bounded_and_marks_collection_partial():
         for asset in result["graph"].assets.values()
         if asset.type is AssetType.IP
     }
-    assert len(ip_values) == 64
+    assert len(ip_values) == 64, (
+        result["summary"].get("blocked"),
+        result["summary"].get("hosts"),
+        result["termination_reasons"],
+        result["dns_queries"],
+    )
     assert result["completeness"] == "partial"
     assert "dns_address_budget_exhausted" in result["termination_reasons"]
 
@@ -245,7 +265,12 @@ def test_collection_uses_a_frozen_copy_of_the_authorization_policy():
     )
 
     assert calls == ["app.example.test"]
-    assert result["completeness"] == "complete"
+    assert result["completeness"] == "complete", (
+        result["summary"].get("blocked"),
+        result["summary"].get("hosts"),
+        result["termination_reasons"],
+        result["dns_queries"],
+    )
     assert result["scope_fingerprint"]
 
 
