@@ -551,6 +551,7 @@ def discover_assets(
     findings: list[dict[str, Any]] = []
     blocked: list[dict[str, Any]] = []
     requests = 0
+    host_budget_prevented_expansion = False
     plan = list(dict.fromkeys(web_ports))
 
     def _budget() -> bool:
@@ -666,14 +667,30 @@ def discover_assets(
                             finding[key] = candidate[key]
                     findings.append(finding)
 
-        if ct and level < depth and len(seen) + len(queue) < max_hosts:
-            for child in fetch_ct_names(name, fetcher=fetcher):
-                if child in seen:
-                    continue
-                if not scope.is_target_allowed(child):
-                    blocked.append({"host": child, "reason": "name-outside-scope"})
-                    continue
-                queue.append((child, level + 1))
+        if ct and level < depth:
+            if len(seen) + len(queue) >= max_hosts:
+                # CT expansion was intentionally skipped at the host ceiling;
+                # report partial rather than implying the surface was exhausted.
+                host_budget_prevented_expansion = True
+            else:
+                for child in fetch_ct_names(name, fetcher=fetcher):
+                    if child in seen:
+                        continue
+                    if not scope.is_target_allowed(child):
+                        blocked.append({"host": child, "reason": "name-outside-scope"})
+                        continue
+                    queue.append((child, level + 1))
+
+    termination_reasons: list[str] = []
+    # Reaching a hard budget is conservatively partial, even if the last
+    # permitted request happened to finish the final visible probe. The
+    # collector cannot prove that no additional work was skipped.
+    if requests >= max_requests:
+        termination_reasons.append("http_request_budget_exhausted")
+    if host_budget_prevented_expansion or (queue and len(seen) >= max_hosts):
+        termination_reasons.append("host_budget_exhausted")
+    if any(entry.get("reason") == "unresolved" for entry in blocked):
+        termination_reasons.append("unresolved_seed_or_child")
 
     summary = {
         "module": "asset",
@@ -682,6 +699,9 @@ def discover_assets(
         "assets": len(findings),
         "requests": requests,
         "blocked": blocked,
+        "completeness": "complete" if not termination_reasons else "partial",
+        "complete": not termination_reasons,
+        "termination_reasons": termination_reasons,
         "findings": findings,
     }
     graph, graph_skipped = ingest_discovery_summary(summary)

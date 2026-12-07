@@ -51,7 +51,7 @@ business logic or bypass scope enforcement.
 
 | Priority | Work | Completion evidence |
 |---|---|---|
-| P3 | Continuous asset monitoring | **In progress — durable run lifecycle contract added** | Scope-fingerprinted snapshots, transactional SQLite ledger, durable leases, idempotent run queue, ordered step progress, lease-bound recovery, bounded claim attempts, and explicit complete/partial/failed outcomes are implemented in the offline contract (PRs #112, #113, #116, and current run-lifecycle increment). Collector integration, credential-expiry policy, bounded request/concurrency budgets, retry/backoff scheduling, and archive/retention operations remain incomplete. |
+| P3 | Continuous asset monitoring | **In progress — durable run lifecycle contract added** | Scope-fingerprinted snapshots, transactional SQLite ledger, durable leases, idempotent run queue, ordered step progress, lease-bound recovery, bounded claim attempts, and explicit complete/partial/failed outcomes are implemented in the offline contract (PRs #112, #113, #116, and current run-lifecycle increment). Asset-discovery completeness metadata is implemented in PR #122 but is not yet integrated with the durable run queue. Collector execution, credential-expiry policy, unified request/concurrency budgets, retry/backoff scheduling, and archive/retention operations remain incomplete. |
 
 **Exit gate:** monitoring must reuse the same authorization policy, rate limits,
 and evidence model as one-time campaigns. Persistent checkpoints, alert history, exclusive expiring leases, and an

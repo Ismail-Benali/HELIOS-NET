@@ -109,6 +109,18 @@ and audit events. Queue capacity defaults to 100 pending/running runs per
 monitoring identity and is configurable. Payloads and progress/result documents
 have explicit size ceilings.
 
+Asset discovery results now carry explicit `completeness`, a boolean
+`complete`, and `termination_reasons`. The `requests` counter covers HTTP probes,
+redirects, and well-known-document probes; it does not count DNS resolution or
+Certificate Transparency API fetches. Hitting the HTTP request budget is
+conservatively partial; reaching the host cap while queued hosts remain is
+partial; unresolved names are partial. A monitoring collector must keep CT
+expansion disabled until it has a unified budget for those external lookups. Out-of-scope names remain visible in
+`blocked` but are not treated as a collection failure because they are outside
+the authorized collection boundary. A `complete` result means the configured
+in-scope work completed; it is not a statement about targets excluded by scope.
+Consumers must not use partial results to infer removals.
+
 The lifecycle is ordered:
 
 1. `preflight` — validate the run request and its authorization context.
