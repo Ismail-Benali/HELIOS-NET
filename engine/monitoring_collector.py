@@ -157,6 +157,12 @@ def collect_authorized_assets(
 
         pace = default_pace
 
+    resolver = resolve or _resolve_dual_stack
+
+    def paced_resolver(name: str) -> list[str]:
+        pace()
+        return resolver(name)
+
     # CT and deep crawling are deliberately disabled: their external lookups
     # are not covered by discover_assets()'s HTTP request counter.
     summary = discover_assets(
@@ -168,7 +174,7 @@ def collect_authorized_assets(
         max_requests=max_requests,
         web_ports=selected_ports,
         timeout=float(timeout),
-        resolve=resolve or _resolve_dual_stack,
+        resolve=paced_resolver,
         probe=probe,
         pace=pace,
         deep=False,
