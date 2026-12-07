@@ -170,7 +170,8 @@ class MonitoringRunQueue:
             (float(now_epoch), monitoring_id),
         )
         state = connection.execute(
-            "SELECT last_sequence FROM monitoring_state WHERE monitoring_id = ?",
+            "SELECT last_sequence FROM monitoring_state "
+                        "WHERE monitoring_id = ?",
             (monitoring_id,),
         ).fetchone()
         if state is None:
@@ -481,7 +482,8 @@ class MonitoringRunQueue:
                     raise ValueError("run progress cannot move backwards")
                 if "commit" in completed_steps:
                     candidate = connection.execute(
-                        "SELECT committed FROM monitoring_run_candidates WHERE run_id = ?",
+                        "SELECT committed FROM monitoring_run_candidates "
+                        "WHERE run_id = ?",
                         (run_id,),
                     ).fetchone()
                     if candidate is None or not candidate["committed"]:
@@ -582,7 +584,8 @@ class MonitoringRunQueue:
                     connection, monitoring_id, owner_id, lease_token, now_epoch
                 )
                 run = connection.execute(
-                    "SELECT * FROM monitoring_runs WHERE run_id = ? AND monitoring_id = ?",
+                    "SELECT * FROM monitoring_runs "
+                    "WHERE run_id = ? AND monitoring_id = ?",
                     (run_id, monitoring_id),
                 ).fetchone()
                 if run is None:
@@ -757,7 +760,10 @@ class MonitoringRunQueue:
                 if outcome == "succeeded":
                     if json.loads(row["completed_steps_json"]) != list(_STEPS):
                         raise ValueError(
-                            "successful run requires every lifecycle step to be completed"
+                            (
+                                "successful run requires every lifecycle "
+                                "step to be completed"
+                            )
                         )
                     candidate = connection.execute(
                         "SELECT committed, sequence FROM monitoring_run_candidates "
@@ -775,7 +781,10 @@ class MonitoringRunQueue:
                         or candidate["sequence"] != checkpoint["last_sequence"]
                     ):
                         raise ValueError(
-                            "successful run requires its staged candidate to be committed"
+                            (
+                                "successful run requires its staged candidate "
+                                "to be committed"
+                            )
                         )
                 self.store._check_capacity(result_json)
                 connection.execute(
