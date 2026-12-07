@@ -6,7 +6,7 @@ import pytest
 
 from core.scope import ScopeEnforcer
 from engine.graph.model import Evidence, TypedAssetGraph
-from engine.monitoring import build_snapshot
+from engine.monitoring import build_snapshot, compare_snapshots
 from engine.monitoring_runs import MonitoringRunQueue
 from engine.monitoring_store import MonitoringStore
 
@@ -289,51 +289,217 @@ def test_run_operations_reject_stale_lease_token(tmp_path):
         )
 
 
-def test_success_requires_every_lifecycle_step(tmp_path):
+def test_success_requires_committed_candidate_and_recovers_after_commit_crash(tmp_path):
     store = MonitoringStore(tmp_path)
     _baseline(store)
     queue = MonitoringRunQueue(store)
     queued = queue.enqueue("lab-monitor-01", "once", {}, now_epoch=1767225600)
-    lease = _lease(store, "worker-a", 1767225601)
+    first_lease = _lease(store, "worker-a", 1767225601, seconds=3)
     queue.claim_next(
         "lab-monitor-01",
         "worker-a",
-        lease["lease_token"],
+        first_lease["lease_token"],
         now_epoch=1767225602,
     )
-    with pytest.raises(ValueError, match="every lifecycle step"):
-        queue.finish(
+
+    graph = TypedAssetGraph()
+    host_id = graph.add_asset("host", "app.example.test")
+    service_id = graph.add_asset(
+        "service",
+        "tcp/443/https",
+        evidence=Evidence(
+            source="fixture",
+            observed_at="2026-01-01T00:00:01Z",
+            reference="fixture:service:cycle-2",
+            attributes={"open": True},
+        ),
+    )
+    graph.add_relationship(host_id, service_id, "hosts_service")
+    graph.add_asset("host", "api.example.test")
+    snapshot = build_snapshot(
+        monitoring_id="lab-monitor-01",
+        sequence=2,
+        observed_at="2026-01-01T00:00:01Z",
+        target="app.example.test",
+        graph=graph,
+        scope=_scope(),
+    )
+    previous = store.load_snapshot("lab-monitor-01", 1)
+    diff = compare_snapshots(previous, snapshot, scope=_scope())
+    candidate = {"complete": True, "snapshot": snapshot, "diff": diff}
+    staged = queue.stage_candidate(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-a",
+        first_lease["lease_token"],
+        candidate,
+        now_epoch=1767225603,
+    )
+    assert staged["staged"] is True
+    repeated_stage = queue.stage_candidate(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-a",
+        first_lease["lease_token"],
+        candidate,
+        now_epoch=1767225603,
+    )
+    assert repeated_stage["already_staged"] is True
+    with pytest.raises(ValueError, match="only a complete candidate"):
+        queue.stage_candidate(
             queued["run_id"],
             "lab-monitor-01",
             "worker-a",
-            lease["lease_token"],
-            "succeeded",
-            "complete",
-            {},
+            first_lease["lease_token"],
+            {"complete": False, "snapshot": snapshot, "diff": diff},
             now_epoch=1767225603,
         )
-    completed = queue.update_progress(
+    conflicting_candidate = {
+        **candidate,
+        "diff": {**diff, "events": [{"kind": "tampered"}]},
+    }
+    with pytest.raises(ValueError, match="different immutable candidate"):
+        queue.stage_candidate(
+            queued["run_id"],
+            "lab-monitor-01",
+            "worker-a",
+            first_lease["lease_token"],
+            conflicting_candidate,
+            now_epoch=1767225603,
+        )
+
+    with pytest.raises(ValueError, match="pre-commit lifecycle steps"):
+        queue.commit_staged_candidate(
+            queued["run_id"],
+            "lab-monitor-01",
+            "worker-a",
+            first_lease["lease_token"],
+            scope=_scope(),
+            now_epoch=1767225603,
+            result={"observed_assets": 4},
+        )
+
+    pre_commit_progress = queue.update_progress(
         queued["run_id"],
         "lab-monitor-01",
         "worker-a",
-        lease["lease_token"],
-        ["preflight", "discovery", "normalization", "analysis", "commit"],
-        {"checkpoint_committed": True},
-        now_epoch=1767225604,
+        first_lease["lease_token"],
+        ["preflight", "discovery", "normalization", "analysis"],
+        {"analysis_complete": True},
+        now_epoch=1767225603,
     )
-    assert completed["current_step"] is None
-    finished = queue.finish(
+    assert pre_commit_progress["current_step"] == "commit"
+
+    with pytest.raises(ValueError, match="durably committed staged candidate"):
+        queue.update_progress(
+            queued["run_id"],
+            "lab-monitor-01",
+            "worker-a",
+            first_lease["lease_token"],
+            ["preflight", "discovery", "normalization", "analysis", "commit"],
+            {"checkpoint_committed": True},
+            now_epoch=1767225603,
+        )
+
+    with pytest.raises(ValueError, match="lease ownership changed"):
+        store.commit_cycle(
+            snapshot,
+            diff,
+            scope=_scope(),
+            run_id=queued["run_id"],
+            owner_id="worker-a",
+            lease_token="f" * 32,
+            now_epoch=1767225603,
+            candidate_digest=staged["candidate_digest"],
+        )
+
+    with pytest.raises(ValueError, match="lease has expired"):
+        store.commit_cycle(
+            snapshot,
+            diff,
+            scope=_scope(),
+            run_id=queued["run_id"],
+            owner_id="worker-a",
+            lease_token=first_lease["lease_token"],
+            now_epoch=1767225604,
+            candidate_digest=staged["candidate_digest"],
+        )
+
+    committed = store.commit_cycle(
+        snapshot,
+        diff,
+        scope=_scope(),
+        run_id=queued["run_id"],
+        owner_id="worker-a",
+        lease_token=first_lease["lease_token"],
+        now_epoch=1767225603,
+        candidate_digest=staged["candidate_digest"],
+    )
+    assert committed == {"committed": True, "already_committed": False}
+
+    # Simulate a process crash after the cycle transaction commits but before
+    # progress/finish are written. A new lease must reuse the exact candidate.
+    second_lease = _lease(store, "worker-b", 1767225605)
+    resumed = queue.claim_next(
+        "lab-monitor-01",
+        "worker-b",
+        second_lease["lease_token"],
+        now_epoch=1767225606,
+    )
+    assert resumed is not None
+    assert resumed["run_id"] == queued["run_id"]
+    assert resumed["resumed"] is True
+    with pytest.raises(ValueError, match="ownership changed"):
+        queue.load_candidate(
+            queued["run_id"],
+            "lab-monitor-01",
+            "worker-a",
+            first_lease["lease_token"],
+            now_epoch=1767225606,
+        )
+
+    recovered = queue.load_candidate(
         queued["run_id"],
         "lab-monitor-01",
-        "worker-a",
-        lease["lease_token"],
+        "worker-b",
+        second_lease["lease_token"],
+        now_epoch=1767225607,
+    )
+    assert recovered is not None
+    assert recovered["snapshot"] == snapshot
+    assert recovered["diff"] == diff
+    assert recovered["candidate_digest"] == staged["candidate_digest"]
+    assert recovered["committed"] is True
+
+    recovered_run = queue.commit_staged_candidate(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-b",
+        second_lease["lease_token"],
+        scope=_scope(),
+        now_epoch=1767225608,
+        result={"observed_assets": 4},
+    )
+    assert recovered_run["cycle"] == {
+        "committed": False,
+        "already_committed": True,
+    }
+    assert recovered_run["progress"]["current_step"] is None
+    assert recovered_run["run"]["state"] == "succeeded"
+    assert recovered_run["run"]["outcome"]["removals_actionable"] is True
+
+    # Retrying the exact terminal write is safe and does not duplicate audit state.
+    retried = queue.finish(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-b",
+        second_lease["lease_token"],
         "succeeded",
         "complete",
         {"observed_assets": 4},
-        now_epoch=1767225605,
+        now_epoch=1767225611,
     )
-    assert finished["state"] == "succeeded"
-    assert finished["outcome"]["removals_actionable"] is True
+    assert retried["state"] == "succeeded"
 
 
 def test_one_lease_cannot_claim_multiple_active_runs(tmp_path):
