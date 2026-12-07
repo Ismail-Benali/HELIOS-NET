@@ -158,9 +158,12 @@ def collect_authorized_assets(
         pace = default_pace
 
     resolver = resolve or _resolve_dual_stack
+    dns_queries = 0
 
     def paced_resolver(name: str) -> list[str]:
+        nonlocal dns_queries
         pace()
+        dns_queries += 1
         return resolver(name)
 
     # CT and deep crawling are deliberately disabled: their external lookups
@@ -245,6 +248,7 @@ def collect_authorized_assets(
         "target": target.strip(),
         "observed_at": timestamp,
         "scope_fingerprint": policy_before,
+        "dns_queries": dns_queries,
         "completeness": "complete" if complete else "partial",
         "complete": complete,
         "termination_reasons": termination_reasons,
