@@ -479,6 +479,15 @@ class MonitoringRunQueue:
                 previous = json.loads(row["completed_steps_json"])
                 if completed_steps[: len(previous)] != previous:
                     raise ValueError("run progress cannot move backwards")
+                if "commit" in completed_steps:
+                    candidate = connection.execute(
+                        "SELECT committed FROM monitoring_run_candidates WHERE run_id = ?",
+                        (run_id,),
+                    ).fetchone()
+                    if candidate is None or not candidate["committed"]:
+                        raise ValueError(
+                            "commit step requires a durably committed staged candidate"
+                        )
                 previous_details = json.loads(row["progress_json"])
                 merged_details = {**previous_details, **details}
                 merged_details_json = _canonical_json(merged_details)
@@ -733,18 +742,41 @@ class MonitoringRunQueue:
                 if row is None:
                     raise KeyError(f"monitoring run {run_id!r} does not exist")
                 if row["state"] != "running":
+                    if (
+                        row["state"] == outcome
+                        and row["outcome_json"] == result_json
+                    ):
+                        connection.commit()
+                        return self._row_to_dict(row)
                     raise ValueError("only a running monitoring run can be completed")
                 if (
                     row["claimed_owner"] != owner_id.strip()
                     or row["claimed_lease_hash"] != token_hash
                 ):
                     raise ValueError("monitoring run is owned by another lease")
-                if outcome == "succeeded" and json.loads(
-                    row["completed_steps_json"]
-                ) != list(_STEPS):
-                    raise ValueError(
-                        "successful run requires every lifecycle step to be completed"
-                    )
+                if outcome == "succeeded":
+                    if json.loads(row["completed_steps_json"]) != list(_STEPS):
+                        raise ValueError(
+                            "successful run requires every lifecycle step to be completed"
+                        )
+                    candidate = connection.execute(
+                        "SELECT committed, sequence FROM monitoring_run_candidates "
+                        "WHERE run_id = ? AND monitoring_id = ?",
+                        (run_id, monitoring_id),
+                    ).fetchone()
+                    checkpoint = connection.execute(
+                        "SELECT last_sequence FROM monitoring_state WHERE monitoring_id = ?",
+                        (monitoring_id,),
+                    ).fetchone()
+                    if (
+                        candidate is None
+                        or not candidate["committed"]
+                        or checkpoint is None
+                        or candidate["sequence"] != checkpoint["last_sequence"]
+                    ):
+                        raise ValueError(
+                            "successful run requires its staged candidate to be committed"
+                        )
                 self.store._check_capacity(result_json)
                 connection.execute(
                     """
