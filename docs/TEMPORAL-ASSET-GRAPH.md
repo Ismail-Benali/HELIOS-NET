@@ -7,10 +7,11 @@ snapshots into a bounded temporal inventory. Stable typed asset and
 relationship IDs remain the identity keys; changes in IP assignments,
 metadata, or evidence do not silently create replacement identities.
 
-This increment is an offline, in-memory projection. It does not collect,
-resolve, probe, schedule, persist to SQLite, or widen authorization. The caller
-must provide an already validated snapshot and an explicit collection
-completeness boolean from the collector.
+The projection remains offline and does not collect, resolve, probe, schedule,
+or widen authorization. The caller must provide an already validated snapshot
+and an explicit collection completeness boolean from the collector. The
+SQLite monitoring ledger can persist an exported projection explicitly after
+the matching snapshot has been committed.
 
 ## Presence semantics
 
