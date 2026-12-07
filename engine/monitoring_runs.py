@@ -29,6 +29,7 @@ _OUTCOMES = {
 }
 _MAX_PAYLOAD_BYTES = 65536
 _MAX_RESULT_BYTES = 65536
+_MAX_CANDIDATE_BYTES = 4 * 1024 * 1024
 _MAX_PROGRESS_BYTES = 16384
 _MAX_ATTEMPTS = 5
 _RUN_ID_RE = re.compile(r"[0-9a-f]{32}", re.ASCII)
@@ -106,6 +107,22 @@ class MonitoringRunQueue:
                 """
                 CREATE INDEX IF NOT EXISTS idx_monitoring_runs_queue
                 ON monitoring_runs(monitoring_id, state, created_at, run_id)
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS monitoring_run_candidates (
+                    run_id TEXT PRIMARY KEY,
+                    monitoring_id TEXT NOT NULL,
+                    candidate_digest TEXT NOT NULL,
+                    candidate_json TEXT NOT NULL,
+                    sequence INTEGER NOT NULL CHECK (sequence >= 1),
+                    committed INTEGER NOT NULL DEFAULT 0 CHECK (committed IN (0, 1)),
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (run_id) REFERENCES monitoring_runs(run_id),
+                    FOREIGN KEY (monitoring_id)
+                        REFERENCES monitoring_state(monitoring_id)
+                )
                 """
             )
 
@@ -505,6 +522,170 @@ class MonitoringRunQueue:
                     "SELECT * FROM monitoring_runs WHERE run_id = ?", (run_id,)
                 ).fetchone()
                 return self._row_to_dict(updated)
+            except Exception:
+                connection.rollback()
+                raise
+
+    def stage_candidate(
+        self,
+        run_id: str,
+        monitoring_id: str,
+        owner_id: str,
+        lease_token: str,
+        candidate: dict[str, Any],
+        *,
+        now_epoch: int | float,
+    ) -> dict[str, Any]:
+        """Durably stage one complete snapshot/diff before committing the cycle.
+
+        The immutable candidate is keyed by run_id. A retry may reuse the exact
+        bytes, but it cannot replace them with a fresh collection or new diff.
+        """
+        monitoring_id = _validate_monitoring_id(monitoring_id)
+        if not isinstance(run_id, str) or not _RUN_ID_RE.fullmatch(run_id):
+            raise ValueError("run_id must be a 32-character lowercase hex identifier")
+        if not isinstance(candidate, dict) or candidate.get("complete") is not True:
+            raise ValueError("only a complete candidate can be staged")
+        snapshot = candidate.get("snapshot")
+        diff = candidate.get("diff")
+        if not isinstance(snapshot, dict) or not isinstance(diff, dict):
+            raise ValueError("candidate must contain snapshot and diff objects")
+        if snapshot.get("monitoring_id") != monitoring_id:
+            raise ValueError("candidate monitoring identity does not match run")
+        sequence = snapshot.get("sequence")
+        if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+            raise ValueError("candidate snapshot sequence must be a positive integer")
+        if (
+            diff.get("monitoring_id") != monitoring_id
+            or diff.get("to_sequence") != sequence
+        ):
+            raise ValueError("candidate diff envelope does not match snapshot")
+        candidate_json = _canonical_json(
+            {"complete": True, "diff": diff, "snapshot": snapshot}
+        )
+        if len(candidate_json.encode("utf-8")) > _MAX_CANDIDATE_BYTES:
+            raise ValueError("staged candidate exceeds the 4 MiB limit")
+        digest = hashlib.sha256(candidate_json.encode("utf-8")).hexdigest()
+        with self.store._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                now_text, token_hash, _ = self._require_lease(
+                    connection, monitoring_id, owner_id, lease_token, now_epoch
+                )
+                run = connection.execute(
+                    "SELECT * FROM monitoring_runs WHERE run_id = ? AND monitoring_id = ?",
+                    (run_id, monitoring_id),
+                ).fetchone()
+                if run is None:
+                    raise KeyError(f"monitoring run {run_id!r} does not exist")
+                if run["state"] != "running":
+                    raise ValueError("only a running run can stage a candidate")
+                if (
+                    run["claimed_owner"] != owner_id.strip()
+                    or run["claimed_lease_hash"] != token_hash
+                ):
+                    raise ValueError("monitoring run is owned by another lease")
+                existing = connection.execute(
+                    "SELECT * FROM monitoring_run_candidates WHERE run_id = ?",
+                    (run_id,),
+                ).fetchone()
+                if existing is not None:
+                    if (
+                        existing["candidate_digest"] != digest
+                        or existing["candidate_json"] != candidate_json
+                    ):
+                        raise ValueError(
+                            "run already has a different immutable candidate"
+                        )
+                    connection.commit()
+                    return {
+                        "staged": False,
+                        "already_staged": True,
+                        "candidate_digest": digest,
+                        "sequence": sequence,
+                        "committed": bool(existing["committed"]),
+                    }
+                self.store._check_capacity(candidate_json)
+                connection.execute(
+                    """
+                    INSERT INTO monitoring_run_candidates
+                        (run_id, monitoring_id, candidate_digest, candidate_json,
+                         sequence, committed, created_at)
+                    VALUES (?, ?, ?, ?, ?, 0, ?)
+                    """,
+                    (run_id, monitoring_id, digest, candidate_json, sequence, now_text),
+                )
+                self.store._audit(
+                    connection,
+                    monitoring_id,
+                    sequence,
+                    "monitoring_candidate_staged",
+                    {"run_id": run_id, "candidate_digest": digest},
+                    now_text,
+                )
+                connection.commit()
+                return {
+                    "staged": True,
+                    "already_staged": False,
+                    "candidate_digest": digest,
+                    "sequence": sequence,
+                    "committed": False,
+                }
+            except Exception:
+                connection.rollback()
+                raise
+
+    def load_candidate(
+        self,
+        run_id: str,
+        monitoring_id: str,
+        owner_id: str,
+        lease_token: str,
+        *,
+        now_epoch: int | float,
+    ) -> dict[str, Any] | None:
+        """Load the exact staged candidate after validating current lease ownership."""
+        monitoring_id = _validate_monitoring_id(monitoring_id)
+        if not isinstance(run_id, str) or not _RUN_ID_RE.fullmatch(run_id):
+            raise ValueError("run_id must be a 32-character lowercase hex identifier")
+        with self.store._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                _, token_hash, _ = self._require_lease(
+                    connection, monitoring_id, owner_id, lease_token, now_epoch
+                )
+                run = connection.execute(
+                    "SELECT state, claimed_owner, claimed_lease_hash "
+                    "FROM monitoring_runs WHERE run_id = ? AND monitoring_id = ?",
+                    (run_id, monitoring_id),
+                ).fetchone()
+                if run is None:
+                    raise KeyError(f"monitoring run {run_id!r} does not exist")
+                if (
+                    run["state"] != "running"
+                    or run["claimed_owner"] != owner_id.strip()
+                    or run["claimed_lease_hash"] != token_hash
+                ):
+                    raise ValueError("monitoring run is owned by another lease")
+                row = connection.execute(
+                    "SELECT * FROM monitoring_run_candidates WHERE run_id = ?",
+                    (run_id,),
+                ).fetchone()
+                connection.commit()
+                if row is None:
+                    return None
+                payload = json.loads(row["candidate_json"])
+                actual = hashlib.sha256(
+                    _canonical_json(payload).encode("utf-8")
+                ).hexdigest()
+                if actual != row["candidate_digest"]:
+                    raise ValueError("staged candidate digest verification failed")
+                return {
+                    **payload,
+                    "candidate_digest": actual,
+                    "sequence": row["sequence"],
+                    "committed": bool(row["committed"]),
+                }
             except Exception:
                 connection.rollback()
                 raise
