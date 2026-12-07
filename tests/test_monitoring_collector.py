@@ -101,6 +101,10 @@ def test_closed_services_still_preserve_resolved_host_and_ip_assets():
         result["dns_queries"],
     )
     assert result["removals_actionable"] is True
+    assert result["summary"]["hosts"] == ["app.example.test"]
+    assert result["summary"]["resolved_hosts"] == [
+        {"host": "app.example.test", "addresses": ["10.0.0.5"], "depth": 0}
+    ]
     kinds = {asset.type for asset in result["graph"].assets.values()}
     values = {asset.canonical_value for asset in result["graph"].assets.values()}
     assert AssetType.HOST in kinds
