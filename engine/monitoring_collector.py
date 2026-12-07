@@ -8,6 +8,7 @@ the monitoring lifecycle and must reject partial results for removal analysis.
 from __future__ import annotations
 
 import math
+import socket
 from collections.abc import Callable
 from datetime import UTC, datetime
 from time import monotonic, sleep
@@ -18,6 +19,27 @@ from engine.graph.model import AssetType, Evidence, RelationshipType
 from engine.monitoring import _scope_document, _scope_fingerprint, _timestamp
 from modules.discovery.assets import WEB_PORTS, Probe, Resolver, discover_assets
 from modules.discovery.graph_ingest import ingest_discovery_summary
+
+
+def _resolve_dual_stack(name: str) -> list[str]:
+    """Resolve both address families so IPv6 assets are not silently omitted."""
+    try:
+        records = socket.getaddrinfo(
+            name,
+            None,
+            family=socket.AF_UNSPEC,
+            type=socket.SOCK_STREAM,
+        )
+    except OSError:
+        return []
+    addresses: list[str] = []
+    seen: set[str] = set()
+    for record in records:
+        address = str(record[4][0])
+        if address not in seen:
+            seen.add(address)
+            addresses.append(address)
+    return addresses
 
 
 def _copy_scope(scope: ScopeEnforcer) -> ScopeEnforcer:
@@ -146,7 +168,7 @@ def collect_authorized_assets(
         max_requests=max_requests,
         web_ports=selected_ports,
         timeout=float(timeout),
-        resolve=resolve,
+        resolve=resolve or _resolve_dual_stack,
         probe=probe,
         pace=pace,
         deep=False,
