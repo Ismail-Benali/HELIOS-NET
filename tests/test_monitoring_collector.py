@@ -36,6 +36,26 @@ def test_empty_authorized_web_port_plan_fails_before_dns():
     assert calls == []
 
 
+def test_seed_count_cannot_exceed_the_host_budget():
+    calls: list[str] = []
+
+    with pytest.raises(ValueError, match="seeds cannot exceed"):
+        collect_authorized_assets(
+            scope=_scope(),
+            target="app.example.test",
+            seeds=[
+                "one.example.test",
+                "two.example.test",
+                "three.example.test",
+            ],
+            max_hosts=2,
+            resolve=lambda name: calls.append("dns") or ["10.0.0.5"],
+            probe=lambda *args, **kwargs: calls.append("probe") or {"open": False},
+        )
+
+    assert calls == []
+
+
 def test_out_of_scope_seed_is_rejected_before_dns_or_probe():
     calls: list[str] = []
 
