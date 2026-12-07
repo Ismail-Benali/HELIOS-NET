@@ -58,3 +58,12 @@ serialized payload remain unchanged when no anomaly result is supplied.
 The legacy `engine.verdict.VerdictEngine` remains unchanged. Consumers can
 adopt the richer scorer incrementally without changing existing verdict
 payloads.
+
+
+## Batch assessment and endpoint indexing
+
+For workloads that score many findings against the same behavioral anomaly payload, use assess_all(findings, anomaly_result=...). It validates and sorts the shared anomaly payload once, builds an endpoint index keyed by canonical (target, port, protocol), and evaluates only candidates matching each finding.
+
+The single-finding assess(finding, anomaly_result=...) API remains supported. The batch API preserves deterministic ordering, evidence provenance, anomaly IDs, and duplicate suppression.
+
+Measured A/B results for 250 findings on the same CI runner: the repeated single-assessment baseline took 6,417.300 ms median; indexed batch assessment took 51.512 ms median (124.58× faster, 99.20% lower latency). The full trilingual report and exact CI JSON are available in [RiskScorer Batch Index — Performance Comparison](RISK-SCORER-BATCH-BENCHMARK-2026-12-07.md) and [the JSON result](data/risk-scorer-batch-comparison-2026-12-07.json).
