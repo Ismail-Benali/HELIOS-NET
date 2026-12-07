@@ -171,7 +171,7 @@ class MonitoringRunQueue:
         )
         state = connection.execute(
             "SELECT last_sequence FROM monitoring_state "
-                        "WHERE monitoring_id = ?",
+            "WHERE monitoring_id = ?",
             (monitoring_id,),
         ).fetchone()
         if state is None:
@@ -740,7 +740,7 @@ class MonitoringRunQueue:
                 )
                 row = connection.execute(
                     "SELECT * FROM monitoring_runs "
-                        "WHERE run_id = ? AND monitoring_id = ?",
+                    "WHERE run_id = ? AND monitoring_id = ?",
                     (run_id, monitoring_id),
                 ).fetchone()
                 if row is None:
