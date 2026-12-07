@@ -119,6 +119,7 @@ def test_custom_dns_resolution_is_paced_before_http_probes():
     )
 
     assert events == ["pace", "dns", "pace", "probe"]
+    assert result["dns_queries"] == 1
     assert result["completeness"] == "complete"
 
 
@@ -158,6 +159,7 @@ def test_default_resolver_preserves_ipv4_and_ipv6_inventory(monkeypatch):
     values = {asset.canonical_value for asset in result["graph"].assets.values()}
     assert "10.0.0.5" in values
     assert "2001:db8::5" in values
+    assert result["dns_queries"] == 1
     assert result["completeness"] == "complete"
 
 
