@@ -15,7 +15,7 @@ from typing import Any, Callable
 from core.scope import ScopeEnforcer, ScopeError
 from engine.graph.model import AssetType, Evidence, RelationshipType, TypedAssetGraph
 from engine.monitoring import _scope_document, _scope_fingerprint, _timestamp
-from modules.discovery.assets import Probe, Resolver, discover_assets
+from modules.discovery.assets import Probe, Resolver, WEB_PORTS, discover_assets
 from modules.discovery.graph_ingest import ingest_discovery_summary
 
 
@@ -58,9 +58,13 @@ def _validate_limits(
         raise ValueError(
             "timeout must be a finite number between 0.1 and 10 seconds"
         )
-    if web_ports is None:
-        return None
-    ports = list(web_ports)
+    ports = (
+        [port for port in WEB_PORTS if not scope.ports or port in scope.ports]
+        if web_ports is None
+        else list(web_ports)
+    )
+    if not ports:
+        raise ValueError("no authorized web ports are available for asset discovery")
     scope.check_ports(ports)
     return ports
 
