@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import socket
+
 import pytest
 
 from core.scope import ScopeEnforcer, ScopeError
@@ -100,6 +102,45 @@ def test_closed_services_still_preserve_resolved_host_and_ip_assets():
     assert "app.example.test" in values
     assert "10.0.0.5" in values
     assert AssetType.SERVICE not in kinds
+
+
+def test_default_resolver_preserves_ipv4_and_ipv6_inventory(monkeypatch):
+    scope = ScopeEnforcer(
+        allowed_domains=["example.test"],
+        allowed_cidrs=["10.0.0.0/8", "2001:db8::/32"],
+        ports=[80],
+    )
+
+    def fake_getaddrinfo(name, port, *, family, type):
+        assert name == "app.example.test"
+        assert family == socket.AF_UNSPEC
+        assert type == socket.SOCK_STREAM
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", 80)),
+            (
+                socket.AF_INET6,
+                socket.SOCK_STREAM,
+                6,
+                "",
+                ("2001:db8::5", 80, 0, 0),
+            ),
+        ]
+
+    monkeypatch.setattr("engine.monitoring_collector.socket.getaddrinfo", fake_getaddrinfo)
+    result = collect_authorized_assets(
+        scope=scope,
+        target="app.example.test",
+        max_requests=10,
+        web_ports=[80],
+        probe=lambda *args, **kwargs: {"open": False},
+        pace=lambda: None,
+        observed_at="2026-12-07T12:00:00Z",
+    )
+
+    values = {asset.canonical_value for asset in result["graph"].assets.values()}
+    assert "10.0.0.5" in values
+    assert "2001:db8::5" in values
+    assert result["completeness"] == "complete"
 
 
 def test_http_request_budget_exhaustion_is_partial_and_not_actionable():
