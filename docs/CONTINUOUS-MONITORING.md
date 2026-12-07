@@ -181,7 +181,8 @@ are implemented and tested.
 
 ## Operational limits and non-goals
 
-- Lease ownership, immutable candidate staging, and fenced cycle-commit primitives are available, but no run scheduler, automatic retry, or collector execution is enabled.
+- Lease ownership, immutable candidate staging, and fenced cycle-commit primitives
+  are available, but no run scheduler, automatic retry, or collector execution is enabled.
 - No recurring network collection is activated. The store serializes writes and
   bounds its database size, but recurring collection still needs a scheduler,
   request-rate/concurrency budgets, and an operator-controlled archive/retention policy.
