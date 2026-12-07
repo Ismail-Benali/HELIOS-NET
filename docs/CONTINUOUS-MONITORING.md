@@ -168,7 +168,9 @@ not yet included in the shared HTTP request budget. It runs probes sequentially,
 uses a default minimum interval of 100 ms between requests (10 requests/second),
 and bounds hosts, HTTP requests, and per-request timeout. DNS lookups are
 paced separately and reported as `dns_queries`; they are bounded by the host
-limit, not included in the HTTP `requests` counter. A caller may inject resolver,
+limit, not included in the HTTP `requests` counter. Each host is capped at 64
+unique valid DNS addresses; malformed answers or truncation make the result
+partial. A caller may inject resolver,
 probe, and pacing callbacks for offline tests.
 
 The return value includes a typed asset graph and explicit
