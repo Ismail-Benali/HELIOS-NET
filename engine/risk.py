@@ -142,9 +142,8 @@ class RiskScorer:
             except UnicodeError:
                 return None
 
-    def _anomaly_factors(
-        self, finding: dict[str, Any], anomaly_result: dict[str, Any]
-    ) -> list[RiskFactor]:
+    @staticmethod
+    def _validate_anomaly_result(anomaly_result: dict[str, Any]) -> list[Any]:
         if not isinstance(anomaly_result, dict):
             raise TypeError("anomaly_result must be a dictionary")
         if anomaly_result.get("schema_version") != "1.0":
@@ -152,7 +151,11 @@ class RiskScorer:
         anomalies = anomaly_result.get("anomalies")
         if not isinstance(anomalies, list):
             raise ValueError("anomaly_result.anomalies must be a list")
+        return anomalies
 
+    def _finding_endpoint_key(
+        self, finding: dict[str, Any]
+    ) -> tuple[str, int, str] | None:
         target_value = finding.get("target") or finding.get("host") or finding.get("ip")
         target = self._canonical_target(target_value)
         port = finding.get("port")
@@ -165,12 +168,13 @@ class RiskScorer:
             or not isinstance(protocol, str)
             or protocol.strip().lower() not in {"tcp", "udp"}
         ):
-            return []
-        protocol = protocol.strip().lower()
+            return None
+        return target, port, protocol.strip().lower()
 
-        factors: list[RiskFactor] = []
-        seen_ids: set[str] = set()
-        seen_rule_evidence: set[tuple[str, tuple[str, ...]]] = set()
+    def _build_anomaly_index(
+        self, anomalies: list[Any]
+    ) -> dict[tuple[str, int, str], tuple[dict[str, Any], ...]]:
+        """Validate endpoint identity once and retain deterministic candidate order."""
         ordered_anomalies = sorted(
             anomalies,
             key=lambda item: (
@@ -179,21 +183,22 @@ class RiskScorer:
                 else repr(item)
             ),
         )
+        grouped: dict[tuple[str, int, str], list[dict[str, Any]]] = {}
+        required = (
+            "id",
+            "rule",
+            "target",
+            "port",
+            "protocol",
+            "score",
+            "severity",
+            "confidence",
+            "evidence_refs",
+            "analysis_version",
+        )
         for anomaly in ordered_anomalies:
             if not isinstance(anomaly, dict):
                 raise ValueError("each anomaly must be an object")
-            required = (
-                "id",
-                "rule",
-                "target",
-                "port",
-                "protocol",
-                "score",
-                "severity",
-                "confidence",
-                "evidence_refs",
-                "analysis_version",
-            )
             missing = [key for key in required if key not in anomaly]
             if missing:
                 raise ValueError(
@@ -205,18 +210,30 @@ class RiskScorer:
                 raise ValueError("anomaly id must be a non-empty string")
             if not isinstance(rule_name, str) or not rule_name.strip():
                 raise ValueError("anomaly rule must be a non-empty string")
-            anomaly_target = self._canonical_target(anomaly["target"])
-            anomaly_port = anomaly["port"]
-            anomaly_protocol = anomaly["protocol"]
+            target = self._canonical_target(anomaly["target"])
+            port = anomaly["port"]
+            protocol = anomaly["protocol"]
             if (
-                anomaly_target != target
-                or isinstance(anomaly_port, bool)
-                or not isinstance(anomaly_port, int)
-                or anomaly_port != port
-                or not isinstance(anomaly_protocol, str)
-                or anomaly_protocol.strip().lower() != protocol
+                target is None
+                or isinstance(port, bool)
+                or not isinstance(port, int)
+                or not 1 <= port <= 65535
+                or not isinstance(protocol, str)
+                or protocol.strip().lower() not in {"tcp", "udp"}
             ):
                 continue
+            grouped.setdefault((target, port, protocol.strip().lower()), []).append(
+                anomaly
+            )
+        return {key: tuple(records) for key, records in grouped.items()}
+
+    def _anomaly_factors_from_candidates(
+        self, candidates: Iterable[dict[str, Any]]
+    ) -> list[RiskFactor]:
+        factors: list[RiskFactor] = []
+        seen_ids: set[str] = set()
+        seen_rule_evidence: set[tuple[str, tuple[str, ...]]] = set()
+        for anomaly in candidates:
             score = anomaly["score"]
             if (
                 isinstance(score, bool)
@@ -238,6 +255,8 @@ class RiskScorer:
                     "anomaly evidence_refs must be a non-empty list of strings"
                 )
             evidence_refs = tuple(sorted(set(ref.strip() for ref in refs)))
+            anomaly_id = anomaly["id"]
+            rule_name = anomaly["rule"]
             identity = (rule_name, evidence_refs)
             if anomaly_id in seen_ids or identity in seen_rule_evidence:
                 continue
@@ -268,11 +287,31 @@ class RiskScorer:
             )
         return factors
 
+    def _anomaly_factors(
+        self, finding: dict[str, Any], anomaly_result: dict[str, Any]
+    ) -> list[RiskFactor]:
+        anomalies = self._validate_anomaly_result(anomaly_result)
+        key = self._finding_endpoint_key(finding)
+        if key is None:
+            return []
+        index = self._build_anomaly_index(anomalies)
+        return self._anomaly_factors_from_candidates(index.get(key, ()))
+
     def assess(
         self,
         finding: dict[str, Any],
         *,
         anomaly_result: dict[str, Any] | None = None,
+    ) -> RiskAssessment:
+        return self._assess(finding, anomaly_result=anomaly_result)
+
+    def _assess(
+        self,
+        finding: dict[str, Any],
+        *,
+        anomaly_result: dict[str, Any] | None = None,
+        anomaly_index: dict[tuple[str, int, str], tuple[dict[str, Any], ...]]
+        | None = None,
     ) -> RiskAssessment:
         if not isinstance(finding, dict):
             raise TypeError("finding must be a dictionary")
@@ -305,7 +344,16 @@ class RiskScorer:
             )
 
         if anomaly_result is not None:
-            factors.extend(self._anomaly_factors(finding, anomaly_result))
+            if anomaly_index is None:
+                factors.extend(self._anomaly_factors(finding, anomaly_result))
+            else:
+                key = self._finding_endpoint_key(finding)
+                if key is not None:
+                    factors.extend(
+                        self._anomaly_factors_from_candidates(
+                            anomaly_index.get(key, ())
+                        )
+                    )
 
         # A bounded heuristic, not a calibrated probability.
         remaining = 1.0
@@ -320,5 +368,30 @@ class RiskScorer:
             evidence=evidence,
         )
 
-    def assess_all(self, findings: Iterable[dict[str, Any]]) -> list[RiskAssessment]:
-        return [self.assess(finding) for finding in findings]
+    def assess_all(
+        self,
+        findings: Iterable[dict[str, Any]],
+        *,
+        anomaly_result: dict[str, Any] | None = None,
+    ) -> list[RiskAssessment]:
+        batch = list(findings)
+        if anomaly_result is None:
+            return [self.assess(finding) for finding in batch]
+
+        anomalies = self._validate_anomaly_result(anomaly_result)
+        has_endpoint = any(
+            isinstance(finding, dict)
+            and self._finding_endpoint_key(finding) is not None
+            for finding in batch
+        )
+        # Missing endpoint identity means no anomaly factor. Do not validate
+        # individual anomaly records unless at least one finding can match.
+        anomaly_index = self._build_anomaly_index(anomalies) if has_endpoint else {}
+        return [
+            self._assess(
+                finding,
+                anomaly_result=anomaly_result,
+                anomaly_index=anomaly_index,
+            )
+            for finding in batch
+        ]

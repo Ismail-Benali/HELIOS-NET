@@ -244,9 +244,12 @@ def build_cases(
     def analyze_anomalies() -> None:
         anomaly_engine.analyze(anomaly_input)
 
-    def score() -> None:
+    def score_single_assess_baseline() -> None:
         for finding in findings:
             scorer.assess(finding, anomaly_result=anomaly_result)
+
+    def score_batch_indexed() -> None:
+        scorer.assess_all(findings, anomaly_result=anomaly_result)
 
     def temporal_ingest() -> None:
         timeline = TemporalAssetGraph(
@@ -332,12 +335,20 @@ def build_cases(
             "Three time-ordered endpoint observations per host to exercise state-flapping detection",
         ),
         BenchmarkCase(
-            "risk-scoring-with-anomaly-provenance",
+            "risk-scoring-single-assess-baseline",
             "python",
             asset_count,
             "findings",
-            score,
-            "One finding and one endpoint-matched anomaly assessment per host",
+            score_single_assess_baseline,
+            "Reference path: each finding independently sorts and scans the complete anomaly payload",
+        ),
+        BenchmarkCase(
+            "risk-scoring-batch-indexed",
+            "python",
+            asset_count,
+            "findings",
+            score_batch_indexed,
+            "Optimized path: build one endpoint index and assess the full findings batch",
         ),
         BenchmarkCase(
             "temporal-graph-ingest",

@@ -35,7 +35,8 @@ def test_benchmark_cases_cover_pipeline_and_reliability_paths():
         assert {case.name for case in cases} == {
             "evidence-correlation",
             "behavioral-anomaly-analysis",
-            "risk-scoring-with-anomaly-provenance",
+            "risk-scoring-single-assess-baseline",
+            "risk-scoring-batch-indexed",
             "temporal-graph-ingest",
             "temporal-bounded-soak",
             "sqlite-monitoring-persistence",
@@ -60,7 +61,7 @@ def test_benchmark_json_output_contains_measurement_metadata(capsys):
     assert document["benchmark"] == "helios-pipeline-performance-v1"
     assert document["workload"]["synthetic_only"] is True
     assert document["measurement"]["memory"].startswith("tracemalloc")
-    assert len(document["results"]) == 8
+    assert len(document["results"]) == 9
     for result in document["results"]:
         assert result["median_wall_ms"] >= 0
         assert result["peak_traced_memory_bytes"] >= 0
