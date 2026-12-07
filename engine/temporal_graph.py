@@ -92,11 +92,18 @@ class TemporalAssetGraph:
                     "monitoring scope changed; create a new temporal graph"
                 )
             if sequence == self.last_sequence:
-                if input_digest == self._last_input_digest:
+                if (
+                    input_digest == self._last_input_digest
+                    and self._last_result is not None
+                ):
                     return copy.deepcopy(self._last_result)
                 raise ValueError("conflicting replay for the latest sequence")
             if sequence < self.last_sequence:
                 raise ValueError("snapshot sequence moved backwards")
+            if self.last_observed_at is None:
+                raise ValueError(
+                    "temporal checkpoint is missing its observation timestamp"
+                )
             previous_time = datetime.fromisoformat(
                 self.last_observed_at.replace("Z", "+00:00")
             )
