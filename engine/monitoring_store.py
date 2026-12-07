@@ -338,12 +338,19 @@ class MonitoringStore:
         diff: dict[str, Any],
         *,
         scope: ScopeEnforcer,
+        run_id: str | None = None,
+        owner_id: str | None = None,
+        lease_token: str | None = None,
+        now_epoch: int | float | None = None,
+        candidate_digest: str | None = None,
     ) -> dict[str, Any]:
         """Atomically persist a verified diff, snapshot, checkpoint, alerts and audit.
 
-        Retrying the exact same committed sequence is idempotent. Reusing a
-        sequence with different content, skipping the checkpoint, or changing
-        the active authorization policy fails closed.
+        Retrying the exact same committed sequence is idempotent. When run
+        fencing arguments are supplied, the exact immutable staged candidate,
+        current lease, and claimed run are verified in this transaction.
+        Reusing a sequence with different content, skipping the checkpoint, or
+        changing the active authorization policy fails closed.
         """
         snapshot_json = _validate_snapshot(snapshot, scope)
         if not isinstance(diff, dict):
@@ -358,6 +365,31 @@ class MonitoringStore:
         if len(events) > _MAX_EVENTS_PER_CYCLE:
             raise ValueError("diff exceeds the maximum events per cycle")
         event_documents = [_canonical_json(event) for event in events]
+        fenced = any(
+            value is not None
+            for value in (run_id, owner_id, lease_token, now_epoch, candidate_digest)
+        )
+        if fenced:
+            if (
+                not isinstance(run_id, str)
+                or re.fullmatch(r"[0-9a-f]{32}", run_id) is None
+                or not isinstance(owner_id, str)
+                or not owner_id.strip()
+                or len(owner_id.strip()) > 128
+                or not isinstance(lease_token, str)
+                or re.fullmatch(r"[0-9a-f]{32}", lease_token) is None
+                or isinstance(now_epoch, bool)
+                or not isinstance(now_epoch, (int, float))
+                or not math.isfinite(now_epoch)
+                or not isinstance(candidate_digest, str)
+                or re.fullmatch(r"[0-9a-f]{64}", candidate_digest) is None
+            ):
+                raise ValueError("complete run-fencing arguments are required")
+        candidate_json = _canonical_json(
+            {"complete": True, "diff": diff, "snapshot": snapshot}
+        )
+        if fenced and _digest(candidate_json) != candidate_digest:
+            raise ValueError("candidate digest does not match cycle content")
         with self._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
@@ -368,6 +400,52 @@ class MonitoringStore:
                 if state is None:
                     raise ValueError(
                         "monitoring baseline must be created before cycles"
+                    )
+                if fenced:
+                    lease = connection.execute(
+                        "SELECT owner_id, lease_token, expires_at, last_now "
+                        "FROM monitoring_leases WHERE monitoring_id = ?",
+                        (monitoring_id,),
+                    ).fetchone()
+                    if (
+                        lease is None
+                        or lease["owner_id"] != owner_id.strip()
+                        or lease["lease_token"] != lease_token
+                    ):
+                        raise ValueError("monitoring lease ownership changed")
+                    if float(now_epoch) < lease["last_now"]:
+                        raise ValueError("scheduler clock moved backwards")
+                    if lease["expires_at"] <= float(now_epoch):
+                        raise ValueError("monitoring lease has expired")
+                    run = connection.execute(
+                        "SELECT state, claimed_owner, claimed_lease_hash "
+                        "FROM monitoring_runs WHERE run_id = ? AND monitoring_id = ?",
+                        (run_id, monitoring_id),
+                    ).fetchone()
+                    if (
+                        run is None
+                        or run["state"] != "running"
+                        or run["claimed_owner"] != owner_id.strip()
+                        or run["claimed_lease_hash"] != _digest(lease_token)
+                    ):
+                        raise ValueError("monitoring run is owned by another lease")
+                    candidate = connection.execute(
+                        "SELECT candidate_digest, candidate_json, sequence, committed "
+                        "FROM monitoring_run_candidates WHERE run_id = ? "
+                        "AND monitoring_id = ?",
+                        (run_id, monitoring_id),
+                    ).fetchone()
+                    if (
+                        candidate is None
+                        or candidate["candidate_digest"] != candidate_digest
+                        or candidate["candidate_json"] != candidate_json
+                        or candidate["sequence"] != sequence
+                    ):
+                        raise ValueError("matching immutable staged candidate is required")
+                    connection.execute(
+                        "UPDATE monitoring_leases SET last_now = ? "
+                        "WHERE monitoring_id = ?",
+                        (float(now_epoch), monitoring_id),
                     )
                 prior_cycle = connection.execute(
                     "SELECT diff_json FROM cycles WHERE monitoring_id = ? AND sequence = ?",
@@ -384,6 +462,12 @@ class MonitoringStore:
                         and stored["snapshot_json"] == snapshot_json
                         and prior_cycle["diff_json"] == diff_json
                     ):
+                        if fenced:
+                            connection.execute(
+                                "UPDATE monitoring_run_candidates SET committed = 1 "
+                                "WHERE run_id = ? AND candidate_digest = ?",
+                                (run_id, candidate_digest),
+                            )
                         connection.commit()
                         return {"committed": False, "already_committed": True}
                     raise ValueError(
@@ -531,6 +615,12 @@ class MonitoringStore:
                     },
                     observed_at,
                 )
+                if fenced:
+                    connection.execute(
+                        "UPDATE monitoring_run_candidates SET committed = 1 "
+                        "WHERE run_id = ? AND candidate_digest = ?",
+                        (run_id, candidate_digest),
+                    )
                 connection.commit()
                 return {"committed": True, "already_committed": False}
             except Exception:
