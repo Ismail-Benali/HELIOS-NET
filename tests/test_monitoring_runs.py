@@ -368,6 +368,28 @@ def test_success_requires_committed_candidate_and_recovers_after_commit_crash(tm
             now_epoch=1767225603,
         )
 
+    with pytest.raises(ValueError, match="pre-commit lifecycle steps"):
+        queue.commit_staged_candidate(
+            queued["run_id"],
+            "lab-monitor-01",
+            "worker-a",
+            first_lease["lease_token"],
+            scope=_scope(),
+            now_epoch=1767225603,
+            result={"observed_assets": 4},
+        )
+
+    pre_commit_progress = queue.update_progress(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-a",
+        first_lease["lease_token"],
+        ["preflight", "discovery", "normalization", "analysis"],
+        {"analysis_complete": True},
+        now_epoch=1767225603,
+    )
+    assert pre_commit_progress["current_step"] == "commit"
+
     with pytest.raises(ValueError, match="durably committed staged candidate"):
         queue.update_progress(
             queued["run_id"],
