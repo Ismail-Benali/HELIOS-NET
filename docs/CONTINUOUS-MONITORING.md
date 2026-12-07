@@ -130,10 +130,13 @@ The lifecycle is ordered:
 5. `commit` — persist the verified snapshot/diff checkpoint.
 
 A worker must hold the current, unexpired monitoring lease to claim work,
-advance progress, stage a candidate, commit a cycle, or finish a run. Lease-token
-hashes are stored with claims; raw lease tokens are not copied into run rows. A
-new lease holder can reclaim a run left in `running` by a prior lease, retaining
-its completed-step prefix and progress document. Claim attempts are bounded
+advance progress, stage a candidate, commit a cycle, or finish a run. Long
+operations must renew the lease with `MonitoringStore.renew_lease()`; if renewal
+fails or ownership is lost, the worker must stop collection immediately and
+must not stage, commit, or finish with the stale token. Lease-token hashes are
+stored with claims; raw lease tokens are not copied into run rows. A new lease
+holder can reclaim a run left in `running` by a prior lease, retaining its
+completed-step prefix and progress document. Claim attempts are bounded
 (1–5, default 3). Exhausted recovery attempts transition to `failed` and are
 audited. Idempotency keys are unique per monitoring identity; reusing a key with
 different payload or attempt budget is rejected.
