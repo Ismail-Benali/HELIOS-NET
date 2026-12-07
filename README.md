@@ -97,6 +97,7 @@
 - [Behavioral anomaly quality benchmark](docs/ANOMALY-BENCHMARK.md)
 - [Continuous monitoring snapshot and drift contracts](docs/CONTINUOUS-MONITORING.md)
 - [Reproducible benchmarks](docs/BENCHMARKS.md)
+- [Pipeline performance report — العربية / Français / English](docs/PERFORMANCE-REPORT-2026-12-07.md)
 - [Engineering roadmap](ROADMAP.md)
 - [Changelog](CHANGELOG.md)
 
