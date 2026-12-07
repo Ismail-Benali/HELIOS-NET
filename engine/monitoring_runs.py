@@ -761,7 +761,8 @@ class MonitoringRunQueue:
                 if outcome == "succeeded":
                     if json.loads(row["completed_steps_json"]) != list(_STEPS):
                         raise ValueError(
-                            "successful run requires every lifecycle step to be completed"
+                            "successful run requires every lifecycle "
+                            "step to be completed"
                         )
                     candidate = connection.execute(
                         "SELECT committed, sequence FROM monitoring_run_candidates "
@@ -780,7 +781,8 @@ class MonitoringRunQueue:
                         or candidate["sequence"] != checkpoint["last_sequence"]
                     ):
                         raise ValueError(
-                            "successful run requires its staged candidate to be committed"
+                            "successful run requires its staged candidate "
+                            "to be committed"
                         )
                 self.store._check_capacity(result_json)
                 connection.execute(
