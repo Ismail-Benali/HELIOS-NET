@@ -32,6 +32,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.scope import ScopeEnforcer  # noqa: E402
+from engine.anomalies import BehavioralAnomalyEngine  # noqa: E402
 from engine.evidence_correlation import EvidenceCorrelationEngine  # noqa: E402
 from engine.graph.model import Evidence, TypedAssetGraph  # noqa: E402
 from engine.monitoring import build_snapshot, compare_snapshots  # noqa: E402
@@ -116,25 +117,27 @@ def _snapshot(
     )
 
 
-def _anomaly_payload(hostname: str, index: int) -> dict:
-    return {
-        "schema_version": "1.0",
-        "anomalies": [
-            {
-                "id": f"anomaly:benchmark-{index}",
-                "rule": "service_state_flapping",
-                "target": hostname,
-                "port": 443,
-                "protocol": "tcp",
-                "score": 65,
-                "severity": "medium",
-                "confidence": 0.8,
-                "rationale": "Synthetic benchmark signal; not a real finding.",
-                "evidence_refs": [f"evidence:{index}:a", f"evidence:{index}:b"],
-                "analysis_version": "1.0",
-            }
-        ],
-    }
+def _anomaly_input(asset_count: int) -> dict:
+    observations = []
+    for index in range(asset_count):
+        hostname = f"node-{index:06d}.example.test"
+        for offset, state in enumerate(("open", "closed", "open")):
+            observed_at = (
+                BASE_TIME + timedelta(minutes=offset)
+            ).isoformat().replace("+00:00", "Z")
+            observations.append(
+                {
+                    "target": hostname,
+                    "port": 443,
+                    "protocol": "tcp",
+                    "service": "https",
+                    "state": state,
+                    "observed_at": observed_at,
+                    "source": f"collector-{offset % 2}",
+                    "evidence_ref": f"anomaly-evidence:{index}:{offset}",
+                }
+            )
+    return {"schema_version": "1.0", "observations": observations}
 
 
 def _prepare_recovery_store(
@@ -217,6 +220,9 @@ def build_cases(
         for sequence in range(1, soak_count + 1)
     ]
     correlation = EvidenceCorrelationEngine()
+    anomaly_engine = BehavioralAnomalyEngine()
+    anomaly_input = _anomaly_input(asset_count)
+    anomaly_result = anomaly_engine.analyze(anomaly_input)
     scorer = RiskScorer()
     findings = [
         {
@@ -229,16 +235,14 @@ def build_cases(
         }
         for index in range(asset_count)
     ]
-    anomaly_payloads = [
-        _anomaly_payload(finding["host"], index)
-        for index, finding in enumerate(findings)
-    ]
-
     def correlate() -> None:
         correlation.correlate(graph)
 
+    def analyze_anomalies() -> None:
+        anomaly_engine.analyze(anomaly_input)
+
     def score() -> None:
-        for finding, anomaly_result in zip(findings, anomaly_payloads):
+        for finding in findings:
             scorer.assess(finding, anomaly_result=anomaly_result)
 
     def temporal_ingest() -> None:
@@ -315,6 +319,14 @@ def build_cases(
             "evidence records",
             correlate,
             f"{asset_count} hosts with two independent observations and one address observation each",
+        ),
+        BenchmarkCase(
+            "behavioral-anomaly-analysis",
+            "python",
+            asset_count * 3,
+            "observations",
+            analyze_anomalies,
+            "Three time-ordered endpoint observations per host to exercise state-flapping detection",
         ),
         BenchmarkCase(
             "risk-scoring-with-anomaly-provenance",
