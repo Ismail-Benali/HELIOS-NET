@@ -1,7 +1,7 @@
 """Integration tests for evidence correlation in campaign risk reports."""
 
-from engine.campaign_pipeline import build_campaign_risk_report
 from core.scope import ScopeEnforcer
+from engine.campaign_pipeline import build_campaign_risk_report
 
 
 def test_campaign_report_exposes_cross_source_correlation_without_identity_merge():
