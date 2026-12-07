@@ -696,6 +696,7 @@ def discover_assets(
         "module": "asset",
         "source": "asset-discovery",
         "hosts": [entry["host"] for entry in hosts],
+        "resolved_hosts": hosts,
         "assets": len(findings),
         "requests": requests,
         "blocked": blocked,
