@@ -158,8 +158,9 @@ are implemented and tested.
 single-pass bridge from the existing asset-discovery runner to monitoring
 observations. It requires an explicit `ScopeEnforcer`, checks the target and
 all seeds before DNS or probe callbacks run, copies the allowlist for the
-collection, and rechecks its fingerprint before returning. DNS answers outside
-the authorized CIDRs are never probed and make the result partial.
+collection, and rechecks its fingerprint before returning. Its default resolver
+collects both IPv4 and IPv6 answers. DNS answers outside the authorized CIDRs
+are never probed; a seed with no authorized address makes the result partial.
 
 The adapter is deliberately conservative: it disables Certificate
 Transparency expansion and deep document crawling because those lookups are
