@@ -14,6 +14,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+from core.scope import ScopeEnforcer
 from engine.monitoring_store import (
     MonitoringStore,
     _canonical_json,
@@ -709,7 +710,7 @@ class MonitoringRunQueue:
         owner_id: str,
         lease_token: str,
         *,
-        scope: Any,
+        scope: ScopeEnforcer,
         now_epoch: int | float,
         result: dict[str, Any],
     ) -> dict[str, Any]:
