@@ -8,14 +8,15 @@ the monitoring lifecycle and must reject partial results for removal analysis.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from datetime import UTC, datetime
 from time import monotonic, sleep
-from typing import Any, Callable
+from typing import Any
 
 from core.scope import ScopeEnforcer, ScopeError
-from engine.graph.model import AssetType, Evidence, RelationshipType, TypedAssetGraph
+from engine.graph.model import AssetType, Evidence, RelationshipType
 from engine.monitoring import _scope_document, _scope_fingerprint, _timestamp
-from modules.discovery.assets import Probe, Resolver, WEB_PORTS, discover_assets
+from modules.discovery.assets import WEB_PORTS, Probe, Resolver, discover_assets
 from modules.discovery.graph_ingest import ingest_discovery_summary
 
 
