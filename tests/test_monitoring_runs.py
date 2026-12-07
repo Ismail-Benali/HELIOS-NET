@@ -449,40 +449,22 @@ def test_success_requires_committed_candidate_and_recovers_after_commit_crash(tm
     assert recovered["candidate_digest"] == staged["candidate_digest"]
     assert recovered["committed"] is True
 
-    replay = store.commit_cycle(
-        recovered["snapshot"],
-        recovered["diff"],
+    recovered_run = queue.commit_staged_candidate(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-b",
+        second_lease["lease_token"],
         scope=_scope(),
-        run_id=queued["run_id"],
-        owner_id="worker-b",
-        lease_token=second_lease["lease_token"],
         now_epoch=1767225608,
-        candidate_digest=recovered["candidate_digest"],
+        result={"observed_assets": 4},
     )
-    assert replay == {"committed": False, "already_committed": True}
-
-    completed = queue.update_progress(
-        queued["run_id"],
-        "lab-monitor-01",
-        "worker-b",
-        second_lease["lease_token"],
-        ["preflight", "discovery", "normalization", "analysis", "commit"],
-        {"checkpoint_committed": True},
-        now_epoch=1767225609,
-    )
-    assert completed["current_step"] is None
-    finished = queue.finish(
-        queued["run_id"],
-        "lab-monitor-01",
-        "worker-b",
-        second_lease["lease_token"],
-        "succeeded",
-        "complete",
-        {"observed_assets": 4},
-        now_epoch=1767225610,
-    )
-    assert finished["state"] == "succeeded"
-    assert finished["outcome"]["removals_actionable"] is True
+    assert recovered_run["cycle"] == {
+        "committed": False,
+        "already_committed": True,
+    }
+    assert recovered_run["progress"]["current_step"] is None
+    assert recovered_run["run"]["state"] == "succeeded"
+    assert recovered_run["run"]["outcome"]["removals_actionable"] is True
 
     # Retrying the exact terminal write is safe and does not duplicate audit state.
     retried = queue.finish(
