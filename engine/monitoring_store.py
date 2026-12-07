@@ -26,7 +26,7 @@ from engine.monitoring import (
 )
 
 _ALERT_ID_RE = re.compile(r"alert:[0-9a-f]{24}", re.ASCII)
-_DB_SCHEMA_VERSION = 2
+_DB_SCHEMA_VERSION = 3
 _DEFAULT_MAX_DB_BYTES = 256 * 1024 * 1024
 _MAX_EVENTS_PER_CYCLE = 5000
 
@@ -138,7 +138,7 @@ class MonitoringStore:
     def _initialize(self) -> None:
         with self._session() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1, _DB_SCHEMA_VERSION):
+            if version not in (0, 1, 2, _DB_SCHEMA_VERSION):
                 raise RuntimeError(
                     f"unsupported monitoring database schema version: {version}"
                 )
@@ -209,13 +209,33 @@ class MonitoringStore:
                         FOREIGN KEY (monitoring_id)
                             REFERENCES monitoring_state(monitoring_id)
                     );
+                    CREATE TABLE IF NOT EXISTS temporal_graph_state (
+                        monitoring_id TEXT PRIMARY KEY,
+                        sequence INTEGER NOT NULL CHECK(sequence >= 0),
+                        projection_digest TEXT NOT NULL,
+                        projection_json TEXT NOT NULL,
+                        complete INTEGER NOT NULL CHECK(complete IN (0, 1)),
+                        updated_at TEXT NOT NULL,
+                        FOREIGN KEY (monitoring_id)
+                            REFERENCES monitoring_state(monitoring_id)
+                    );
+                    CREATE TABLE IF NOT EXISTS temporal_graph_cycles (
+                        monitoring_id TEXT NOT NULL,
+                        sequence INTEGER NOT NULL CHECK(sequence >= 0),
+                        projection_digest TEXT NOT NULL,
+                        complete INTEGER NOT NULL CHECK(complete IN (0, 1)),
+                        committed_at TEXT NOT NULL,
+                        PRIMARY KEY (monitoring_id, sequence),
+                        FOREIGN KEY (monitoring_id, sequence)
+                            REFERENCES snapshots(monitoring_id, sequence)
+                    );
                     CREATE INDEX IF NOT EXISTS idx_lease_expiry
                         ON monitoring_leases(expires_at);
                     CREATE INDEX IF NOT EXISTS idx_alerts_recent
                         ON alerts(monitoring_id, last_seen_sequence DESC);
                     CREATE INDEX IF NOT EXISTS idx_audit_monitoring
                         ON audit_events(monitoring_id, id);
-                    PRAGMA user_version = 2;
+                    PRAGMA user_version = 3;
                     COMMIT;
                     """
                 )
@@ -640,6 +660,183 @@ class MonitoringStore:
             except Exception:
                 connection.rollback()
                 raise
+
+    def save_temporal_projection(
+        self,
+        snapshot: dict[str, Any],
+        projection: dict[str, Any],
+        *,
+        complete: bool,
+        scope: ScopeEnforcer,
+    ) -> dict[str, Any]:
+        """Persist the latest temporal projection against an exact durable snapshot.
+
+        The projection is a materialized view over the monitoring ledger. Its
+        cycle marker and latest state are committed atomically. Replaying the
+        same projection is idempotent; conflicting or stale projections fail
+        closed. Partial projections are persisted but never upgraded to complete.
+        """
+        snapshot_json = _validate_snapshot(snapshot, scope)
+        if not isinstance(complete, bool):
+            raise TypeError("complete must be an explicit boolean")
+        if not isinstance(projection, dict):
+            raise TypeError("projection must be an object")
+        if (
+            projection.get("schema_version") != "1.0"
+            or projection.get("monitoring_id") != snapshot["monitoring_id"]
+            or projection.get("target") != snapshot["target"]
+            or projection.get("scope_fingerprint") != snapshot["scope_fingerprint"]
+            or projection.get("last_sequence") != snapshot["sequence"]
+            or not isinstance(projection.get("subjects"), list)
+            or not isinstance(projection.get("events"), list)
+            or not isinstance(projection.get("limits"), dict)
+        ):
+            raise ValueError(
+                "temporal projection does not match the authorized snapshot"
+            )
+        projection_json = _canonical_json(projection)
+        projection_digest = _digest(projection_json)
+        monitoring_id = snapshot["monitoring_id"]
+        sequence = snapshot["sequence"]
+        observed_at = snapshot["observed_at"]
+
+        with self._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                state = connection.execute(
+                    "SELECT target, scope_fingerprint, last_sequence "
+                    "FROM monitoring_state WHERE monitoring_id = ?",
+                    (monitoring_id,),
+                ).fetchone()
+                if state is None:
+                    raise ValueError(
+                        "monitoring baseline must exist before temporal persistence"
+                    )
+                stored_snapshot = connection.execute(
+                    "SELECT snapshot_json FROM snapshots "
+                    "WHERE monitoring_id = ? AND sequence = ?",
+                    (monitoring_id, sequence),
+                ).fetchone()
+                if (
+                    stored_snapshot is None
+                    or stored_snapshot["snapshot_json"] != snapshot_json
+                ):
+                    raise ValueError(
+                        "temporal projection requires the exact durable snapshot"
+                    )
+
+                prior = connection.execute(
+                    "SELECT projection_digest, complete FROM temporal_graph_cycles "
+                    "WHERE monitoring_id = ? AND sequence = ?",
+                    (monitoring_id, sequence),
+                ).fetchone()
+                if prior is not None:
+                    if (
+                        prior["projection_digest"] == projection_digest
+                        and bool(prior["complete"]) is complete
+                    ):
+                        connection.commit()
+                        return {"saved": False, "already_saved": True}
+                    raise ValueError("conflicting temporal projection replay")
+
+                if (
+                    state["target"] != snapshot["target"]
+                    or state["scope_fingerprint"] != snapshot["scope_fingerprint"]
+                ):
+                    raise ValueError("monitoring identity or scope changed")
+                if state["last_sequence"] != sequence:
+                    raise ValueError(
+                        "temporal projection must match the latest durable checkpoint"
+                    )
+
+                current = connection.execute(
+                    "SELECT sequence FROM temporal_graph_state WHERE monitoring_id = ?",
+                    (monitoring_id,),
+                ).fetchone()
+                if current is not None and sequence <= current["sequence"]:
+                    raise ValueError("temporal projection sequence must advance")
+
+                self._check_capacity(projection_json)
+                connection.execute(
+                    """
+                    INSERT INTO temporal_graph_cycles
+                        (monitoring_id, sequence, projection_digest, complete, committed_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        monitoring_id,
+                        sequence,
+                        projection_digest,
+                        int(complete),
+                        observed_at,
+                    ),
+                )
+                connection.execute(
+                    """
+                    INSERT INTO temporal_graph_state
+                        (monitoring_id, sequence, projection_digest, projection_json,
+                         complete, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(monitoring_id) DO UPDATE SET
+                        sequence = excluded.sequence,
+                        projection_digest = excluded.projection_digest,
+                        projection_json = excluded.projection_json,
+                        complete = excluded.complete,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        monitoring_id,
+                        sequence,
+                        projection_digest,
+                        projection_json,
+                        int(complete),
+                        observed_at,
+                    ),
+                )
+                self._audit(
+                    connection,
+                    monitoring_id,
+                    sequence,
+                    "temporal_projection_saved",
+                    {
+                        "projection_digest": projection_digest,
+                        "complete": complete,
+                        "subject_count": len(projection["subjects"]),
+                        "event_count": len(projection["events"]),
+                    },
+                    observed_at,
+                )
+                connection.commit()
+                return {"saved": True, "already_saved": False}
+            except Exception:
+                connection.rollback()
+                raise
+
+    def load_temporal_projection(self, monitoring_id: str) -> dict[str, Any] | None:
+        """Load and integrity-check the latest durable temporal projection."""
+        normalized_id = _validate_monitoring_id(monitoring_id)
+        with self._session() as connection:
+            row = connection.execute(
+                "SELECT sequence, projection_digest, projection_json, complete "
+                "FROM temporal_graph_state WHERE monitoring_id = ?",
+                (normalized_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        if _digest(row["projection_json"]) != row["projection_digest"]:
+            raise ValueError("temporal projection digest mismatch")
+        projection = json.loads(row["projection_json"])
+        if (
+            projection.get("monitoring_id") != normalized_id
+            or projection.get("last_sequence") != row["sequence"]
+        ):
+            raise ValueError("temporal projection checkpoint mismatch")
+        return {
+            "sequence": row["sequence"],
+            "complete": bool(row["complete"]),
+            "projection_digest": row["projection_digest"],
+            "projection": projection,
+        }
 
     @staticmethod
     def _lease_timestamp(now_epoch: int | float) -> str:

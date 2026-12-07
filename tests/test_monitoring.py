@@ -15,6 +15,7 @@ from engine.monitoring import (
     deduplicate_alerts,
 )
 from engine.monitoring_store import MonitoringStore
+from engine.temporal_graph import TemporalAssetGraph
 
 
 def _scope() -> ScopeEnforcer:
@@ -461,3 +462,98 @@ def test_monitoring_lease_rejects_invalid_owner_or_duration(tmp_path, owner, dur
         store.acquire_lease(
             "lab-monitor-01", owner, now_epoch=4000, lease_seconds=duration
         )
+
+
+def test_temporal_projection_is_durable_and_idempotent(tmp_path):
+    store = MonitoringStore(tmp_path)
+    snapshot = _snapshot(1, 0)
+    store.create_baseline(snapshot, scope=_scope())
+    timeline = TemporalAssetGraph()
+    timeline.ingest(snapshot, complete=True, scope=_scope())
+    projection = timeline.to_dict()
+
+    assert store.save_temporal_projection(
+        snapshot, projection, complete=True, scope=_scope()
+    ) == {"saved": True, "already_saved": False}
+    assert store.save_temporal_projection(
+        snapshot, projection, complete=True, scope=_scope()
+    ) == {"saved": False, "already_saved": True}
+
+    reopened = MonitoringStore(tmp_path)
+    loaded = reopened.load_temporal_projection("lab-monitor-01")
+    assert loaded is not None
+    assert loaded["sequence"] == 1
+    assert loaded["complete"] is True
+    assert loaded["projection"] == projection
+
+
+def test_temporal_projection_rejects_conflicting_replay_and_wrong_checkpoint(tmp_path):
+    store = MonitoringStore(tmp_path)
+    first = _snapshot(1, 0)
+    store.create_baseline(first, scope=_scope())
+    timeline = TemporalAssetGraph()
+    timeline.ingest(first, complete=True, scope=_scope())
+    projection = timeline.to_dict()
+    store.save_temporal_projection(first, projection, complete=True, scope=_scope())
+
+    with pytest.raises(ValueError, match="conflicting temporal projection"):
+        store.save_temporal_projection(
+            first, projection, complete=False, scope=_scope()
+        )
+
+    second = _snapshot(2, 1, _graph(host="new.example.test"))
+    diff = compare_snapshots(first, second, scope=_scope())
+    store.commit_cycle(second, diff, scope=_scope())
+    timeline.ingest(second, complete=False, scope=_scope())
+    updated = timeline.to_dict()
+    assert store.save_temporal_projection(
+        second, updated, complete=False, scope=_scope()
+    ) == {"saved": True, "already_saved": False}
+    loaded = store.load_temporal_projection("lab-monitor-01")
+    assert loaded is not None
+    assert loaded["sequence"] == 2
+    assert loaded["complete"] is False
+
+    stale_store = MonitoringStore(tmp_path / "stale")
+    stale_store.create_baseline(first, scope=_scope())
+    stale_store.commit_cycle(second, diff, scope=_scope())
+    with pytest.raises(ValueError, match="latest durable checkpoint"):
+        stale_store.save_temporal_projection(
+            first, projection, complete=True, scope=_scope()
+        )
+
+
+def test_temporal_projection_rejects_identity_and_scope_mismatch(tmp_path):
+    store = MonitoringStore(tmp_path)
+    snapshot = _snapshot(1, 0)
+    store.create_baseline(snapshot, scope=_scope())
+    timeline = TemporalAssetGraph()
+    timeline.ingest(snapshot, complete=True, scope=_scope())
+    projection = timeline.to_dict()
+    altered = copy.deepcopy(projection)
+    altered["scope_fingerprint"] = "0" * 64
+
+    with pytest.raises(ValueError, match="does not match"):
+        store.save_temporal_projection(snapshot, altered, complete=True, scope=_scope())
+
+
+def test_temporal_projection_read_detects_tampering(tmp_path):
+    import sqlite3
+
+    store = MonitoringStore(tmp_path)
+    snapshot = _snapshot(1, 0)
+    store.create_baseline(snapshot, scope=_scope())
+    timeline = TemporalAssetGraph()
+    timeline.ingest(snapshot, complete=True, scope=_scope())
+    store.save_temporal_projection(
+        snapshot, timeline.to_dict(), complete=True, scope=_scope()
+    )
+    with sqlite3.connect(store.db_path) as connection:
+        connection.execute(
+            "UPDATE temporal_graph_state SET projection_json = ? "
+            "WHERE monitoring_id = ?",
+            ("{}", "lab-monitor-01"),
+        )
+
+    with pytest.raises(ValueError, match="digest mismatch"):
+        store.load_temporal_projection("lab-monitor-01")
