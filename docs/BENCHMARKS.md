@@ -74,3 +74,43 @@ python tools/bench_scan.py --host 127.0.0.1 --ports 1-1024 --repeat 3
   benchmark, it is an unauthorized test.
 - Daemon and long-running campaigns. Their cost is dominated by I/O and task
   scheduling, which needs a different harness than a single library call.
+
+
+## Pipeline performance and reliability benchmark
+
+The broader pipeline harness measures the components introduced after the
+original native-core microbenchmarks:
+
+- evidence correlation over multiple independent observations per asset;
+- risk scoring with endpoint-matched behavioral-anomaly provenance;
+- temporal graph ingestion across ordered, complete snapshots;
+- SQLite baseline, cycle, checkpoint, projection and audit persistence;
+- explicit temporal recovery from the durable ledger (without collection);
+- concurrent SQLite writers using independent monitoring identities.
+
+Run a reproducible local measurement:
+
+```bash
+python tools/bench_pipeline.py --assets 250 --cycles 8 --repeat 5 --json \
+  --output artifacts/pipeline-benchmark.json
+```
+
+For a larger stress profile:
+
+```bash
+python tools/bench_pipeline.py --assets 1000 --cycles 16 --repeat 7 \
+  --output artifacts/pipeline-benchmark.json
+```
+
+The report includes median and nearest-rank p95 wall time, process CPU time,
+throughput, and Python `tracemalloc` peak allocation. The memory number does
+not include native allocations or represent process RSS. Snapshot generation
+and initial recovery-ledger setup are outside the timed recovery interval;
+persistence timings include database creation and the complete write path.
+Every measured case receives one untimed warm-up.
+
+All generated targets are under `example.test` and `10.0.0.0/8`, explicitly
+authorized by the fixture scope. The harness is offline: it performs no DNS,
+socket, port scan, or external network operation. CI runs a small smoke profile
+on Linux and preserves its JSON report as an artifact. Larger profiles should
+be compared on the same host and runner image; absolute timings are not portable.
