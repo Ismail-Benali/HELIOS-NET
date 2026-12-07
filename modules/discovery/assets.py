@@ -680,7 +680,7 @@ def discover_assets(
     # permitted request happened to finish the final visible probe. The
     # collector cannot prove that no additional work was skipped.
     if requests >= max_requests:
-        termination_reasons.append("request_budget_exhausted")
+        termination_reasons.append("http_request_budget_exhausted")
     if queue and len(seen) >= max_hosts:
         termination_reasons.append("host_budget_exhausted")
     if any(entry.get("reason") == "unresolved" for entry in blocked):
