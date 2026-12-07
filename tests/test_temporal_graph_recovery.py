@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import sqlite3
+
 import pytest
 
 from core.scope import ScopeEnforcer
@@ -152,4 +156,85 @@ def test_recovery_detects_projection_tampering(tmp_path):
             "WHERE monitoring_id = 'recovery-test'"
         )
     with pytest.raises(ValueError, match="integrity mismatch"):
+        recover_temporal_graph(store, "recovery-test", scope=_scope())
+
+
+
+def _rewrite_latest_projection(store, mutate):
+    with sqlite3.connect(store.db_path) as connection:
+        row = connection.execute(
+            "SELECT projection_json FROM temporal_graph_state "
+            "WHERE monitoring_id = 'recovery-test'"
+        ).fetchone()
+        projection = json.loads(row[0])
+        mutate(projection)
+        projection_json = json.dumps(
+            projection,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        digest = hashlib.sha256(projection_json.encode("utf-8")).hexdigest()
+        connection.execute(
+            "UPDATE temporal_graph_state SET projection_json = ?, "
+            "projection_digest = ? WHERE monitoring_id = 'recovery-test'",
+            (projection_json, digest),
+        )
+        connection.execute(
+            "UPDATE temporal_graph_cycles SET projection_digest = ? "
+            "WHERE monitoring_id = 'recovery-test' AND sequence = 1",
+            (digest,),
+        )
+
+
+def test_recovery_rejects_invalid_persisted_retention_limits(tmp_path):
+    store = MonitoringStore(tmp_path)
+    first = _snapshot(1, 0)
+    store.create_baseline(first, scope=_scope())
+    timeline = TemporalAssetGraph()
+    timeline.ingest(first, complete=True, scope=_scope())
+    store.save_temporal_projection(
+        first, timeline.to_dict(), complete=True, scope=_scope()
+    )
+    _rewrite_latest_projection(
+        store, lambda projection: projection.update({"limits": []})
+    )
+
+    with pytest.raises(ValueError, match="limits are invalid"):
+        recover_temporal_graph(store, "recovery-test", scope=_scope())
+
+
+def test_recovery_rejects_projection_that_does_not_match_replay(tmp_path):
+    store = MonitoringStore(tmp_path)
+    first = _snapshot(1, 0)
+    store.create_baseline(first, scope=_scope())
+    timeline = TemporalAssetGraph()
+    timeline.ingest(first, complete=True, scope=_scope())
+    store.save_temporal_projection(
+        first, timeline.to_dict(), complete=True, scope=_scope()
+    )
+    _rewrite_latest_projection(
+        store, lambda projection: projection.update({"subjects": []})
+    )
+
+    with pytest.raises(ValueError, match="does not match"):
+        recover_temporal_graph(store, "recovery-test", scope=_scope())
+
+
+def test_recovery_rejects_an_empty_replay_ledger(tmp_path, monkeypatch):
+    store = MonitoringStore(tmp_path)
+    empty = TemporalAssetGraph().to_dict()
+    monkeypatch.setattr(
+        store,
+        "load_temporal_recovery_records",
+        lambda monitoring_id, *, scope: {
+            "records": [],
+            "latest_projection": empty,
+            "latest_sequence": 0,
+            "latest_complete": True,
+        },
+    )
+
+    with pytest.raises(ValueError, match="produced no replay result"):
         recover_temporal_graph(store, "recovery-test", scope=_scope())
