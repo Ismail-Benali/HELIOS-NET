@@ -94,6 +94,7 @@ def test_closed_services_still_preserve_resolved_host_and_ip_assets():
     )
 
     assert result["completeness"] == "complete", (
+        result["scope_policy"],
         result["summary"].get("blocked"),
         result["summary"].get("hosts"),
         result["termination_reasons"],
@@ -126,6 +127,7 @@ def test_custom_dns_resolution_is_paced_before_http_probes():
     assert events == ["pace", "dns", "pace", "probe"]
     assert result["dns_queries"] == 1
     assert result["completeness"] == "complete", (
+        result["scope_policy"],
         result["summary"].get("blocked"),
         result["summary"].get("hosts"),
         result["termination_reasons"],
@@ -170,6 +172,7 @@ def test_default_resolver_preserves_ipv4_and_ipv6_inventory(monkeypatch):
 
     values = {asset.canonical_value for asset in result["graph"].assets.values()}
     assert "10.0.0.5" in values, (
+        result["scope_policy"],
         result["summary"].get("blocked"),
         result["summary"].get("hosts"),
         result["termination_reasons"],
@@ -199,6 +202,7 @@ def test_dns_answer_set_is_bounded_and_marks_collection_partial():
         if asset.type is AssetType.IP
     }
     assert len(ip_values) == 64, (
+        result["scope_policy"],
         result["summary"].get("blocked"),
         result["summary"].get("hosts"),
         result["termination_reasons"],
@@ -266,6 +270,7 @@ def test_collection_uses_a_frozen_copy_of_the_authorization_policy():
 
     assert calls == ["app.example.test"]
     assert result["completeness"] == "complete", (
+        result["scope_policy"],
         result["summary"].get("blocked"),
         result["summary"].get("hosts"),
         result["termination_reasons"],
