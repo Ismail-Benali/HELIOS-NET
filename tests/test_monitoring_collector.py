@@ -17,6 +17,25 @@ def _scope() -> ScopeEnforcer:
     )
 
 
+def test_empty_authorized_web_port_plan_fails_before_dns():
+    scope = ScopeEnforcer(
+        allowed_domains=["example.test"],
+        allowed_cidrs=["10.0.0.0/8"],
+        ports=[22],
+    )
+    calls: list[str] = []
+
+    with pytest.raises(ValueError, match="no authorized web ports"):
+        collect_authorized_assets(
+            scope=scope,
+            target="app.example.test",
+            resolve=lambda name: calls.append("dns") or ["10.0.0.5"],
+            probe=lambda *args, **kwargs: calls.append("probe") or {"open": False},
+        )
+
+    assert calls == []
+
+
 def test_out_of_scope_seed_is_rejected_before_dns_or_probe():
     calls: list[str] = []
 
