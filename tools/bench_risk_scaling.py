@@ -34,7 +34,6 @@ from engine.risk import RiskScorer  # noqa: E402
 
 PROFILES = (1_000, 5_000, 10_000)
 ANOMALY_COUNT = 250
-BASE_TIME = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def build_workload(finding_count: int) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -91,17 +90,19 @@ def measure(
     operation()  # warm-up excluded from samples
     wall: list[float] = []
     cpu: list[float] = []
-    peaks: list[int] = []
     for _ in range(repeat):
-        tracemalloc.start()
         wall_start = time.perf_counter()
         cpu_start = time.process_time()
         operation()
         cpu.append((time.process_time() - cpu_start) * 1000)
         wall.append((time.perf_counter() - wall_start) * 1000)
-        _, peak = tracemalloc.get_traced_memory()
-        tracemalloc.stop()
-        peaks.append(peak)
+
+    # Measure allocation separately: tracemalloc materially perturbs the
+    # allocation-heavy legacy path, so it must not contaminate latency/CPU.
+    tracemalloc.start()
+    operation()
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
 
     median = statistics.median(wall)
     return {
@@ -110,13 +111,12 @@ def measure(
         "median_wall_ms": round(median, 3),
         "p95_wall_ms": round(percentile_95(wall), 3),
         "median_cpu_ms": round(statistics.median(cpu), 3),
-        "peak_traced_memory_bytes": max(peaks),
+        "peak_traced_memory_bytes": peak,
         "throughput_findings_per_second": round(findings / (median / 1000), 2)
         if median > 0
         else None,
         "samples_wall_ms": [round(value, 3) for value in wall],
     }
-
 
 def run_profile(finding_count: int, repeat: int) -> dict[str, Any]:
     findings, anomaly_result = build_workload(finding_count)
@@ -196,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
             "warmups_per_path": 1,
             "measured_repetitions": args.repeat,
             "statistics": "median and nearest-rank p95",
-            "memory": "tracemalloc peak; excludes native allocations and process RSS",
+            "memory": "separate tracemalloc run; excluded from latency/CPU samples; excludes native allocations and process RSS",
             "network_io": False,
             "synthetic_only": True,
             "scope": "example.test only; no DNS, sockets, probing, or external requests",
