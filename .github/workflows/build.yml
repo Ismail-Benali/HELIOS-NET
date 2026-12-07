@@ -337,6 +337,20 @@ jobs:
       - name: Pytest Test Suite
         run: python -m pytest tests/ -v
 
+      - name: Pipeline Performance + Reliability Benchmark (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          python tools/bench_pipeline.py --assets 24 --cycles 3 --repeat 2 --json \
+            --output "$RUNNER_TEMP/helios-pipeline-benchmark.json"
+
+      - name: Preserve Pipeline Benchmark Report
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: helios-pipeline-benchmark
+          path: ${{ runner.temp }}/helios-pipeline-benchmark.json
+          if-no-files-found: warn
+
       - name: Smoke Test
         run: python tests/smoke.py
 
