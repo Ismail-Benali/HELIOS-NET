@@ -340,7 +340,7 @@ jobs:
       - name: Pipeline Performance + Reliability Benchmark (Linux)
         if: runner.os == 'Linux'
         run: |
-          python tools/bench_pipeline.py --assets 24 --cycles 3 --repeat 2 --json \
+          python tools/bench_pipeline.py --assets 250 --cycles 8 --repeat 3 --json \
             --output "$RUNNER_TEMP/helios-pipeline-benchmark.json"
 
       - name: Preserve Pipeline Benchmark Report
