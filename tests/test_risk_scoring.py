@@ -218,3 +218,118 @@ def test_risk_scorer_accepts_real_anomaly_engine_output():
         "ev-flap-2",
         "ev-flap-3",
     ]
+
+
+def test_assess_all_batch_index_matches_repeated_single_assessments():
+    scorer = RiskScorer()
+    findings = [
+        {"host": "192.0.2.10", "port": 443, "protocol": "tcp", "confidence": 0.9},
+        {"target": "API.EXAMPLE.TEST.", "port": 443, "protocol": "TCP"},
+        {"ip": "192.0.2.11", "port": 443, "protocol": "tcp"},
+        {"host": "192.0.2.10", "port": 53, "protocol": "udp"},
+        {"host": "192.0.2.10", "port": 443},
+    ]
+    first = _anomaly_payload()
+    second = dict(
+        first["anomalies"][0],
+        id="anomaly:other-endpoint",
+        target="api.example.test",
+        rule="tls_configuration_change",
+        score=42,
+        evidence_refs=["ev-tls-1"],
+    )
+    third = dict(
+        first["anomalies"][0],
+        id="anomaly:other-host",
+        target="192.0.2.11",
+        score=35,
+        evidence_refs=["ev-other-1"],
+    )
+    payload = {"schema_version": "1.0", "anomalies": [third, second, first["anomalies"][0]]}
+    expected = [
+        scorer.assess(finding, anomaly_result=payload).to_dict()
+        for finding in findings
+    ]
+    actual = [
+        item.to_dict()
+        for item in scorer.assess_all(findings, anomaly_result=payload)
+    ]
+    assert actual == expected
+
+
+def test_assess_all_builds_anomaly_index_once(monkeypatch):
+    scorer = RiskScorer([])
+    findings = [
+        {"host": f"node-{index}.example.test", "port": 443, "protocol": "tcp"}
+        for index in range(20)
+    ]
+    payload = {
+        "schema_version": "1.0",
+        "anomalies": [
+            dict(
+                _anomaly_payload()["anomalies"][0],
+                id=f"anomaly:{index}",
+                target=f"node-{index}.example.test",
+            )
+            for index in range(20)
+        ],
+    }
+    original = scorer._build_anomaly_index
+    calls = 0
+
+    def counted(anomalies):
+        nonlocal calls
+        calls += 1
+        return original(anomalies)
+
+    monkeypatch.setattr(scorer, "_build_anomaly_index", counted)
+    results = scorer.assess_all(findings, anomaly_result=payload)
+    assert calls == 1
+    assert len(results) == len(findings)
+    assert all(result.factors for result in results)
+
+
+def test_batch_index_keeps_malformed_unmatched_payloads_non_actionable():
+    payload = _anomaly_payload()
+    unmatched = dict(
+        payload["anomalies"][0],
+        id="anomaly:unmatched-malformed-score",
+        target="192.0.2.99",
+        score=float("nan"),
+    )
+    payload["anomalies"].append(unmatched)
+    results = RiskScorer([]).assess_all(
+        [{"host": "192.0.2.10", "port": 443, "protocol": "tcp"}],
+        anomaly_result=payload,
+    )
+    assert len(results[0].factors) == 1
+
+
+def test_batch_index_rejects_malformed_matching_anomaly():
+    payload = _anomaly_payload()
+    payload["anomalies"][0]["score"] = float("nan")
+    with pytest.raises(ValueError, match="score"):
+        RiskScorer([]).assess_all(
+            [{"host": "192.0.2.10", "port": 443, "protocol": "tcp"}],
+            anomaly_result=payload,
+        )
+
+
+def test_batch_index_does_not_validate_anomaly_records_without_matchable_findings():
+    payload = {
+        "schema_version": "1.0",
+        "anomalies": [{"not": "a valid anomaly record"}],
+    }
+    results = RiskScorer([]).assess_all(
+        [{"host": "192.0.2.10", "port": 443}],
+        anomaly_result=payload,
+    )
+    assert results[0].score == 0
+
+
+def test_assess_all_without_anomaly_payload_keeps_legacy_behavior():
+    findings = [{"host": "192.0.2.10", "port": 23}, {"service": "telnet"}]
+    scorer = RiskScorer()
+    assert [item.to_dict() for item in scorer.assess_all(findings)] == [
+        scorer.assess(finding).to_dict() for finding in findings
+    ]
