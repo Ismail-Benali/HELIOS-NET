@@ -7,6 +7,7 @@ the monitoring lifecycle and must reject partial results for removal analysis.
 
 from __future__ import annotations
 
+import ipaddress
 import math
 import socket
 from collections.abc import Callable
@@ -159,12 +160,36 @@ def collect_authorized_assets(
 
     resolver = resolve or _resolve_dual_stack
     dns_queries = 0
+    address_budget_exhausted = False
+    invalid_dns_answers = False
+    max_addresses_per_host = 64
 
     def paced_resolver(name: str) -> list[str]:
-        nonlocal dns_queries
+        nonlocal address_budget_exhausted, dns_queries, invalid_dns_answers
         pace()
         dns_queries += 1
-        return resolver(name)
+        raw_addresses = resolver(name)
+        if not isinstance(raw_addresses, list):
+            raise TypeError("resolver must return a list of IP address strings")
+        addresses: list[str] = []
+        seen_addresses: set[str] = set()
+        for raw_address in raw_addresses:
+            if not isinstance(raw_address, str):
+                invalid_dns_answers = True
+                continue
+            try:
+                address = ipaddress.ip_address(raw_address.split("%", 1)[0])
+            except ValueError:
+                invalid_dns_answers = True
+                continue
+            normalized = str(address)
+            if normalized not in seen_addresses:
+                seen_addresses.add(normalized)
+                addresses.append(normalized)
+        if len(addresses) > max_addresses_per_host:
+            address_budget_exhausted = True
+            addresses = addresses[:max_addresses_per_host]
+        return addresses
 
     # CT and deep crawling are deliberately disabled: their external lookups
     # are not covered by discover_assets()'s HTTP request counter.
@@ -235,6 +260,10 @@ def collect_authorized_assets(
     }
     if "resolved-outside-scope" in blocked_reasons:
         termination_reasons.append("resolved_addresses_outside_scope")
+    if address_budget_exhausted:
+        termination_reasons.append("dns_address_budget_exhausted")
+    if invalid_dns_answers:
+        termination_reasons.append("invalid_dns_answers")
     if skipped:
         termination_reasons.append("graph_ingest_skipped_observations")
     termination_reasons = sorted(set(termination_reasons))
