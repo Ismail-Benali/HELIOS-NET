@@ -165,6 +165,45 @@ def test_default_resolver_preserves_ipv4_and_ipv6_inventory(monkeypatch):
     assert result["completeness"] == "complete"
 
 
+def test_dns_answer_set_is_bounded_and_marks_collection_partial():
+    addresses = [f"10.0.0.{index}" for index in range(1, 66)]
+    result = collect_authorized_assets(
+        scope=_scope(),
+        target="app.example.test",
+        max_requests=100,
+        web_ports=[80],
+        resolve=lambda name: addresses,
+        probe=lambda *args, **kwargs: {"open": False},
+        pace=lambda: None,
+        observed_at="2026-12-07T12:00:00Z",
+    )
+
+    ip_values = {
+        asset.canonical_value
+        for asset in result["graph"].assets.values()
+        if asset.type is AssetType.IP
+    }
+    assert len(ip_values) == 64
+    assert result["completeness"] == "partial"
+    assert "dns_address_budget_exhausted" in result["termination_reasons"]
+
+
+def test_malformed_dns_answers_are_not_passed_to_probes():
+    probes: list[str] = []
+    result = collect_authorized_assets(
+        scope=_scope(),
+        target="app.example.test",
+        resolve=lambda name: ["not-an-ip"],
+        probe=lambda host, ip, port, **kwargs: probes.append(ip) or {"open": True},
+        pace=lambda: None,
+        observed_at="2026-12-07T12:00:00Z",
+    )
+
+    assert probes == []
+    assert result["completeness"] == "partial"
+    assert "invalid_dns_answers" in result["termination_reasons"]
+
+
 def test_http_request_budget_exhaustion_is_partial_and_not_actionable():
     result = collect_authorized_assets(
         scope=_scope(),
