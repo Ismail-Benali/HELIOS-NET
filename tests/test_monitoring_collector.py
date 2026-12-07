@@ -145,7 +145,9 @@ def test_default_resolver_preserves_ipv4_and_ipv6_inventory(monkeypatch):
             ),
         ]
 
-    monkeypatch.setattr("engine.monitoring_collector.socket.getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(
+        "engine.monitoring_collector.socket.getaddrinfo", fake_getaddrinfo
+    )
     result = collect_authorized_assets(
         scope=scope,
         target="app.example.test",
