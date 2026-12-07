@@ -69,6 +69,7 @@ underlying monitoring snapshots remain the replay source.
 ## Validation
 
 ```bash
-python -m pytest tests/test_temporal_graph.py tests/test_temporal_graph_recovery.py tests/test_monitoring.py tests/test_typed_asset_graph.py
+python -m pytest tests/test_temporal_graph.py tests/test_temporal_graph_recovery.py \
+  tests/test_monitoring.py tests/test_typed_asset_graph.py
 python -m pytest
 ```
