@@ -64,7 +64,9 @@ def _scope() -> ScopeEnforcer:
 
 def _graph(asset_count: int, cycle: int) -> TypedAssetGraph:
     graph = TypedAssetGraph()
-    observed_at = (BASE_TIME + timedelta(minutes=cycle)).isoformat().replace("+00:00", "Z")
+    observed_at = (
+        (BASE_TIME + timedelta(minutes=cycle)).isoformat().replace("+00:00", "Z")
+    )
     for index in range(asset_count):
         hostname = f"node-{index:06d}.example.test"
         address = f"10.{(index // 65536) % 256}.{(index // 256) % 256}.{index % 256}"
