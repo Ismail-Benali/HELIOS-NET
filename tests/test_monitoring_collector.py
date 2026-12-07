@@ -104,6 +104,24 @@ def test_closed_services_still_preserve_resolved_host_and_ip_assets():
     assert AssetType.SERVICE not in kinds
 
 
+def test_custom_dns_resolution_is_paced_before_http_probes():
+    events: list[str] = []
+
+    result = collect_authorized_assets(
+        scope=_scope(),
+        target="app.example.test",
+        max_requests=4,
+        web_ports=[80],
+        resolve=lambda name: events.append("dns") or ["10.0.0.5"],
+        probe=lambda *args, **kwargs: events.append("probe") or {"open": False},
+        pace=lambda: events.append("pace"),
+        observed_at="2026-12-07T12:00:00Z",
+    )
+
+    assert events == ["pace", "dns", "pace", "probe"]
+    assert result["completeness"] == "complete"
+
+
 def test_default_resolver_preserves_ipv4_and_ipv6_inventory(monkeypatch):
     scope = ScopeEnforcer(
         allowed_domains=["example.test"],
