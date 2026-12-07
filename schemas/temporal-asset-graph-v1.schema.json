@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helios-net.invalid/schemas/temporal-asset-graph-v1.schema.json",
+  "title": "HELIOS-NET Temporal Asset Graph v1.0",
+  "type": "object",
+  "required": ["schema_version", "monitoring_id", "target", "scope_fingerprint", "last_sequence", "last_observed_at", "subjects", "events", "limits"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "monitoring_id": {"type": ["string", "null"]},
+    "target": {"type": ["string", "null"]},
+    "scope_fingerprint": {"type": ["string", "null"]},
+    "last_sequence": {"type": ["integer", "null"], "minimum": 0},
+    "last_observed_at": {"type": ["string", "null"]},
+    "subjects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["subject_key", "subject_type", "identity", "first_seen", "last_seen", "first_seen_sequence", "last_seen_sequence", "status", "evidence_ids", "history"],
+        "properties": {
+          "subject_key": {"type": "string"},
+          "subject_type": {"enum": ["asset", "relationship"]},
+          "identity": {"type": "string"},
+          "first_seen": {"type": "string", "format": "date-time"},
+          "last_seen": {"type": "string", "format": "date-time"},
+          "first_seen_sequence": {"type": "integer", "minimum": 0},
+          "last_seen_sequence": {"type": "integer", "minimum": 0},
+          "status": {"enum": ["present", "disappeared"]},
+          "disappeared_at": {"type": ["string", "null"]},
+          "disappeared_sequence": {"type": ["integer", "null"]},
+          "evidence_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+          "history": {"type": "array", "items": {"type": "object"}}
+        },
+        "additionalProperties": true
+      }
+    },
+    "events": {"type": "array", "items": {"type": "object"}},
+    "limits": {
+      "type": "object",
+      "required": ["max_history_per_subject", "max_events"],
+      "properties": {
+        "max_history_per_subject": {"type": "integer", "minimum": 1},
+        "max_events": {"type": "integer", "minimum": 1}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

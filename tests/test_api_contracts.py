@@ -48,6 +48,7 @@ def test_all_published_schemas_are_valid_draft_2020_12_documents():
         "typed-asset-graph-v1.schema.json",
         "monitoring-snapshot-v1.schema.json",
         "monitoring-diff-v1.schema.json",
+        "temporal-asset-graph-v1.schema.json",
     }
     for schema in schemas.values():
         Draft202012Validator.check_schema(schema)
@@ -309,3 +310,28 @@ def test_monitoring_snapshot_and_drift_producers_match_v1_schemas():
     drift = compare_snapshots(previous, current, scope=scope)
     _validator("monitoring-diff-v1.schema.json").validate(drift)
     assert drift["summary"]["by_kind"]["service_state_changed"] == 1
+
+
+def test_temporal_asset_graph_export_matches_its_v1_schema():
+    from core.scope import ScopeEnforcer
+    from engine.graph.model import TypedAssetGraph
+    from engine.monitoring import build_snapshot
+    from engine.temporal_graph import TemporalAssetGraph
+
+    scope = ScopeEnforcer(
+        allowed_cidrs=["10.0.0.0/8"],
+        allowed_domains=["example.test"],
+        ports=[443],
+    )
+    snapshot = build_snapshot(
+        monitoring_id="temporal-contract",
+        sequence=1,
+        observed_at="2026-01-01T10:00:00Z",
+        target="api.example.test",
+        graph=TypedAssetGraph(),
+        scope=scope,
+    )
+    timeline = TemporalAssetGraph()
+    timeline.ingest(snapshot, complete=True, scope=scope)
+
+    _validator("temporal-asset-graph-v1.schema.json").validate(timeline.to_dict())
