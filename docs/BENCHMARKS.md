@@ -124,4 +124,4 @@ be compared on the same host and runner image; absolute timings are not portable
 
 The complete trilingual report, measured results, interpretation, methodology, limitations, and SVG charts are maintained in [Pipeline Performance & Reliability Report](PERFORMANCE-REPORT-2026-12-07.md).
 
-The exact CI JSON output is versioned at [data/pipeline-benchmark-2026-12-07.json](data/pipeline-benchmark-2026-12-07.json). The source run is [GitHub Actions #47927267853](https://github.com/Ismail-Benali/HELIOS-NET/actions/runs/47927267853). The report distinguishes measured timings from performance claims and records the runner environment and artifact provenance.
+The CI benchmark output is versioned as JSON at [data/pipeline-benchmark-2026-12-07.json](data/pipeline-benchmark-2026-12-07.json). The source run is [GitHub Actions #47927267853](https://github.com/Ismail-Benali/HELIOS-NET/actions/runs/47927267853). The report distinguishes measured timings from performance claims and records the runner environment and artifact provenance.

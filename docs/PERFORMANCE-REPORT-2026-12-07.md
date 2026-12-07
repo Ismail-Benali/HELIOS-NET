@@ -139,7 +139,7 @@ For a larger stress profile:
 python tools/bench_pipeline.py --assets 1000 --cycles 16 --repeat 7 --output artifacts/pipeline-benchmark.json
 ~~~
 
-The exact CI JSON payload is preserved in [pipeline-benchmark-2026-12-07.json](data/pipeline-benchmark-2026-12-07.json). The original Actions artifact is [helios-pipeline-benchmark](https://github.com/Ismail-Benali/HELIOS-NET/actions/runs/47927267853). GitHub Actions artifacts have a retention period and may expire, so the committed JSON file is the durable record.
+The CI measurement JSON snapshot is preserved in [pipeline-benchmark-2026-12-07.json](data/pipeline-benchmark-2026-12-07.json). The original Actions artifact is [helios-pipeline-benchmark](https://github.com/Ismail-Benali/HELIOS-NET/actions/runs/47927267853). GitHub Actions artifacts have a retention period and may expire, so the committed JSON file is the durable record.
 
 **Artifact SHA-256:** 0e301fb73b17f26927d51e46f9d16d90dfe3947bda1dab2bf94c1651c4ea60e4
 
