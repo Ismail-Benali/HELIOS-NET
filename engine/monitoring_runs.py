@@ -739,7 +739,8 @@ class MonitoringRunQueue:
                     connection, monitoring_id, owner_id, lease_token, now_epoch
                 )
                 row = connection.execute(
-                    "SELECT * FROM monitoring_runs WHERE run_id = ? AND monitoring_id = ?",
+                    "SELECT * FROM monitoring_runs "
+                        "WHERE run_id = ? AND monitoring_id = ?",
                     (run_id, monitoring_id),
                 ).fetchone()
                 if row is None:
@@ -771,7 +772,8 @@ class MonitoringRunQueue:
                         (run_id, monitoring_id),
                     ).fetchone()
                     checkpoint = connection.execute(
-                        "SELECT last_sequence FROM monitoring_state WHERE monitoring_id = ?",
+                        "SELECT last_sequence FROM monitoring_state "
+                        "WHERE monitoring_id = ?",
                         (monitoring_id,),
                     ).fetchone()
                     if (
