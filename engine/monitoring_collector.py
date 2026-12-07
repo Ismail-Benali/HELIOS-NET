@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import math
 from datetime import UTC, datetime
+from time import monotonic, sleep
 from typing import Any, Callable
 
 from core.scope import ScopeEnforcer, ScopeError
 from engine.graph.model import AssetType, Evidence, RelationshipType, TypedAssetGraph
-from engine.monitoring import _scope_document, _scope_fingerprint
+from engine.monitoring import _scope_document, _scope_fingerprint, _timestamp
 from modules.discovery.assets import Probe, Resolver, discover_assets
 from modules.discovery.graph_ingest import ingest_discovery_summary
 
@@ -37,14 +38,26 @@ def _validate_limits(
     web_ports: list[int] | tuple[int, ...] | None,
     scope: ScopeEnforcer,
 ) -> list[int] | None:
-    if isinstance(max_hosts, bool) or not isinstance(max_hosts, int) or not 1 <= max_hosts <= 250:
+    if (
+        isinstance(max_hosts, bool)
+        or not isinstance(max_hosts, int)
+        or not 1 <= max_hosts <= 250
+    ):
         raise ValueError("max_hosts must be an integer between 1 and 250")
-    if isinstance(max_requests, bool) or not isinstance(max_requests, int) or not 1 <= max_requests <= 2000:
+    if (
+        isinstance(max_requests, bool)
+        or not isinstance(max_requests, int)
+        or not 1 <= max_requests <= 2000
+    ):
         raise ValueError("max_requests must be an integer between 1 and 2000")
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
-        raise ValueError("timeout must be a finite number between 0.1 and 10 seconds")
+        raise ValueError(
+            "timeout must be a finite number between 0.1 and 10 seconds"
+        )
     if not math.isfinite(timeout) or not 0.1 <= timeout <= 10:
-        raise ValueError("timeout must be a finite number between 0.1 and 10 seconds")
+        raise ValueError(
+            "timeout must be a finite number between 0.1 and 10 seconds"
+        )
     if web_ports is None:
         return None
     ports = list(web_ports)
@@ -96,7 +109,22 @@ def collect_authorized_assets(
         max_hosts, max_requests, timeout, web_ports, active_scope
     )
     timestamp = observed_at or datetime.now(UTC).isoformat()
+    _timestamp(timestamp, "observed_at")
+    if not isinstance(reference, str):
+        raise TypeError("reference must be a string")
     policy_before = _scope_fingerprint(_scope_document(active_scope))
+
+    if pace is None:
+        last_request = [0.0]
+
+        def default_pace() -> None:
+            now = monotonic()
+            delay = 0.1 - (now - last_request[0])
+            if delay > 0:
+                sleep(delay)
+            last_request[0] = monotonic()
+
+        pace = default_pace
 
     # CT and deep crawling are deliberately disabled: their external lookups
     # are not covered by discover_assets()'s HTTP request counter.
