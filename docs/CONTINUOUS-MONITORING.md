@@ -161,9 +161,10 @@ the cycle commit is idempotent and the new lease holder does not recollect.
 Lost or expired lease ownership fails closed at staging and commit boundaries.
 
 Workers can use `MonitoringRunQueue.commit_staged_candidate()` as the recovery-safe
-commit boundary. It loads the immutable candidate, invokes the fenced cycle
-transaction, advances the `commit` progress step, and records the successful
-terminal outcome. If the process stops between those operations, a new lease
+commit boundary. It requires `preflight`, `discovery`, `normalization`, and
+`analysis` to be recorded as complete before committing. It then loads the
+immutable candidate, invokes the fenced cycle transaction, advances the
+`commit` progress step, and records the successful terminal outcome. If the process stops between those operations, a new lease
 holder can call the same method again; the cycle commit is replayed idempotently
 and the remaining lifecycle writes are completed without recollection.
 
