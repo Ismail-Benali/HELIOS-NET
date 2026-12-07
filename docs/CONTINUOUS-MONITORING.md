@@ -130,20 +130,44 @@ The lifecycle is ordered:
 5. `commit` — persist the verified snapshot/diff checkpoint.
 
 A worker must hold the current, unexpired monitoring lease to claim work,
-advance progress, or finish a run. Lease-token hashes are stored with claims;
-raw lease tokens are not copied into run rows. A new lease holder can reclaim a
-run left in `running` by a prior lease, retaining its completed-step prefix and
-progress document. Claim attempts are bounded (1–5, default 3). Exhausted
-recovery attempts transition to `failed` and are audited. Idempotency keys are
-unique per monitoring identity; reusing a key with different payload or attempt
-budget is rejected.
+advance progress, stage a candidate, commit a cycle, or finish a run. Lease-token
+hashes are stored with claims; raw lease tokens are not copied into run rows. A
+new lease holder can reclaim a run left in `running` by a prior lease, retaining
+its completed-step prefix and progress document. Claim attempts are bounded
+(1–5, default 3). Exhausted recovery attempts transition to `failed` and are
+audited. Idempotency keys are unique per monitoring identity; reusing a key with
+different payload or attempt budget is rejected.
+
+Before the `commit` step, a worker must persist an immutable complete candidate
+with `stage_candidate(run_id, ..., candidate=...)`. The candidate contains the
+exact `snapshot`, `diff`, and `complete: true` marker; its canonical JSON and
+SHA-256 digest are stored durably and capped at 4 MiB. Re-staging byte-equivalent
+content is idempotent; changing the candidate for the same run is rejected.
+After a crash, the next lease holder calls `load_candidate()` and must reuse
+those exact bytes rather than recollecting a new snapshot. Partial candidates
+cannot be staged.
+
+The worker then calls `MonitoringStore.commit_cycle()` with the run ID, current
+owner/token, injected timestamp, and candidate digest. The store verifies the
+current unexpired lease, run claim, immutable staged content, candidate digest,
+snapshot/diff, and checkpoint inside the same SQLite transaction that commits
+the snapshot, diff, alerts, checkpoint, and audit events. The candidate's
+committed marker is written in that transaction. Thus a crash after the cycle
+commit but before queue progress/finish can safely retry the same candidate:
+the cycle commit is idempotent and the new lease holder does not recollect.
+Lost or expired lease ownership fails closed at staging and commit boundaries.
+
+The `commit` progress step is rejected until the staged candidate is durably
+committed. A `succeeded` terminal outcome additionally requires that the
+committed candidate sequence equals the durable checkpoint sequence. Repeating
+an identical terminal finish write is idempotent. These checks prevent a queue
+row from claiming success merely because a caller marked all steps complete.
 
 Terminal outcomes explicitly distinguish `succeeded/complete`,
-`partial/partial`, `failed/none`, and `cancelled/none`. A successful outcome
-requires every lifecycle step, including commit, to be marked complete. Partial
-or failed observations are never marked as safe to interpret missing assets as
-removals. The run queue is a persistence/state-machine contract only: it does
-not start a scheduler, perform retries automatically, invoke discovery runners,
+`partial/partial`, `failed/none`, and `cancelled/none`. Partial or failed
+observations are never marked as safe to interpret missing assets as removals.
+The run queue remains a persistence/state-machine contract only: it does not
+start a scheduler, perform retries automatically, invoke discovery runners,
 resolve DNS, open sockets, or enable recurring collection.
 
 A production scheduler still needs a reviewed trigger policy, collector
@@ -154,7 +178,7 @@ are implemented and tested.
 
 ## Operational limits and non-goals
 
-- Lease ownership primitives are available, but no run scheduler, automatic retry, or collector execution is enabled.
+- Lease ownership, immutable candidate staging, and fenced cycle-commit primitives are available, but no run scheduler, automatic retry, or collector execution is enabled.
 - No recurring network collection is activated. The store serializes writes and
   bounds its database size, but recurring collection still needs a scheduler,
   request-rate/concurrency budgets, and an operator-controlled archive/retention policy.
