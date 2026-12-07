@@ -559,7 +559,7 @@ def test_host_budget_exhaustion_is_explicitly_partial():
         ),
         ["seed.example.test"],
         ct=True,
-        fetcher=lambda url: b'[]',
+        fetcher=lambda url: b"[]",
         depth=1,
         max_hosts=1,
         max_requests=10,
