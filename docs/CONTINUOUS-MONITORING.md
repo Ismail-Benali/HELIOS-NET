@@ -166,8 +166,10 @@ The adapter is deliberately conservative: it disables Certificate
 Transparency expansion and deep document crawling because those lookups are
 not yet included in the shared HTTP request budget. It runs probes sequentially,
 uses a default minimum interval of 100 ms between requests (10 requests/second),
-and bounds hosts, HTTP requests, and per-request timeout. A caller may inject
-resolver, probe, and pacing callbacks for offline tests.
+and bounds hosts, HTTP requests, and per-request timeout. DNS lookups are
+paced separately and reported as `dns_queries`; they are bounded by the host
+limit, not included in the HTTP `requests` counter. A caller may inject resolver,
+probe, and pacing callbacks for offline tests.
 
 The return value includes a typed asset graph and explicit
 `complete`/`completeness`/`termination_reasons` fields. Resolved hosts and
