@@ -69,9 +69,7 @@ def test_recovery_replays_complete_and_partial_cycles_after_store_reopen(tmp_pat
     _persist_cycle(store, timeline, partial, complete, complete=True)
 
     reopened = MonitoringStore(tmp_path)
-    recovered = recover_temporal_graph(
-        reopened, "recovery-test", scope=_scope()
-    )
+    recovered = recover_temporal_graph(reopened, "recovery-test", scope=_scope())
     assert recovered["records_replayed"] == 3
     assert recovered["sequence"] == 3
     assert recovered["complete"] is True
