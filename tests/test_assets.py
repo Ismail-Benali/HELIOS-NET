@@ -509,6 +509,22 @@ def test_expansion_honours_the_host_and_request_budgets():
     assert len(calls) <= 5
 
 
+def test_exhausted_work_queue_is_reported_complete():
+    summary = discover_assets(
+        ScopeEnforcer(allowed_domains=["example.test"], allowed_cidrs=["127.0.0.1/32"]),
+        ["app.example.test"],
+        resolve=lambda name: ["127.0.0.1"],
+        probe=lambda *args, **kwargs: {"open": False},
+        web_ports=[80],
+        max_requests=4,
+    )
+
+    assert summary["requests"] == 1
+    assert summary["completeness"] == "complete"
+    assert summary["complete"] is True
+    assert summary["termination_reasons"] == []
+
+
 def test_request_budget_exhaustion_is_explicitly_partial():
     summary = discover_assets(
         ScopeEnforcer(allowed_domains=["example.test"], allowed_cidrs=["127.0.0.1/32"]),
