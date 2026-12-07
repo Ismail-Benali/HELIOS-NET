@@ -43,10 +43,20 @@ observations are skipped by the graph-ingest adapter and counted.
    evidence IDs, source labels, timestamps, and references.
 3. Derive behavioral observations from graph evidence and run the deterministic
    anomaly engine.
-4. Pass endpoint-matched anomalies into RiskScorer. Unmatched endpoints do not
+4. Correlate evidence provenance on each already-identified typed asset or
+   relationship. The correlation engine reports cross-source corroboration,
+   same-time contradictions, and exact evidence reuse; it never joins assets
+   based only on a hostname, timestamp, source label, or banner.
+5. Pass endpoint-matched anomalies into RiskScorer. Unmatched endpoints do not
    receive those anomaly-derived factors.
-5. Store the JSON-serializable result in
+6. Store the JSON-serializable result in
    `CampaignState.meta["risk_report"]`.
+
+Correlation is descriptive and does not increase risk scores by itself.
+Different collector source labels do not prove statistical independence.
+Conflicting observations remain visible rather than being silently reconciled.
+Exact evidence IDs reused across graph subjects are reported as provenance
+reuse, not counted as independent observations.
 
 The campaign lifecycle advances through `analyzing` before it reaches `done`.
 If the analysis rejects invalid or out-of-scope evidence, the campaign is
@@ -55,13 +65,12 @@ persisted as failed instead of silently emitting a partial risk report.
 ## Report and limitations
 
 The report contains graph counts, observation diagnostics, anomaly records,
-risk scores, severity, factor rationale, anomaly IDs, and evidence references.
-It is included in the normal campaign JSON export:
+evidence-correlation links, risk scores, severity, factor rationale, anomaly
+IDs, and evidence references. It is included in the normal campaign JSON export:
 
 ```bash
 helios export <campaign-id> --format json
 ```
 
 Risk scores are deterministic prioritization heuristics, not calibrated
-probabilities. Different collector source labels do not prove statistical
-independence. Results only describe the evidence supplied to the campaign.
+probabilities. Results only describe the evidence supplied to the campaign.

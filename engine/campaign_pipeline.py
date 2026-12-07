@@ -6,6 +6,7 @@ from typing import Any
 
 from core.scope import ScopeEnforcer
 from engine.anomalies import BehavioralAnomalyEngine, observations_from_graph
+from engine.evidence_correlation import EvidenceCorrelationEngine
 from engine.graph.model import TypedAssetGraph
 from engine.risk import RiskScorer
 from modules.discovery.graph_ingest import ingest_discovery_summary
@@ -87,6 +88,7 @@ def build_campaign_risk_report(
 
     observation_payload = observations_from_graph(graph)
     anomaly_result = BehavioralAnomalyEngine().analyze(observation_payload)
+    evidence_correlation = EvidenceCorrelationEngine().correlate(graph)
     scorer = RiskScorer()
     assessments: list[dict[str, Any]] = []
     for finding in findings:
@@ -104,11 +106,13 @@ def build_campaign_risk_report(
             "observation_count": len(observation_payload["observations"]),
             "observations_skipped_during_ingest": skipped_observations,
             "anomaly_result": anomaly_result,
+            "evidence_correlation": evidence_correlation,
         },
         "risk_assessments": assessments,
         "limitations": [
             "Risk scores are deterministic prioritization heuristics, not calibrated probabilities.",
             "Collector source labels do not establish statistical independence.",
+            "Evidence correlation links provenance on an already-established typed subject; it does not merge asset identities.",
             "Analysis is offline and only reflects supplied campaign evidence.",
         ],
     }
