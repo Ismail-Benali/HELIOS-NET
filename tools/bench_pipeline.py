@@ -261,7 +261,9 @@ def build_cases(
         if len(projection["events"]) > 64 or any(
             len(subject["history"]) > 8 for subject in projection["subjects"]
         ):
-            raise RuntimeError("temporal graph exceeded its configured retention bounds")
+            raise RuntimeError(
+                "temporal graph exceeded its configured retention bounds"
+            )
 
     recovery_temp = tempfile.TemporaryDirectory(prefix="helios-pipeline-recovery-")
     recovery_store = _prepare_recovery_store(snapshots, scope, Path(recovery_temp.name))
