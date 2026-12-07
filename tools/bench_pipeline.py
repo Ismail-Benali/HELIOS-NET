@@ -211,6 +211,11 @@ def build_cases(
         for sequence in range(1, cycle_count + 1)
     ]
     graph = _graph(asset_count, 1)
+    soak_count = max(12, cycle_count + 1)
+    soak_snapshots = [
+        _snapshot(asset_count, sequence, monitoring_id="pipeline-soak", scope=scope)
+        for sequence in range(1, soak_count + 1)
+    ]
     correlation = EvidenceCorrelationEngine()
     scorer = RiskScorer()
     findings = [
@@ -247,6 +252,16 @@ def build_cases(
     def persistence() -> None:
         with tempfile.TemporaryDirectory(prefix="helios-pipeline-write-") as temp:
             _prepare_recovery_store(snapshots, scope, Path(temp))
+
+    def bounded_temporal_soak() -> None:
+        timeline = TemporalAssetGraph(max_history_per_subject=8, max_events=64)
+        for snapshot in soak_snapshots:
+            timeline.ingest(snapshot, complete=True, scope=scope)
+        projection = timeline.to_dict()
+        if len(projection["events"]) > 64 or any(
+            len(subject["history"]) > 8 for subject in projection["subjects"]
+        ):
+            raise RuntimeError("temporal graph exceeded its configured retention bounds")
 
     recovery_temp = tempfile.TemporaryDirectory(prefix="helios-pipeline-recovery-")
     recovery_store = _prepare_recovery_store(snapshots, scope, Path(recovery_temp.name))
@@ -316,6 +331,14 @@ def build_cases(
             f"{cycle_count} complete snapshots; {asset_count} hosts plus {asset_count} IP assets",
         ),
         BenchmarkCase(
+            "temporal-bounded-soak",
+            "python",
+            asset_count * 2 * soak_count,
+            "asset observations",
+            bounded_temporal_soak,
+            f"{soak_count} complete cycles with history capped at 8 and events capped at 64",
+        ),
+        BenchmarkCase(
             "sqlite-monitoring-persistence",
             "sqlite",
             cycle_count,
@@ -368,8 +391,16 @@ def main(argv: list[str] | None = None) -> int:
     ):
         if isinstance(value, bool) or value < 1:
             raise SystemExit(f"--{name} must be >= 1")
-    if args.assets > 100_000 or args.cycles > 256 or args.repeat > 25:
-        raise SystemExit("--assets, --cycles or --repeat exceeds the safety limit")
+    if (
+        args.assets > 10_000
+        or args.cycles > 64
+        or args.repeat > 25
+        or args.assets * args.cycles > 50_000
+    ):
+        raise SystemExit(
+            "workload exceeds safety limits: max 10,000 assets, 64 cycles, "
+            "25 repeats and 50,000 asset-cycles"
+        )
 
     cases, metadata = build_cases(args.assets, args.cycles, _scope())
     try:
