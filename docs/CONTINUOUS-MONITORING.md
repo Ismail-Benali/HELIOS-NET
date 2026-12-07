@@ -110,9 +110,12 @@ monitoring identity and is configurable. Payloads and progress/result documents
 have explicit size ceilings.
 
 Asset discovery results now carry explicit `completeness`, a boolean
-`complete`, and `termination_reasons`. Hitting the request budget is
+`complete`, and `termination_reasons`. The `requests` counter covers HTTP probes,
+redirects, and well-known-document probes; it does not count DNS resolution or
+Certificate Transparency API fetches. Hitting the HTTP request budget is
 conservatively partial; reaching the host cap while queued hosts remain is
-partial; unresolved names are partial. Out-of-scope names remain visible in
+partial; unresolved names are partial. A monitoring collector must keep CT
+expansion disabled until it has a unified budget for those external lookups. Out-of-scope names remain visible in
 `blocked` but are not treated as a collection failure because they are outside
 the authorized collection boundary. Consumers must not use partial results to
 infer removals.
