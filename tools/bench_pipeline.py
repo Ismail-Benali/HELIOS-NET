@@ -64,9 +64,7 @@ def _scope() -> ScopeEnforcer:
 
 def _graph(asset_count: int, cycle: int) -> TypedAssetGraph:
     graph = TypedAssetGraph()
-    observed_at = (
-        (BASE_TIME + timedelta(minutes=cycle)).isoformat().replace("+00:00", "Z")
-    )
+    observed_at = (BASE_TIME + timedelta(minutes=cycle)).isoformat().replace("+00:00", "Z")
     for index in range(asset_count):
         hostname = f"node-{index:06d}.example.test"
         address = f"10.{(index // 65536) % 256}.{(index // 256) % 256}.{index % 256}"
@@ -103,7 +101,9 @@ def _snapshot(
 ) -> dict:
     active_scope = scope or _scope()
     graph = _graph(asset_count, sequence)
-    observed_at = (BASE_TIME + timedelta(minutes=sequence)).isoformat().replace("+00:00", "Z")
+    observed_at = (
+        (BASE_TIME + timedelta(minutes=sequence)).isoformat().replace("+00:00", "Z")
+    )
     return build_snapshot(
         monitoring_id=monitoring_id,
         sequence=sequence,
@@ -147,13 +147,17 @@ def _prepare_recovery_store(
     first = snapshots[0]
     store.create_baseline(first, scope=scope)
     timeline.ingest(first, complete=True, scope=scope)
-    store.save_temporal_projection(first, timeline.to_dict(), complete=True, scope=scope)
+    store.save_temporal_projection(
+        first, timeline.to_dict(), complete=True, scope=scope
+    )
     previous = first
     for current in snapshots[1:]:
         diff = compare_snapshots(previous, current, scope=scope)
         store.commit_cycle(current, diff, scope=scope)
         timeline.ingest(current, complete=True, scope=scope)
-        store.save_temporal_projection(current, timeline.to_dict(), complete=True, scope=scope)
+        store.save_temporal_projection(
+            current, timeline.to_dict(), complete=True, scope=scope
+        )
         previous = current
     return store
 
@@ -243,9 +247,7 @@ def build_cases(
             _prepare_recovery_store(snapshots, scope, Path(temp))
 
     recovery_temp = tempfile.TemporaryDirectory(prefix="helios-pipeline-recovery-")
-    recovery_store = _prepare_recovery_store(
-        snapshots, scope, Path(recovery_temp.name)
-    )
+    recovery_store = _prepare_recovery_store(snapshots, scope, Path(recovery_temp.name))
 
     def recovery() -> None:
         recovered = recover_temporal_graph(
@@ -357,7 +359,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
 
-    for name, value in (("assets", args.assets), ("cycles", args.cycles), ("repeat", args.repeat)):
+    for name, value in (
+        ("assets", args.assets),
+        ("cycles", args.cycles),
+        ("repeat", args.repeat),
+    ):
         if isinstance(value, bool) or value < 1:
             raise SystemExit(f"--{name} must be >= 1")
     if args.assets > 100_000 or args.cycles > 256 or args.repeat > 25:
@@ -397,7 +403,9 @@ def main(argv: list[str] | None = None) -> int:
             print(rendered)
         else:
             print(f"HELIOS-NET pipeline benchmark v{SCHEMA_VERSION}")
-            print(f"Host: {document['host']['platform']} | Python {document['host']['python']}")
+            print(
+                f"Host: {document['host']['platform']} | Python {document['host']['python']}"
+            )
             print(
                 f"Workload: {args.assets} hosts, {args.cycles} cycles, "
                 f"{args.repeat} measured runs"
