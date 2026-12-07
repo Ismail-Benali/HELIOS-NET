@@ -152,6 +152,37 @@ request budgets, retry/backoff policy, and operator-controlled archive/retention
 operations. Scheduled network collection remains disabled until those controls
 are implemented and tested.
 
+## Scope-bound asset collector adapter
+
+`engine.monitoring_collector.collect_authorized_assets()` is the first
+single-pass bridge from the existing asset-discovery runner to monitoring
+observations. It requires an explicit `ScopeEnforcer`, checks the target and
+all seeds before DNS or probe callbacks run, copies the allowlist for the
+collection, and rechecks its fingerprint before returning. Its default resolver
+collects both IPv4 and IPv6 answers. DNS answers outside the authorized CIDRs
+are never probed; a seed with no authorized address makes the result partial.
+
+The adapter is deliberately conservative: it disables Certificate
+Transparency expansion and deep document crawling because those lookups are
+not yet included in the shared HTTP request budget. It runs probes sequentially,
+uses a default minimum interval of 100 ms between requests (10 requests/second),
+and bounds hosts, HTTP requests, and per-request timeout. DNS lookups are
+paced separately and reported as `dns_queries`; they are bounded by the host
+limit, not included in the HTTP `requests` counter. Each host is capped at 64
+unique valid DNS addresses; malformed answers or truncation make the result
+partial. A caller may inject resolver, probe, and pacing callbacks for offline
+tests.
+
+The return value includes a typed asset graph and explicit
+`complete`/`completeness`/`termination_reasons` fields. Resolved hosts and
+authorized IPs are retained even when no HTTP service is open, preventing an
+empty service list from erasing known host inventory. A partial result must not
+be passed to removal analysis or committed as a successful snapshot.
+
+This adapter does not enqueue or execute durable runs, create baselines, commit
+snapshots, or schedule recurring collection. Those lifecycle operations remain
+an explicit follow-up; scheduled network collection stays disabled.
+
 ## Operational limits and non-goals
 
 - Lease ownership primitives are available, but no run scheduler, automatic retry, or collector execution is enabled.
