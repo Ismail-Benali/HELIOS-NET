@@ -50,9 +50,10 @@ def test_benchmark_cases_cover_pipeline_and_reliability_paths():
 
 
 def test_benchmark_json_output_contains_measurement_metadata(capsys):
-    assert benchmark.main(
+    result = benchmark.main(
         ["--assets", "2", "--cycles", "2", "--repeat", "1", "--json"]
-    ) == 0
+    )
+    assert result == 0
     document = json.loads(capsys.readouterr().out)
     assert document["benchmark"] == "helios-pipeline-performance-v1"
     assert document["workload"]["synthetic_only"] is True
