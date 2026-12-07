@@ -514,8 +514,11 @@ def test_temporal_projection_rejects_conflicting_replay_and_wrong_checkpoint(tmp
     assert loaded["sequence"] == 2
     assert loaded["complete"] is False
 
+    stale_store = MonitoringStore(tmp_path / "stale")
+    stale_store.create_baseline(first, scope=_scope())
+    stale_store.commit_cycle(second, diff, scope=_scope())
     with pytest.raises(ValueError, match="latest durable checkpoint"):
-        store.save_temporal_projection(
+        stale_store.save_temporal_projection(
             first, projection, complete=True, scope=_scope()
         )
 
