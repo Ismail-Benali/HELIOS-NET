@@ -185,8 +185,16 @@ class RiskScorer:
         )
         grouped: dict[tuple[str, int, str], list[dict[str, Any]]] = {}
         required = (
-            "id", "rule", "target", "port", "protocol", "score",
-            "severity", "confidence", "evidence_refs", "analysis_version",
+            "id",
+            "rule",
+            "target",
+            "port",
+            "protocol",
+            "score",
+            "severity",
+            "confidence",
+            "evidence_refs",
+            "analysis_version",
         )
         for anomaly in ordered_anomalies:
             if not isinstance(anomaly, dict):
@@ -214,9 +222,9 @@ class RiskScorer:
                 or protocol.strip().lower() not in {"tcp", "udp"}
             ):
                 continue
-            grouped.setdefault(
-                (target, port, protocol.strip().lower()), []
-            ).append(anomaly)
+            grouped.setdefault((target, port, protocol.strip().lower()), []).append(
+                anomaly
+            )
         return {key: tuple(records) for key, records in grouped.items()}
 
     def _anomaly_factors_from_candidates(
@@ -302,9 +310,7 @@ class RiskScorer:
         finding: dict[str, Any],
         *,
         anomaly_result: dict[str, Any] | None = None,
-        anomaly_index: dict[
-            tuple[str, int, str], tuple[dict[str, Any], ...]
-        ]
+        anomaly_index: dict[tuple[str, int, str], tuple[dict[str, Any], ...]]
         | None = None,
     ) -> RiskAssessment:
         if not isinstance(finding, dict):
@@ -344,7 +350,9 @@ class RiskScorer:
                 key = self._finding_endpoint_key(finding)
                 if key is not None:
                     factors.extend(
-                        self._anomaly_factors_from_candidates(anomaly_index.get(key, ()))
+                        self._anomaly_factors_from_candidates(
+                            anomaly_index.get(key, ())
+                        )
                     )
 
         # A bounded heuristic, not a calibrated probability.
@@ -372,7 +380,8 @@ class RiskScorer:
 
         anomalies = self._validate_anomaly_result(anomaly_result)
         has_endpoint = any(
-            isinstance(finding, dict) and self._finding_endpoint_key(finding) is not None
+            isinstance(finding, dict)
+            and self._finding_endpoint_key(finding) is not None
             for finding in batch
         )
         # Missing endpoint identity means no anomaly factor. Do not validate

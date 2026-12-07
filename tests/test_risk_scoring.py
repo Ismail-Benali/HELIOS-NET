@@ -245,14 +245,15 @@ def test_assess_all_batch_index_matches_repeated_single_assessments():
         score=35,
         evidence_refs=["ev-other-1"],
     )
-    payload = {"schema_version": "1.0", "anomalies": [third, second, first["anomalies"][0]]}
+    payload = {
+        "schema_version": "1.0",
+        "anomalies": [third, second, first["anomalies"][0]],
+    }
     expected = [
-        scorer.assess(finding, anomaly_result=payload).to_dict()
-        for finding in findings
+        scorer.assess(finding, anomaly_result=payload).to_dict() for finding in findings
     ]
     actual = [
-        item.to_dict()
-        for item in scorer.assess_all(findings, anomaly_result=payload)
+        item.to_dict() for item in scorer.assess_all(findings, anomaly_result=payload)
     ]
     assert actual == expected
 
