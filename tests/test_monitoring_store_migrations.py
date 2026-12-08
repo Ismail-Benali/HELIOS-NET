@@ -1,6 +1,6 @@
 """Schema migration and query-plan regression tests for SQLite alert ordering."""
 
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001
 
 import sqlite3
 
