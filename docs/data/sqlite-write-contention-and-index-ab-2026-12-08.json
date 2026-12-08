@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "source": {
+    "contention_run": "48062559796",
+    "runner": "GitHub Actions ubuntu-24.04",
+    "sqlite_journal_mode": "delete",
+    "sqlite_synchronous": 2,
+    "busy_timeout_ms": 5000,
+    "synthetic": true,
+    "network_access": false
+  },
+  "contention": [
+    {
+      "workers": 1,
+      "cycles_per_worker": 100,
+      "expected_committed_cycles": 100,
+      "actual_committed_cycles": 100,
+      "failures": 0,
+      "median_ms": 1.782798,
+      "p95_ms": 2.085974,
+      "mean_ms": 1.98733086,
+      "elapsed_ms": 221.978845,
+      "throughput_cycles_per_second": 450.4933792226912,
+      "database_bytes": 1024000
+    },
+    {
+      "workers": 2,
+      "cycles_per_worker": 100,
+      "expected_committed_cycles": 200,
+      "actual_committed_cycles": 200,
+      "failures": 0,
+      "median_ms": 1.8576795,
+      "p95_ms": 2.359351,
+      "mean_ms": 4.20013569,
+      "elapsed_ms": 480.301365,
+      "throughput_cycles_per_second": 416.40522924601726,
+      "database_bytes": 1970176
+    },
+    {
+      "workers": 4,
+      "cycles_per_worker": 100,
+      "expected_committed_cycles": 400,
+      "actual_committed_cycles": 400,
+      "failures": 0,
+      "median_ms": 1.8884205,
+      "p95_ms": 17.194438,
+      "mean_ms": 9.3561746175,
+      "elapsed_ms": 1317.58585,
+      "throughput_cycles_per_second": 303.58553106805147,
+      "database_bytes": 3854336
+    },
+    {
+      "workers": 8,
+      "cycles_per_worker": 100,
+      "expected_committed_cycles": 800,
+      "actual_committed_cycles": 800,
+      "failures": 0,
+      "median_ms": 1.7897835,
+      "p95_ms": 35.858583,
+      "mean_ms": 14.50858472,
+      "elapsed_ms": 1973.470868,
+      "throughput_cycles_per_second": 405.3771519874293,
+      "database_bytes": 7651328
+    }
+  ],
+  "alert_index_write_ab": {
+    "trials_per_index": 5,
+    "seed_rows": 10000,
+    "insert_rows": 1000,
+    "updated_rows": 11000,
+    "journal_mode": "delete",
+    "synchronous": 2,
+    "transaction_model": "one BEGIN IMMEDIATE transaction for inserts and one for updates",
+    "baseline": {
+      "insert_median_ms": 2.8693,
+      "update_median_ms": 23.122879,
+      "index_bytes_before_mutation_median": 237568,
+      "database_bytes_before_mutation_median": 2318336,
+      "database_bytes_after_mutation_median": 2568192
+    },
+    "candidate": {
+      "insert_median_ms": 3.361683,
+      "update_median_ms": 25.867294,
+      "index_bytes_before_mutation_median": 618496,
+      "database_bytes_before_mutation_median": 2699264,
+      "database_bytes_after_mutation_median": 3018752
+    },
+    "candidate_delta_percent": {
+      "insert_median": 17.160387550970626,
+      "update_median": 11.868829136717785,
+      "database_bytes_before_mutation": 16.43109540636043,
+      "database_bytes_after_mutation": 17.543859649122815
+    },
+    "index_size_ratio": 2.603448275862069
+  },
+  "caveats": [
+    "Synthetic offline benchmark, not a production guarantee.",
+    "One prior eight-worker database-is-locked event was not reproduced in the latest successful run.",
+    "Thread-based local filesystem test does not model multiple processes or long-running readers.",
+    "Write A/B uses batched insert and full-table update phases; mixed production read/write ratios are unknown."
+  ]
+}
