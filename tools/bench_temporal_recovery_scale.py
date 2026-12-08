@@ -112,73 +112,76 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
     )
     previous = first
 
-    tracemalloc.start()
-    try:
-        for sequence in range(2, cycles + 1):
-            current = _snapshot(sequence, scope)
-            expected_evidence_ids.add(
-                Evidence(
-                    source="synthetic-temporal-benchmark",
-                    observed_at=current["observed_at"],
-                    reference=f"cycle:{sequence}",
-                    attributes={"sequence": sequence},
-                ).evidence_id
-            )
-            diff = compare_snapshots(previous, current, scope=scope)
-            store.commit_cycle(current, diff, scope=scope)
-            timeline.ingest(current, complete=True, scope=scope)
-            projection = timeline.to_dict()
-            _, elapsed = _timed(
-                lambda current=current, projection=projection: (
-                    store.save_temporal_projection(
-                        current, projection, complete=True, scope=scope
-                    )
+    for sequence in range(2, cycles + 1):
+        current = _snapshot(sequence, scope)
+        expected_evidence_ids.add(
+            Evidence(
+                source="synthetic-temporal-benchmark",
+                observed_at=current["observed_at"],
+                reference=f"cycle:{sequence}",
+                attributes={"sequence": sequence},
+            ).evidence_id
+        )
+        diff = compare_snapshots(previous, current, scope=scope)
+        store.commit_cycle(current, diff, scope=scope)
+        timeline.ingest(current, complete=True, scope=scope)
+        projection = timeline.to_dict()
+        _, elapsed = _timed(
+            lambda current=current, projection=projection: (
+                store.save_temporal_projection(
+                    current, projection, complete=True, scope=scope
                 )
             )
-            save_samples.append(elapsed)
-            previous = current
-
-        # Measure the durable ledger load and full verification/replay separately.
-        load_samples: list[float] = []
-        replay_samples: list[float] = []
-        decode_samples: list[float] = []
-        expected_projection = timeline.to_dict()
-        projection_json = json.dumps(
-            expected_projection,
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-            allow_nan=False,
         )
-        for _ in range(REPEATS):
-            ledger, elapsed = _timed(
-                lambda: store.load_temporal_recovery_records(MONITORING_ID, scope=scope)
-            )
-            load_samples.append(elapsed)
-            _, elapsed = _timed(lambda: json.loads(projection_json))
-            decode_samples.append(elapsed)
-            recovered, elapsed = _timed(
-                lambda: recover_temporal_graph(store, MONITORING_ID, scope=scope)
-            )
-            replay_samples.append(elapsed)
-            if recovered["projection"] != expected_projection:
-                raise AssertionError("recovered projection differs from source graph")
-            if recovered["records_replayed"] != cycles:
-                raise AssertionError("recovery record count differs from cycle count")
-            if recovered["sequence"] != cycles:
-                raise AssertionError("recovered sequence does not reach checkpoint")
-            if len(ledger["records"]) != cycles:
-                raise AssertionError("loaded record count differs from cycle count")
-            sequences = [record["snapshot"]["sequence"] for record in ledger["records"]]
-            if sequences != list(range(1, cycles + 1)):
-                raise AssertionError("recovery records are not contiguous and ordered")
-            recovered_evidence_ids = {
-                evidence_id
-                for subject in recovered["projection"]["subjects"]
-                for evidence_id in subject["evidence_ids"]
-            }
-            if not expected_evidence_ids.issubset(recovered_evidence_ids):
-                raise AssertionError("recovered temporal graph lost evidence identity")
+        save_samples.append(elapsed)
+        previous = current
+
+    # Keep wall-clock timings free of tracemalloc instrumentation overhead.
+    load_samples: list[float] = []
+    replay_samples: list[float] = []
+    decode_samples: list[float] = []
+    expected_projection = timeline.to_dict()
+    projection_json = json.dumps(
+        expected_projection,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    for _ in range(REPEATS):
+        ledger, elapsed = _timed(
+            lambda: store.load_temporal_recovery_records(MONITORING_ID, scope=scope)
+        )
+        load_samples.append(elapsed)
+        _, elapsed = _timed(lambda: json.loads(projection_json))
+        decode_samples.append(elapsed)
+        recovered, elapsed = _timed(
+            lambda: recover_temporal_graph(store, MONITORING_ID, scope=scope)
+        )
+        replay_samples.append(elapsed)
+        if recovered["projection"] != expected_projection:
+            raise AssertionError("recovered projection differs from source graph")
+        if recovered["records_replayed"] != cycles:
+            raise AssertionError("recovery record count differs from cycle count")
+        if recovered["sequence"] != cycles:
+            raise AssertionError("recovered sequence does not reach checkpoint")
+        if len(ledger["records"]) != cycles:
+            raise AssertionError("loaded record count differs from cycle count")
+        sequences = [record["snapshot"]["sequence"] for record in ledger["records"]]
+        if sequences != list(range(1, cycles + 1)):
+            raise AssertionError("recovery records are not contiguous and ordered")
+        recovered_evidence_ids = {
+            evidence_id
+            for subject in recovered["projection"]["subjects"]
+            for evidence_id in subject["evidence_ids"]
+        }
+        if not expected_evidence_ids.issubset(recovered_evidence_ids):
+            raise AssertionError("recovered temporal graph lost evidence identity")
+
+    # Measure peak allocations in a separate pass so it cannot distort latency.
+    tracemalloc.start()
+    try:
+        recover_temporal_graph(store, MONITORING_ID, scope=scope)
         _, peak_bytes = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
