@@ -7,8 +7,10 @@ on:
       - "engine/temporal_graph*.py"
       - "tools/bench_sqlite_persistence.py"
       - "tools/bench_sqlite_write_contention.py"
+      - "tools/bench_sqlite_alert_index_write.py"
       - "tests/test_sqlite_persistence_benchmark.py"
       - "tests/test_sqlite_write_contention_benchmark.py"
+      - "tests/test_sqlite_alert_index_write_benchmark.py"
       - ".github/workflows/sqlite-persistence-benchmark.yml"
   workflow_dispatch:
 
@@ -30,6 +32,9 @@ jobs:
       - name: Run real-store write-contention benchmark
         run: |
           python tools/bench_sqlite_write_contention.py --workers 1,2,4,8 --cycles 100 --output sqlite-write-contention.json
+      - name: Run alert-index write-cost A/B benchmark
+        run: |
+          python tools/bench_sqlite_alert_index_write.py --seed-rows 10000 --insert-rows 1000 --trials 5 --output sqlite-alert-index-write-ab.json
       - name: Upload baseline artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -37,5 +42,6 @@ jobs:
           path: |
             sqlite-persistence-baseline.json
             sqlite-write-contention.json
+            sqlite-alert-index-write-ab.json
           if-no-files-found: error
           retention-days: 30
