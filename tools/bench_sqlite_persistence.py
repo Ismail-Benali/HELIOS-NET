@@ -121,8 +121,10 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
             timeline.ingest(current, complete=True, scope=scope)
             projection = timeline.to_dict()
             _, elapsed = _timed(
-                lambda current=current, projection=projection: store.save_temporal_projection(
-                    current, projection, complete=True, scope=scope
+                lambda current=current, projection=projection: (
+                    store.save_temporal_projection(
+                        current, projection, complete=True, scope=scope
+                    )
                 )
             )
             projection_samples.append(elapsed)
@@ -150,9 +152,9 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
         synchronous = connection.execute("PRAGMA synchronous").fetchone()[0]
         page_size = connection.execute("PRAGMA page_size").fetchone()[0]
         page_count = connection.execute("PRAGMA page_count").fetchone()[0]
-        wal_autocheckpoint = connection.execute(
-            "PRAGMA wal_autocheckpoint"
-        ).fetchone()[0]
+        wal_autocheckpoint = connection.execute("PRAGMA wal_autocheckpoint").fetchone()[
+            0
+        ]
 
     database_bytes = store.database_size_bytes()
     wal_path = Path(f"{store.db_path}-wal")
