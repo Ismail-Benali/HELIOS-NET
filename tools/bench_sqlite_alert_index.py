@@ -61,8 +61,14 @@ def run_benchmark(
         ("rounds", rounds, 5, 10_000),
         ("limit", limit, 1, 1000),
     ):
-        if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
-            raise ValueError(f"{name} must be an integer between {minimum} and {maximum}")
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or not minimum <= value <= maximum
+        ):
+            raise ValueError(
+                f"{name} must be an integer between {minimum} and {maximum}"
+            )
 
     path = Path(database_path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -147,7 +153,10 @@ def run_benchmark(
             order = (
                 ((_BASELINE_INDEX, baseline_sql), (_CANDIDATE_INDEX, candidate_sql))
                 if iteration % 2 == 0
-                else ((_CANDIDATE_INDEX, candidate_sql), (_BASELINE_INDEX, baseline_sql))
+                else (
+                    (_CANDIDATE_INDEX, candidate_sql),
+                    (_BASELINE_INDEX, baseline_sql),
+                )
             )
             for index_name, sql in order:
                 started = time.perf_counter_ns()
