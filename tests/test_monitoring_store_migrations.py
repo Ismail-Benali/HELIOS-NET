@@ -38,11 +38,7 @@ def test_alert_index_covers_full_deterministic_ordering(tmp_path):
             "PRAGMA index_xinfo('idx_alerts_recent_v2')"
         ).fetchall()
 
-    key_columns = [
-        (row[2], row[3])
-        for row in index_columns
-        if row[5] == 1
-    ]
+    key_columns = [(row[2], row[3]) for row in index_columns if row[5] == 1]
     assert key_columns == [
         ("monitoring_id", 0),
         ("last_seen_sequence", 1),
@@ -111,8 +107,7 @@ def test_schema_v3_migrates_recent_alert_index_without_data_loss(tmp_path):
             )
         }
         retained_alert = connection.execute(
-            "SELECT alert_id, occurrence_count FROM alerts "
-            "WHERE monitoring_id = ?",
+            "SELECT alert_id, occurrence_count FROM alerts WHERE monitoring_id = ?",
             ("migration-fixture",),
         ).fetchone()
 
