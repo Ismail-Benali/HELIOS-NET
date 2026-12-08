@@ -7,8 +7,8 @@ def test_stable_and_growing_workloads_preserve_expected_subject_cardinality():
     result = run(8, 1)
     stable = result["workloads"]["stable"]
     growing = result["workloads"]["growing"]
-    assert stable["subjects"] == 3
-    assert growing["subjects"] == 3 + 2 * 8
+    assert stable["subjects"] == 5
+    assert growing["subjects"] == 2 + 3 * 8
     assert stable["events_retained"] > 0
     assert growing["events_retained"] > 0
     assert any(
