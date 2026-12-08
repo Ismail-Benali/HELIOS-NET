@@ -59,11 +59,29 @@
       },
       "median_speedup": 1.191093577110018,
       "median_latency_reduction_percent": 16.04354022071661
+    },
+    {
+      "workflow_run_id": 47961924016,
+      "artifact_id": 16124036238,
+      "baseline": {
+        "median_ms": 0.14912,
+        "p95_ms": 0.169801,
+        "mean_ms": 0.15238358,
+        "samples": 100
+      },
+      "candidate": {
+        "median_ms": 0.123447,
+        "p95_ms": 0.138845,
+        "mean_ms": 0.12634956,
+        "samples": 100
+      },
+      "median_speedup": 1.207967791845893,
+      "median_latency_reduction_percent": 17.216335836909856
     }
   ],
   "interpretation": {
-    "median_speedup_range": "1.17x–1.19x across two same-runner-class CI runs",
-    "median_latency_reduction_range_percent": "14.78–16.04",
+    "median_speedup_range": "1.17x–1.21x across three same-runner-class CI runs",
+    "median_latency_reduction_range_percent": "14.78–17.22",
     "latency_claim_scope": "query-only synthetic microbenchmark"
   },
   "limitations": [
