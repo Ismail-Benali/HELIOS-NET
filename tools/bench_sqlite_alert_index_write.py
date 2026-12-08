@@ -88,7 +88,11 @@ def _create_database(path: Path, index_kind: str, seed_rows: int) -> dict[str, A
         try:
             row = connection.execute(
                 "SELECT SUM(pgsize) FROM dbstat WHERE name = ?",
-                ("idx_alerts_recent" if index_kind == "baseline" else "idx_alerts_recent_v2",),
+                (
+                    "idx_alerts_recent"
+                    if index_kind == "baseline"
+                    else "idx_alerts_recent_v2",
+                ),
             ).fetchone()
             index_bytes = row[0] if row else None
         except sqlite3.OperationalError:
@@ -186,14 +190,24 @@ def run_benchmark(
         ("insert_rows", insert_rows, 1, 100_000),
         ("trials", trials, 3, 25),
     ):
-        if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
-            raise ValueError(f"{name} must be an integer between {minimum} and {maximum}")
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or not minimum <= value <= maximum
+        ):
+            raise ValueError(
+                f"{name} must be an integer between {minimum} and {maximum}"
+            )
 
     root = Path(data_dir)
     root.mkdir(parents=True, exist_ok=True)
     results: dict[str, list[dict[str, Any]]] = {"baseline": [], "candidate": []}
     for trial in range(trials):
-        order = ("baseline", "candidate") if trial % 2 == 0 else ("candidate", "baseline")
+        order = (
+            ("baseline", "candidate")
+            if trial % 2 == 0
+            else ("candidate", "baseline")
+        )
         for index_kind in order:
             path = root / f"{index_kind}-{trial}.sqlite3"
             if path.exists():
@@ -217,7 +231,10 @@ def run_benchmark(
                 statistics.median(
                     [item["index_bytes_before_mutation"] for item in samples]
                 )
-                if all(item["index_bytes_before_mutation"] is not None for item in samples)
+                if all(
+                    item["index_bytes_before_mutation"] is not None
+                    for item in samples
+                )
                 else None
             ),
         }
@@ -230,7 +247,9 @@ def run_benchmark(
             "seed_rows": seed_rows,
             "insert_rows_per_trial": insert_rows,
             "trials_per_index": trials,
-            "transaction_model": "one explicit IMMEDIATE transaction per mutation phase",
+            "transaction_model": (
+                "one explicit IMMEDIATE transaction per mutation phase"
+            ),
             "durability": "synchronous=FULL",
             "journal_mode": "DELETE",
         },
@@ -240,7 +259,10 @@ def run_benchmark(
             "Synthetic local SQLite workload; not a production guarantee.",
             "Setup and seed insertion are excluded from measured mutation latency.",
             "Insert and update phases each use a single batch transaction.",
-            "Does not model concurrent readers, multiple writer processes or filesystem variance.",
+            (
+                "Does not model concurrent readers, multiple writer processes "
+                "or filesystem variance."
+            ),
         ],
     }
 
