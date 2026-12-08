@@ -20,7 +20,10 @@ def test_alert_index_write_benchmark_preserves_rows_and_settings(tmp_path):
             assert trial["final_rows"] == 110
             assert trial["inserted_rows"] == 10
             assert trial["updated_rows"] == 110
-            assert trial["database_bytes_after_mutation"] >= trial["database_bytes_before_mutation"]
+            assert (
+                trial["database_bytes_after_mutation"]
+                >= trial["database_bytes_before_mutation"]
+            )
         assert result["summaries"][index_kind]["insert_latency"]["samples"] == 3
         assert result["summaries"][index_kind]["update_latency"]["samples"] == 3
 
@@ -33,6 +36,8 @@ def test_alert_index_write_benchmark_preserves_rows_and_settings(tmp_path):
         ({"trials": 2}, "trials"),
     ],
 )
-def test_alert_index_write_benchmark_rejects_invalid_parameters(tmp_path, kwargs, message):
+def test_alert_index_write_benchmark_rejects_invalid_parameters(
+    tmp_path, kwargs, message
+):
     with pytest.raises(ValueError, match=message):
         run_benchmark(tmp_path / "invalid", **kwargs)
