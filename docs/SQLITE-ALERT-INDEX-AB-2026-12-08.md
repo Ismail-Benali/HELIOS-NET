@@ -2,7 +2,7 @@
 
 ## Executive result
 
-The candidate covering index removes SQLite's temporary sort for the existing deterministic alert ordering and preserves the exact 100 returned rows. In this single-run synthetic microbenchmark, median query latency decreased from **0.1572 ms** to **0.1340 ms** (**14.78% lower**, **1.17×** speedup). P95 decreased from **0.1709 ms** to **0.1413 ms**.
+The candidate covering index removes SQLite's temporary sort for the existing deterministic alert ordering and preserves the exact 100 returned rows. Across two CI runs on the same runner class (SQLite 3.45.1), the candidate delivered **1.17×–1.19× median query speedup**, or **14.78%–16.04% lower median latency**.
 
 This is a query-level result, not an end-to-end monitoring performance claim.
 
@@ -14,15 +14,18 @@ This is a query-level result, not an end-to-end monitoring performance claim.
 - Both index plans queried the same table and SQLite connection; execution order alternated between rounds.
 - Exact ordered-result parity was checked before timing.
 - No network access or production data.
+- Two CI runs were kept separate rather than pooling samples. They used the same runner class, not a guaranteed identical physical host.
 
 ## Results
 
-| Metric | Existing index | Covering index |
-|---|---:|---:|
-| Median | 0.157215 ms | 0.133977 ms |
-| P95 | 0.170874 ms | 0.141258 ms |
-| Mean | 0.159300 ms | 0.135239 ms |
-| Samples | 100 | 100 |
+| Run | Index | Median | P95 | Mean |
+|---|---|---:|---:|---:|
+| #47961487944 | Existing | 0.157215 ms | 0.170874 ms | 0.159300 ms |
+| #47961487944 | Covering | 0.133977 ms | 0.141258 ms | 0.135239 ms |
+| #47961742844 | Existing | 0.102802 ms | 0.109052 ms | 0.103924 ms |
+| #47961742844 | Covering | 0.086309 ms | 0.092143 ms | 0.087003 ms |
+
+<text>Median latency reduction: 14.78% in run #47961487944 and 16.04% in run #47961742844. Both runs returned the same 100 rows in identical order for both index definitions.</text>
 
 ![Median recent-alert query latency A/B](assets/performance/sqlite-alert-index-ab.svg)
 
@@ -49,11 +52,11 @@ The new key order is `(monitoring_id ASC, last_seen_sequence DESC, alert_id ASC)
 - The schema migration changes only the recent-alert index; it does not rewrite or delete alert rows.
 - The added `alert_id` key increases index key width. Index size, write amplification, and insert/update cost have not yet been measured.
 - The benchmark uses a warm connection/cache and excludes connection setup, index construction, durable writes, fsync, and concurrent writers.
-- One CI run is not enough to establish production-level gains.
+- Two same-runner-class CI runs support repeatability of the relative result, but do not establish production-level gains.
 
 ## Next validation
 
-1. Run the migration tests against a version-3 database and verify persisted alerts remain intact.
+1. Run migration tests against a version-3 database and verify persisted alerts remain intact.
 2. Confirm the complete test suite on Windows and Ubuntu.
 3. Measure index size and alert write/update cost before accepting the read-side trade-off.
 4. Retain `synchronous=FULL` and current transaction boundaries.
@@ -62,12 +65,12 @@ The new key order is `(monitoring_id ASC, last_seen_sequence DESC, alert_id ASC)
 
 # Résumé français
 
-L'index couvrant supprime le tri temporaire de SQLite pour l'ordre déterministe des alertes et conserve exactement les 100 lignes retournées. Sur un jeu synthétique de 10 000 alertes, la latence médiane passe de **0,1572 ms** à **0,1340 ms**, soit une baisse de **14,78 %** (accélération de **1,17×**). Le p95 passe de 0,1709 ms à 0,1413 ms.
+L'index couvrant supprime le tri temporaire de SQLite pour l'ordre déterministe des alertes et conserve exactement les 100 lignes retournées. Sur deux exécutions CI avec la même classe de runner (SQLite 3.45.1), le gain médian est de **1,17× à 1,19×**, soit une réduction de latence de **14,78 % à 16,04 %**.
 
-Cette mesure porte uniquement sur l'exécution de la requête et la récupération des résultats, avec une connexion/cache chaud. Elle n'inclut ni les écritures durables, ni le coût de construction et de stockage de l'index, ni la concurrence. Le résultat ne représente donc pas une garantie de performance en production.
+Les deux mesures utilisent 10 000 alertes synthétiques, 100 répétitions par index et une connexion SQLite chaude. Elles mesurent uniquement l'exécution de la requête et la récupération des résultats. Elles n'incluent ni les écritures durables, ni le coût de stockage de l'index, ni la concurrence. Il ne s'agit pas d'une garantie de performance en production.
 
 # English summary
 
-The covering index removes SQLite's temporary sort for deterministic alert ordering and returns the exact same 100 rows. On a synthetic 10,000-alert dataset, median query latency fell from **0.1572 ms** to **0.1340 ms**, a **14.78% reduction** (**1.17×** speedup). P95 fell from 0.1709 ms to 0.1413 ms.
+The covering index removes SQLite's temporary sort for deterministic alert ordering and preserves the exact same 100 rows. Across two CI runs on the same runner class (SQLite 3.45.1), median query speedup was **1.17×–1.19×**, corresponding to a **14.78%–16.04% median latency reduction**.
 
-This measures query execution and result fetching only, with a warm connection/cache. It excludes durable writes, index build/storage cost, and concurrent writers. It is not an end-to-end or production performance guarantee.
+Both runs used 10,000 synthetic alerts, 100 repetitions per index, and a warm SQLite connection. They measure query execution and result fetching only. Durable writes, index storage cost, and concurrent writers are excluded. This is not a production performance guarantee.
