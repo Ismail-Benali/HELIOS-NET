@@ -1,0 +1,58 @@
+name: RiskScorer Scale Benchmark
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "engine/risk.py"
+      - "tools/bench_risk_scaling.py"
+      - "tests/test_risk_benchmark.py"
+      - ".github/workflows/risk-scorer-scale.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: risk-scorer-scale-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scale-benchmark:
+    name: RiskScorer 1k / 5k / 10k A-B
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install runtime and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pytest
+
+      - name: Validate benchmark fixtures
+        run: python -m pytest tests/test_risk_benchmark.py -q
+
+      - name: Run scale A/B benchmark
+        run: |
+          python tools/bench_risk_scaling.py --repeat 3 --json \
+            --output "$RUNNER_TEMP/risk-scorer-scale.json"
+
+      - name: Preserve scale benchmark report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: helios-risk-scorer-scale
+          path: ${{ runner.temp }}/risk-scorer-scale.json
+          if-no-files-found: warn

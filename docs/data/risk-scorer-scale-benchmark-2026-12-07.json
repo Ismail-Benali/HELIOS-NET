@@ -1,0 +1,113 @@
+{
+  "schema_version": "1.0",
+  "benchmark": "helios-risk-scorer-scale-v1",
+  "measured_at_utc": "2026-12-07T23:04:41.960740+00:00",
+  "source": {
+    "workflow_run_id": 47939331013,
+    "workflow_url": "https://github.com/Ismail-Benali/HELIOS-NET/actions/runs/47939331013",
+    "artifact_id": 16113519154,
+    "artifact_sha256": "cfb9f8075bb51e62308841cd3b571925a4e3afb96f544752cedbc2d7f6726c77",
+    "measured_commit": "054b2c66c52ca39614d34bae887cae5cf8ce9296"
+  },
+  "host": {
+    "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+    "python": "3.12.16",
+    "machine": "x86_64",
+    "processor": "x86_64",
+    "cpu_count": 4
+  },
+  "methodology": {
+    "warmups_per_path": 1,
+    "measured_repetitions": 3,
+    "statistics": "median and nearest-rank p95",
+    "memory": "separate tracemalloc run; excluded from latency/CPU samples; excludes native allocations and process RSS",
+    "network_io": false,
+    "synthetic_only": true,
+    "scope": "example.test only; no DNS, sockets, probing, or external requests",
+    "anomaly_density": "Fixed 250 anomaly records per profile; first 250 findings match and remaining findings are valid unmatched endpoints.",
+    "parity": "Full serialized RiskAssessment equality checked before timing."
+  },
+  "profiles": [
+    {
+      "findings": 1000,
+      "anomaly_records": 250,
+      "matched_findings": 250,
+      "unmatched_findings": 750,
+      "output_parity": true,
+      "baseline": {
+        "path": "repeated_single_assess_baseline",
+        "runs": 3,
+        "median_wall_ms": 2452.919,
+        "p95_wall_ms": 2468.611,
+        "median_cpu_ms": 2452.759,
+        "peak_traced_memory_bytes": 97093,
+        "throughput_findings_per_second": 407.68
+      },
+      "batch": {
+        "path": "batch_indexed",
+        "runs": 3,
+        "median_wall_ms": 16.195,
+        "p95_wall_ms": 16.762,
+        "median_cpu_ms": 16.192,
+        "peak_traced_memory_bytes": 642551,
+        "throughput_findings_per_second": 61747.32
+      },
+      "speedup": 151.46,
+      "latency_reduction_percent": 99.34
+    },
+    {
+      "findings": 5000,
+      "anomaly_records": 250,
+      "matched_findings": 250,
+      "unmatched_findings": 4750,
+      "output_parity": true,
+      "baseline": {
+        "path": "repeated_single_assess_baseline",
+        "runs": 3,
+        "median_wall_ms": 12386.762,
+        "p95_wall_ms": 12405.97,
+        "median_cpu_ms": 12385.904,
+        "peak_traced_memory_bytes": 97093,
+        "throughput_findings_per_second": 403.66
+      },
+      "batch": {
+        "path": "batch_indexed",
+        "runs": 3,
+        "median_wall_ms": 68.26,
+        "p95_wall_ms": 74.741,
+        "median_cpu_ms": 68.246,
+        "peak_traced_memory_bytes": 3007623,
+        "throughput_findings_per_second": 73249.85
+      },
+      "speedup": 181.46,
+      "latency_reduction_percent": 99.45
+    },
+    {
+      "findings": 10000,
+      "anomaly_records": 250,
+      "matched_findings": 250,
+      "unmatched_findings": 9750,
+      "output_parity": true,
+      "baseline": {
+        "path": "repeated_single_assess_baseline",
+        "runs": 3,
+        "median_wall_ms": 24504.534,
+        "p95_wall_ms": 24506.338,
+        "median_cpu_ms": 24502.877,
+        "peak_traced_memory_bytes": 97093,
+        "throughput_findings_per_second": 408.09
+      },
+      "batch": {
+        "path": "batch_indexed",
+        "runs": 3,
+        "median_wall_ms": 143.642,
+        "p95_wall_ms": 149.124,
+        "median_cpu_ms": 143.569,
+        "peak_traced_memory_bytes": 6047399,
+        "throughput_findings_per_second": 69617.67
+      },
+      "speedup": 170.59,
+      "latency_reduction_percent": 99.41
+    }
+  ]
+}
