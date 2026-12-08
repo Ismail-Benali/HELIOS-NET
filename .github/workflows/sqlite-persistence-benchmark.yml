@@ -6,7 +6,9 @@ on:
       - "engine/monitoring*.py"
       - "engine/temporal_graph*.py"
       - "tools/bench_sqlite_persistence.py"
+      - "tools/bench_sqlite_write_contention.py"
       - "tests/test_sqlite_persistence_benchmark.py"
+      - "tests/test_sqlite_write_contention_benchmark.py"
       - ".github/workflows/sqlite-persistence-benchmark.yml"
   workflow_dispatch:
 
@@ -25,10 +27,15 @@ jobs:
       - name: Run offline SQLite baseline
         run: |
           python tools/bench_sqlite_persistence.py --cycles 50 --output sqlite-persistence-baseline.json
-      - name: Upload baseline artifact
+      - name: Run real-store write-contention benchmark
+        run: |
+          python tools/bench_sqlite_write_contention.py --workers 1,2,4,8 --cycles 10 --output sqlite-write-contention.json
+      - name: Upload baseline artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: helios-sqlite-persistence-baseline
-          path: sqlite-persistence-baseline.json
+          name: helios-sqlite-persistence-baselines
+          path: |
+            sqlite-persistence-baseline.json
+            sqlite-write-contention.json
           if-no-files-found: error
           retention-days: 30
