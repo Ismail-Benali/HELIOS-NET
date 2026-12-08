@@ -11,6 +11,9 @@ on:
       - "tests/test_sqlite_persistence_benchmark.py"
       - "tests/test_sqlite_write_contention_benchmark.py"
       - "tests/test_sqlite_alert_index_write_benchmark.py"
+      - "docs/SQLITE-WRITE-CONTENTION-AND-INDEX-WRITE-AB-2026-12-08.md"
+      - "docs/data/sqlite-write-contention-and-index-ab-2026-12-08.json"
+      - "docs/assets/performance/sqlite-alert-index-write-ab.svg"
       - ".github/workflows/sqlite-persistence-benchmark.yml"
   workflow_dispatch:
 
