@@ -200,8 +200,8 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
         )
         replay_samples.append(elapsed)
         rebuilt, elapsed = _timed(
-            lambda: _rebuild_projection(
-                ledger["records"], expected_projection["limits"], scope
+            lambda records=ledger["records"], limits=expected_projection["limits"]: (
+                _rebuild_projection(records, limits, scope)
             )
         )
         rebuild_samples.append(elapsed)
