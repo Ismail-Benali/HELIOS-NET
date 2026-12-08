@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="430" viewBox="0 0 900 430" role="img" aria-label="Alert index write and storage A/B results">
+<rect width="900" height="430" fill="#fff"/>
+<text x="28" y="32" font-family="Arial" font-size="20" font-weight="bold" fill="#172033">Alert index write and storage A/B</text>
+<text x="28" y="58" font-family="Arial" font-size="12" fill="#64748b">Five alternating trials · 10k seeded rows · 1k inserts · 11k row updates · synchronous=FULL</text>
+<g font-family="Arial" font-size="13" fill="#334155">
+<text x="28" y="105" font-weight="bold">Median mutation latency (ms)</text>
+<text x="28" y="145">Insert · Existing</text><text x="28" y="177">Insert · Candidate</text>
+<text x="28" y="225">Update · Existing</text><text x="28" y="257">Update · Candidate</text>
+</g>
+<g fill="#64748b"><rect x="190" y="130" width="34" height="20" rx="4"/><rect x="190" y="210" width="277" height="20" rx="4"/></g>
+<g fill="#0f766e"><rect x="190" y="162" width="40" height="20" rx="4"/><rect x="190" y="242" width="310" height="20" rx="4"/></g>
+<g font-family="Arial" font-size="12" fill="#172033"><text x="234" y="145">2.869</text><text x="240" y="177">3.362</text><text x="477" y="225">23.123</text><text x="510" y="257">25.867</text></g>
+<text x="28" y="310" font-family="Arial" font-size="13" font-weight="bold" fill="#334155">Index storage before mutation</text>
+<g font-family="Arial" font-size="12" fill="#334155"><text x="28" y="344">Existing</text><text x="28" y="378">Candidate</text></g>
+<rect x="190" y="330" width="116" height="18" rx="4" fill="#64748b"/>
+<rect x="190" y="364" width="303" height="18" rx="4" fill="#0f766e"/>
+<g font-family="Arial" font-size="12" fill="#172033"><text x="316" y="344">237,568 B</text><text x="503" y="378">618,496 B · 2.60×</text></g>
+<text x="28" y="416" font-family="Arial" font-size="11" fill="#64748b">Database size +16.4% before mutation · synthetic SQLite microbenchmark · not a production guarantee</text>
+</svg>
