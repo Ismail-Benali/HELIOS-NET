@@ -25,7 +25,7 @@ jobs:
       - name: Run profiler tests
         run: python -m pytest -q tests/test_temporal_reconciliation.py tests/test_temporal_graph.py
       - name: Profile stable and growing subject populations
-        run: python tools/bench_temporal_reconciliation.py --cycles 50,250,500 --repeats 5 --output temporal-reconciliation-profile.json
+        run: PYTHONPATH=. python tools/bench_temporal_reconciliation.py --cycles 50,250,500 --repeats 5 --output temporal-reconciliation-profile.json
       - uses: actions/upload-artifact@v4
         with:
           name: temporal-reconciliation-profile
