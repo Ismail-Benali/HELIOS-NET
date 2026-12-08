@@ -7,7 +7,6 @@ import cProfile
 import json
 import pstats
 import statistics
-import tempfile
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
