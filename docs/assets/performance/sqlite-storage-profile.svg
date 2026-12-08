@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="260" viewBox="0 0 900 260" role="img" aria-label="SQLite storage profile">
+<rect width="900" height="260" fill="#fff"/>
+<text x="28" y="30" font-family="Arial" font-size="18" font-weight="bold" fill="#172033">SQLite storage profile</text>
+<g font-family="Arial" font-size="13" fill="#526078"><text x="28" y="88">Database</text><text x="28" y="143">WAL</text><text x="28" y="198">SHM</text></g>
+<g fill="#7c3aed"><rect x="160" y="67" width="620" height="27" rx="4"/><rect x="160" y="122" width="2" height="27" rx="1"/><rect x="160" y="177" width="2" height="27" rx="1"/></g>
+<g font-family="Arial" font-size="13" fill="#172033"><text x="792" y="87">917,504 B</text><text x="175" y="142">0 B</text><text x="175" y="197">0 B</text></g>
+<text x="28" y="238" font-family="Arial" font-size="11" fill="#64748b">journal_mode=DELETE; synchronous=FULL; 224 pages × 4,096 bytes.</text>
+</svg>
