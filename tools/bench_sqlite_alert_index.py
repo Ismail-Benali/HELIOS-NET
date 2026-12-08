@@ -47,9 +47,7 @@ def _summary(samples: list[float]) -> dict[str, float | int]:
 def _plan(connection: sqlite3.Connection, sql: str, limit: int) -> list[str]:
     return [
         row[3]
-        for row in connection.execute(
-            f"EXPLAIN QUERY PLAN {sql}", ("benchmark", limit)
-        )
+        for row in connection.execute(f"EXPLAIN QUERY PLAN {sql}", ("benchmark", limit))
     ]
 
 
