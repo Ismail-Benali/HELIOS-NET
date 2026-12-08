@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "run": {
+    "workflow_run_id": 47961487944,
+    "artifact_id": 16124225526,
+    "runner": "GitHub Actions ubuntu-24.04",
+    "sqlite": "3.45.1",
+    "rows": 10000,
+    "rounds_per_index": 100,
+    "result_limit": 100,
+    "network_access": false,
+    "synthetic": true
+  },
+  "parity": {
+    "identical_ordered_rows": true,
+    "returned_rows": 100
+  },
+  "baseline_index": {
+    "name": "idx_alerts_recent",
+    "columns": [
+      "monitoring_id ASC",
+      "last_seen_sequence DESC"
+    ],
+    "median_ms": 0.157215,
+    "p95_ms": 0.170874,
+    "mean_ms": 0.15929977,
+    "samples": 100,
+    "query_plan": [
+      "SEARCH alerts USING INDEX idx_alerts_recent (monitoring_id=?)",
+      "USE TEMP B-TREE FOR RIGHT PART OF ORDER BY"
+    ]
+  },
+  "candidate_index": {
+    "name": "idx_alerts_recent_v2",
+    "columns": [
+      "monitoring_id ASC",
+      "last_seen_sequence DESC",
+      "alert_id ASC"
+    ],
+    "median_ms": 0.1339765,
+    "p95_ms": 0.141258,
+    "mean_ms": 0.13523864,
+    "samples": 100,
+    "query_plan": [
+      "SEARCH alerts USING INDEX idx_alerts_recent_v2 (monitoring_id=?)"
+    ]
+  },
+  "comparison": {
+    "median_speedup": 1.1734520606225718,
+    "median_latency_reduction_percent": 14.781350380052793,
+    "p95_latency_reduction_percent": 17.3329
+  },
+  "limitations": [
+    "One CI run on one runner class.",
+    "Synthetic 10,000-row dataset with a hot SQLite connection/cache.",
+    "Measures SELECT execution and fetch only; excludes connection setup, index build cost, write amplification, disk sync, and concurrent writers.",
+    "Index storage overhead was not separately measured.",
+    "This microbenchmark does not establish end-to-end monitoring latency or production performance."
+  ]
+}
