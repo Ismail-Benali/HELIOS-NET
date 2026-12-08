@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-labelledby="title desc">
+<title id="title">Temporal projection and recovery scaling</title>
+<desc id="desc">Log-scale median latency at 50, 250 and 500 cycles, plus database size, peak Python allocations and projection JSON size.</desc>
+<rect width="1200" height="720" fill="#fff"/>
+<text x="48" y="42" font-family="Arial,sans-serif" font-size="25" font-weight="700" fill="#172033">Temporal projection &amp; recovery scaling</text>
+<text x="48" y="68" font-family="Arial,sans-serif" font-size="14" fill="#526078">Ubuntu 24.04 · Python 3.12.16 · SQLite 3.45.1 · synthetic offline workload</text>
+<text x="48" y="112" font-family="Arial,sans-serif" font-size="18" font-weight="700" fill="#172033">Median latency (ms, logarithmic scale)</text>
+<g stroke="#d9dee8" stroke-width="1"><line x1="115" y1="150" x2="1110" y2="150"/><line x1="115" y1="223" x2="1110" y2="223"/><line x1="115" y1="297" x2="1110" y2="297"/><line x1="115" y1="370" x2="1110" y2="370"/></g>
+<g font-family="Arial,sans-serif" font-size="12" fill="#526078" text-anchor="end"><text x="105" y="154">400</text><text x="105" y="227">50</text><text x="105" y="301">5</text><text x="105" y="374">0.5</text></g>
+<g stroke="#7b8496" stroke-width="1.2"><line x1="115" y1="150" x2="115" y2="370"/><line x1="115" y1="370" x2="1110" y2="370"/></g>
+<g font-family="Arial,sans-serif" font-size="13" fill="#526078" text-anchor="middle"><text x="230" y="393">50 cycles</text><text x="610" y="393">250 cycles</text><text x="990" y="393">500 cycles</text></g>
+<g fill="none" stroke-width="3">
+<polyline stroke="#2563eb" points="230,310.5 610,272.1 990,248.5"/>
+<polyline stroke="#0f9d78" points="230,287.1 610,235 990,210.9"/>
+<polyline stroke="#d97706" points="230,354.2 610,300.6 990,273.1"/>
+<polyline stroke="#9333ea" points="230,354.1 610,298.9 990,274.3"/>
+<polyline stroke="#0891b2" points="230,255.5 610,195.1 990,164.1"/>
+<polyline stroke="#dc2626" points="230,243.9 610,186.5 990,156.7"/>
+</g>
+<g>
+<g fill="#2563eb"><circle cx="230" cy="310.5" r="4"/><circle cx="610" cy="272.1" r="4"/><circle cx="990" cy="248.5" r="4"/></g>
+<g fill="#0f9d78"><circle cx="230" cy="287.1" r="4"/><circle cx="610" cy="235" r="4"/><circle cx="990" cy="210.9" r="4"/></g>
+<g fill="#d97706"><circle cx="230" cy="354.2" r="4"/><circle cx="610" cy="300.6" r="4"/><circle cx="990" cy="273.1" r="4"/></g>
+<g fill="#9333ea"><circle cx="230" cy="354.1" r="4"/><circle cx="610" cy="298.9" r="4"/><circle cx="990" cy="274.3" r="4"/></g>
+<g fill="#0891b2"><circle cx="230" cy="255.5" r="4"/><circle cx="610" cy="195.1" r="4"/><circle cx="990" cy="164.1" r="4"/></g>
+<g fill="#dc2626"><circle cx="230" cy="243.9" r="4"/><circle cx="610" cy="186.5" r="4"/><circle cx="990" cy="156.7" r="4"/></g>
+</g>
+<g font-family="Arial,sans-serif" font-size="13">
+<text x="48" y="430" fill="#2563eb">● Save projection</text><text x="230" y="430" fill="#0f9d78">● Recovery record load</text><text x="455" y="430" fill="#d97706">● Snapshot JSON read + decode</text>
+<text x="735" y="430" fill="#9333ea">● Projection JSON decode</text><text x="955" y="430" fill="#0891b2">● Graph rebuild</text><text x="48" y="453" fill="#dc2626">● Full recovery</text>
+</g>
+<line x1="48" y1="478" x2="1150" y2="478" stroke="#d9dee8"/>
+<text x="48" y="515" font-family="Arial,sans-serif" font-size="18" font-weight="700" fill="#172033">Database size and peak Python allocations (MiB)</text>
+<g stroke="#d9dee8" stroke-width="1"><line x1="115" y1="560" x2="1110" y2="560"/><line x1="115" y1="610" x2="1110" y2="610"/><line x1="115" y1="660" x2="1110" y2="660"/></g>
+<g font-family="Arial,sans-serif" font-size="12" fill="#526078" text-anchor="end"><text x="105" y="564">16</text><text x="105" y="614">8</text><text x="105" y="664">0</text></g>
+<g>
+<rect x="185" y="653.3" width="34" height="6.7" fill="#2563eb"/><rect x="225" y="650.7" width="34" height="9.3" fill="#0f9d78"/><rect x="265" y="658.9" width="34" height="1.1" fill="#d97706"/>
+<rect x="565" y="628.1" width="34" height="31.9" fill="#2563eb"/><rect x="605" y="613.0" width="34" height="47.0" fill="#0f9d78"/><rect x="645" y="654.3" width="34" height="5.7" fill="#d97706"/>
+<rect x="945" y="597.4" width="34" height="62.6" fill="#2563eb"/><rect x="985" y="568.0" width="34" height="92.0" fill="#0f9d78"/><rect x="1025" y="649.1" width="34" height="10.9" fill="#d97706"/>
+</g>
+<g font-family="Arial,sans-serif" font-size="13" fill="#526078" text-anchor="middle"><text x="242" y="687">50</text><text x="622" y="687">250</text><text x="1002" y="687">500</text></g>
+<g font-family="Arial,sans-serif" font-size="13" fill="#334155"><text x="48" y="710">Blue: database · Green: peak allocations · Amber: projection JSON</text></g>
+</svg>
