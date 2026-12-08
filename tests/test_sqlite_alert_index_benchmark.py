@@ -20,12 +20,10 @@ def test_alert_index_ab_preserves_rows_and_removes_temporary_sort(tmp_path):
     assert result["baseline"]["samples"] == 5
     assert result["candidate"]["samples"] == 5
     assert any(
-        "USE TEMP B-TREE" in detail
-        for detail in result["query_plans"]["baseline"]
+        "USE TEMP B-TREE" in detail for detail in result["query_plans"]["baseline"]
     )
     assert not any(
-        "USE TEMP B-TREE" in detail
-        for detail in result["query_plans"]["candidate"]
+        "USE TEMP B-TREE" in detail for detail in result["query_plans"]["candidate"]
     )
     assert result["comparison"]["median_speedup"] > 0
 
