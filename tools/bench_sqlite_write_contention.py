@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import statistics
+import sqlite3
 import sys
 import tempfile
 import time
@@ -74,21 +75,46 @@ def _scenario(root: Path, workers: int, cycles: int, timeout: int) -> dict[str, 
     for identity in identities:
         store.create_baseline(_snapshot(identity, 1, scope), scope=scope)
 
-    def write(identity: str) -> list[float]:
+    def write(identity: str) -> dict[str, Any]:
         previous = _snapshot(identity, 1, scope)
         samples: list[float] = []
+        failures: list[dict[str, Any]] = []
         for sequence in range(2, cycles + 2):
             current = _snapshot(identity, sequence, scope)
             diff = compare_snapshots(previous, current, scope=scope)
             started = time.perf_counter_ns()
-            store.commit_cycle(current, diff, scope=scope)
+            try:
+                store.commit_cycle(current, diff, scope=scope)
+            except sqlite3.OperationalError as exc:
+                message = str(exc)
+                if "locked" not in message.lower() and "busy" not in message.lower():
+                    raise
+                failures.append(
+                    {
+                        "monitoring_id": identity,
+                        "sequence": sequence,
+                        "error": type(exc).__name__,
+                        "message": message,
+                    }
+                )
+                break
             samples.append((time.perf_counter_ns() - started) / 1_000_000)
             previous = current
-        return samples
+        return {"samples": samples, "failures": failures}
 
     started = time.perf_counter_ns()
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        samples = [sample for group in pool.map(write, identities) for sample in group]
+        worker_results = list(pool.map(write, identities))
+    samples = [
+        sample
+        for result in worker_results
+        for sample in result["samples"]
+    ]
+    failures = [
+        failure
+        for result in worker_results
+        for failure in result["failures"]
+    ]
     elapsed_ms = (time.perf_counter_ns() - started) / 1_000_000
 
     with store._session() as connection:
@@ -98,8 +124,10 @@ def _scenario(root: Path, workers: int, cycles: int, timeout: int) -> dict[str, 
         effective_timeout = connection.execute("PRAGMA busy_timeout").fetchone()[0]
 
     expected_rows = workers * cycles
-    if committed_rows != expected_rows:
-        raise AssertionError(f"expected {expected_rows} cycles, got {committed_rows}")
+    if committed_rows > expected_rows:
+        raise AssertionError(
+            f"committed row count {committed_rows} exceeds expected {expected_rows}"
+        )
 
     wal_path = Path(f"{store.db_path}-wal")
     return {
@@ -107,6 +135,7 @@ def _scenario(root: Path, workers: int, cycles: int, timeout: int) -> dict[str, 
         "cycles_per_worker": cycles,
         "expected_committed_cycles": expected_rows,
         "actual_committed_cycles": committed_rows,
+        "incomplete_cycles": expected_rows - committed_rows,
         "elapsed_ms": elapsed_ms,
         "throughput_cycles_per_second": expected_rows / (elapsed_ms / 1000),
         "commit_latency": _summary(samples),
@@ -119,7 +148,9 @@ def _scenario(root: Path, workers: int, cycles: int, timeout: int) -> dict[str, 
             "synchronous": synchronous,
             "busy_timeout_ms": effective_timeout,
         },
-        "failures": 0,
+        "failures": len(failures),
+        "failure_details": failures,
+        "complete": committed_rows == expected_rows and not failures,
     }
 
 
