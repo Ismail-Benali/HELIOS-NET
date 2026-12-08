@@ -91,7 +91,10 @@ def _one_pass(cycles: int, shape: str, *, profile: bool = False) -> dict[str, An
             _callers,
         ) in stats.stats.items():
             if filename.endswith("engine/temporal_graph.py") and function in {
-                "ingest", "_reconcile_disappearances", "_event", "_canonical"
+                "ingest",
+                "_reconcile_disappearances",
+                "_event",
+                "_canonical",
             }:
                 rows.append(
                     {
