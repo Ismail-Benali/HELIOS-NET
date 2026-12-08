@@ -167,9 +167,18 @@ def run_benchmark(
         "scenarios": scenarios,
         "limitations": [
             "Synthetic local-filesystem workload, not a production guarantee.",
-            "Each worker count uses a fresh database and independent monitoring identities.",
-            "Latency includes validation, serialization, transaction and synchronous commit.",
-            "Does not model multiple processes, network filesystems or long-running external readers.",
+            (
+                "Each worker count uses a fresh database and independent "
+                "monitoring identities."
+            ),
+            (
+                "Latency includes validation, serialization, transaction and "
+                "synchronous commit."
+            ),
+            (
+                "Does not model multiple processes, network filesystems or "
+                "long-running external readers."
+            ),
         ],
     }
 
