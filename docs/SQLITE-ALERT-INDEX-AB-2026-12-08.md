@@ -24,15 +24,7 @@ This is a query-level result, not an end-to-end monitoring performance claim.
 | Mean | 0.159300 ms | 0.135239 ms |
 | Samples | 100 | 100 |
 
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="260" viewBox="0 0 900 260" role="img" aria-label="Median recent-alert query latency A/B">
-<rect width="900" height="260" fill="#fff"/>
-<text x="28" y="30" font-family="Arial" font-size="18" font-weight="bold" fill="#172033">Median alert query latency (ms)</text>
-<g font-family="Arial" font-size="13" fill="#526078"><text x="28" y="94">Existing index</text><text x="28" y="154">Covering index</text></g>
-<g fill="#64748b"><rect x="190" y="72" width="471" height="30" rx="4"/></g>
-<g fill="#0f766e"><rect x="190" y="132" width="402" height="30" rx="4"/></g>
-<g font-family="Arial" font-size="13" fill="#172033"><text x="672" y="93">0.157215</text><text x="603" y="153">0.133977</text></g>
-<text x="28" y="220" font-family="Arial" font-size="12" fill="#64748b">100 rounds per index · 10,000 rows · same SQLite connection</text>
-</svg>
+![Median recent-alert query latency A/B](assets/performance/sqlite-alert-index-ab.svg)
 
 ## Query plan difference
 
