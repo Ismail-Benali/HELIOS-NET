@@ -231,13 +231,13 @@ class MonitoringStore:
                     );
                     CREATE INDEX IF NOT EXISTS idx_lease_expiry
                         ON monitoring_leases(expires_at);
+                    DROP INDEX IF EXISTS idx_alerts_recent;
                     CREATE INDEX IF NOT EXISTS idx_alerts_recent_v2
                         ON alerts(
                             monitoring_id,
                             last_seen_sequence DESC,
                             alert_id ASC
                         );
-                    DROP INDEX IF EXISTS idx_alerts_recent;
                     CREATE INDEX IF NOT EXISTS idx_audit_monitoring
                         ON audit_events(monitoring_id, id);
                     PRAGMA user_version = 4;
