@@ -54,7 +54,14 @@ def _snapshot(identity: str, sequence: int, scope: ScopeEnforcer) -> dict[str, A
     )
 
 
-def _summary(values: list[float]) -> dict[str, float | int]:
+def _summary(values: list[float]) -> dict[str, float | int | None]:
+    if not values:
+        return {
+            "samples": 0,
+            "median_ms": None,
+            "p95_ms": None,
+            "mean_ms": None,
+        }
     ordered = sorted(values)
     p95_index = min(
         len(ordered) - 1,
@@ -137,7 +144,7 @@ def _scenario(root: Path, workers: int, cycles: int, timeout: int) -> dict[str, 
         "actual_committed_cycles": committed_rows,
         "incomplete_cycles": expected_rows - committed_rows,
         "elapsed_ms": elapsed_ms,
-        "throughput_cycles_per_second": expected_rows / (elapsed_ms / 1000),
+        "throughput_cycles_per_second": committed_rows / (elapsed_ms / 1000),
         "commit_latency": _summary(samples),
         "storage": {
             "database_bytes": store.database_size_bytes(),
