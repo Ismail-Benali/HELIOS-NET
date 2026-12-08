@@ -83,6 +83,24 @@ def _timed(callable_: Any) -> tuple[Any, float]:
     return result, (time.perf_counter_ns() - started) / 1_000_000
 
 
+def _rebuild_projection(
+    records: list[dict[str, Any]],
+    limits: dict[str, Any],
+    scope: ScopeEnforcer,
+) -> dict[str, Any]:
+    timeline = TemporalAssetGraph(
+        max_history_per_subject=limits["max_history_per_subject"],
+        max_events=limits["max_events"],
+    )
+    for record in records:
+        timeline.ingest(
+            record["snapshot"],
+            complete=record["complete"],
+            scope=scope,
+        )
+    return timeline.to_dict()
+
+
 def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
     if isinstance(cycles, bool) or not isinstance(cycles, int) or cycles < 2:
         raise ValueError("cycles must be an integer >= 2")
@@ -138,6 +156,8 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
 
     # Keep wall-clock timings free of tracemalloc instrumentation overhead.
     load_samples: list[float] = []
+    snapshot_decode_samples: list[float] = []
+    rebuild_samples: list[float] = []
     replay_samples: list[float] = []
     decode_samples: list[float] = []
     expected_projection = timeline.to_dict()
@@ -153,12 +173,40 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
             lambda: store.load_temporal_recovery_records(MONITORING_ID, scope=scope)
         )
         load_samples.append(elapsed)
+
+        def read_decode_snapshots() -> list[tuple[int, dict[str, Any]]]:
+            with store._session() as connection:
+                rows = connection.execute(
+                    "SELECT sequence, snapshot_json FROM snapshots "
+                    "WHERE monitoring_id = ? ORDER BY sequence ASC",
+                    (MONITORING_ID,),
+                ).fetchall()
+            return [
+                (row["sequence"], json.loads(row["snapshot_json"]))
+                for row in rows
+            ]
+
+        decoded_snapshots, elapsed = _timed(read_decode_snapshots)
+        snapshot_decode_samples.append(elapsed)
+        if [sequence for sequence, _ in decoded_snapshots] != list(
+            range(1, cycles + 1)
+        ):
+            raise AssertionError("snapshot JSON rows are not contiguous and ordered")
+
         _, elapsed = _timed(lambda: json.loads(projection_json))
         decode_samples.append(elapsed)
         recovered, elapsed = _timed(
             lambda: recover_temporal_graph(store, MONITORING_ID, scope=scope)
         )
         replay_samples.append(elapsed)
+        rebuilt, elapsed = _timed(
+            lambda: _rebuild_projection(
+                ledger["records"], expected_projection["limits"], scope
+            )
+        )
+        rebuild_samples.append(elapsed)
+        if rebuilt != expected_projection:
+            raise AssertionError("standalone temporal graph rebuild differs")
         if recovered["projection"] != expected_projection:
             raise AssertionError("recovered projection differs from source graph")
         if recovered["records_replayed"] != cycles:
@@ -208,7 +256,9 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
         "save_temporal_projection": _summary(save_samples),
         "first_projection_save_ms": first_save_ms,
         "load_temporal_recovery_records": _summary(load_samples),
+        "snapshot_json_read_decode": _summary(snapshot_decode_samples),
         "projection_json_decode": _summary(decode_samples),
+        "temporal_graph_rebuild": _summary(rebuild_samples),
         "full_recovery_replay": _summary(replay_samples),
         "projection_json_bytes": len(projection_json.encode("utf-8")),
         "peak_tracemalloc_bytes": peak_bytes,

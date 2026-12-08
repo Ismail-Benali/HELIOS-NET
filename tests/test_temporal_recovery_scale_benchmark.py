@@ -19,6 +19,8 @@ def test_temporal_recovery_scale_profile_preserves_projection(tmp_path):
         "evidence_ids_preserved": True,
     }
     assert result["load_temporal_recovery_records"]["samples"] == 5
+    assert result["snapshot_json_read_decode"]["samples"] == 5
+    assert result["temporal_graph_rebuild"]["samples"] == 5
     assert result["full_recovery_replay"]["samples"] == 5
 
 
