@@ -9,8 +9,12 @@ def test_scale_workloads_are_offline_and_have_bounded_anomaly_density():
         assert len(findings) == size
         assert len(payload["anomalies"]) == min(size, 250)
         assert all(item["host"].endswith(".example.test") for item in findings)
-        assert all(item["target"].endswith(".example.test") for item in payload["anomalies"])
-        assert len({item["id"] for item in payload["anomalies"]}) == len(payload["anomalies"])
+        assert all(
+            item["target"].endswith(".example.test") for item in payload["anomalies"]
+        )
+        assert len({item["id"] for item in payload["anomalies"]}) == len(
+            payload["anomalies"]
+        )
 
 
 def test_scale_workload_rejects_unsupported_profile():
