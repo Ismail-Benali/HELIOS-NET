@@ -60,6 +60,44 @@ def test_schema_v3_migrates_recent_alert_index_without_data_loss(tmp_path):
             ON alerts(monitoring_id, last_seen_sequence DESC)
             """
         )
+        connection.execute(
+            """
+            INSERT INTO monitoring_state
+                (monitoring_id, target, scope_fingerprint, last_sequence,
+                 last_observed_at, last_snapshot_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "migration-fixture",
+                "app.example.test",
+                "scope-fingerprint",
+                2,
+                "2026-01-01T00:02:00Z",
+                "{}",
+                "2026-01-01T00:02:00Z",
+            ),
+        )
+        connection.execute(
+            """
+            INSERT INTO alerts
+                (monitoring_id, alert_id, kind, subject_id,
+                 first_seen_sequence, last_seen_sequence, occurrence_count,
+                 payload_json, first_seen_at, last_seen_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "migration-fixture",
+                "alert:0123456789abcdef01234567",
+                "asset_changed",
+                "subject-1",
+                1,
+                2,
+                2,
+                "{}",
+                "2026-01-01T00:01:00Z",
+                "2026-01-01T00:02:00Z",
+            ),
+        )
         connection.execute("PRAGMA user_version = 3")
 
     migrated = MonitoringStore(tmp_path)
@@ -72,7 +110,13 @@ def test_schema_v3_migrates_recent_alert_index_without_data_loss(tmp_path):
                 "SELECT name FROM sqlite_master WHERE type = 'index'"
             )
         }
+        retained_alert = connection.execute(
+            "SELECT alert_id, occurrence_count FROM alerts "
+            "WHERE monitoring_id = ?",
+            ("migration-fixture",),
+        ).fetchone()
 
+    assert retained_alert == ("alert:0123456789abcdef01234567", 2)
     assert version == 4
     assert "idx_alerts_recent" not in names
     assert "idx_alerts_recent_v2" in names
