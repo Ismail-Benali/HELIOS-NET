@@ -212,9 +212,7 @@ class TemporalAssetGraph:
 
         if complete:
             cycle_events.extend(
-                self._reconcile_disappearances(
-                    current, sequence=sequence, stamp=stamp
-                )
+                self._reconcile_disappearances(current, sequence=sequence, stamp=stamp)
             )
 
         cycle_events.sort(

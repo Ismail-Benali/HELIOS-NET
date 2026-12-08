@@ -30,7 +30,11 @@ def _snapshot(sequence: int, shape: str, scope: ScopeEnforcer) -> dict[str, Any]
     graph = TypedAssetGraph()
     observed = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(minutes=sequence)
     stamp = observed.isoformat(timespec="seconds").replace("+00:00", "Z")
-    host = f"node-{sequence}.example.test" if shape == "growing" else "node-stable.example.test"
+    host = (
+        f"node-{sequence}.example.test"
+        if shape == "growing"
+        else "node-stable.example.test"
+    )
     evidence = Evidence(
         source="synthetic-temporal-reconciliation-profile",
         observed_at=stamp,
@@ -72,22 +76,34 @@ def _one_pass(cycles: int, shape: str, *, profile: bool = False) -> dict[str, An
         "subjects": len(timeline.subjects),
         "events_retained": len(timeline.events),
         "ingest_median_ms": statistics.median(samples),
-        "ingest_p95_ms": sorted(samples)[max(0, int(0.95 * len(samples) + 0.999999) - 1)],
+        "ingest_p95_ms": sorted(samples)[
+            max(0, int(0.95 * len(samples) + 0.999999) - 1)
+        ],
     }
     if profiler:
         stats = pstats.Stats(profiler)
         rows = []
-        for (filename, line, function), (primitive, calls, self_time, cumulative, _callers) in stats.stats.items():
+        for (filename, line, function), (
+            primitive,
+            calls,
+            self_time,
+            cumulative,
+            _callers,
+        ) in stats.stats.items():
             if filename.endswith("engine/temporal_graph.py") and function in {
                 "ingest", "_reconcile_disappearances", "_event", "_canonical"
             }:
-                rows.append({
-                    "function": function,
-                    "calls": calls,
-                    "self_seconds": self_time,
-                    "cumulative_seconds": cumulative,
-                })
-        result["profiled_functions"] = sorted(rows, key=lambda item: item["cumulative_seconds"], reverse=True)
+                rows.append(
+                    {
+                        "function": function,
+                        "calls": calls,
+                        "self_seconds": self_time,
+                        "cumulative_seconds": cumulative,
+                    }
+                )
+        result["profiled_functions"] = sorted(
+            rows, key=lambda item: item["cumulative_seconds"], reverse=True
+        )
     return result
 
 
@@ -99,8 +115,12 @@ def run(cycles: int, repeats: int) -> dict[str, Any]:
         output["workloads"][shape] = {
             "subjects": profiled["subjects"],
             "events_retained": profiled["events_retained"],
-            "ingest_median_ms": statistics.median(x["ingest_median_ms"] for x in passes),
-            "ingest_p95_ms": statistics.median(x["ingest_p95_ms"] for x in passes),
+            "ingest_median_ms": statistics.median(
+                x["ingest_median_ms"] for x in passes
+            ),
+            "ingest_p95_ms": statistics.median(
+                x["ingest_p95_ms"] for x in passes
+            ),
             "profiled_functions": profiled["profiled_functions"],
         }
     return output
