@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="390" viewBox="0 0 900 390" role="img" aria-label="Median alert query latency for three A/B runs">
+<rect width="900" height="390" fill="#fff"/>
+<text x="28" y="30" font-family="Arial" font-size="18" font-weight="bold" fill="#172033">Median alert query latency (ms)</text>
+<g font-family="Arial" font-size="12" fill="#526078">
+<text x="28" y="78">Run 1 · Existing</text><text x="28" y="111">Run 1 · Covering</text>
+<text x="28" y="164">Run 2 · Existing</text><text x="28" y="197">Run 2 · Covering</text>
+<text x="28" y="250">Run 3 · Existing</text><text x="28" y="283">Run 3 · Covering</text>
+</g>
+<g fill="#64748b"><rect x="190" y="62" width="471" height="20" rx="4"/><rect x="190" y="148" width="308" height="20" rx="4"/><rect x="190" y="234" width="447" height="20" rx="4"/></g>
+<g fill="#0f766e"><rect x="190" y="95" width="402" height="20" rx="4"/><rect x="190" y="181" width="259" height="20" rx="4"/><rect x="190" y="267" width="370" height="20" rx="4"/></g>
+<g font-family="Arial" font-size="12" fill="#172033">
+<text x="672" y="77">0.157215</text><text x="603" y="110">0.133977</text>
+<text x="509" y="163">0.102802</text><text x="460" y="196">0.086309</text>
+<text x="648" y="249">0.149120</text><text x="571" y="282">0.123447</text>
+</g>
+<line x1="190" y1="315" x2="690" y2="315" stroke="#cbd5e1"/>
+<g font-family="Arial" font-size="11" fill="#64748b"><text x="190" y="334">0</text><text x="430" y="334">0.08 ms</text><text x="670" y="334">0.16 ms</text></g>
+<text x="28" y="372" font-family="Arial" font-size="11" fill="#64748b">10,000 rows · 100 rounds per index · same SQLite connection per run</text>
+</svg>

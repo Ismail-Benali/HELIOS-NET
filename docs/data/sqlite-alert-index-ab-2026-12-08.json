@@ -1,0 +1,94 @@
+{
+  "schema_version": 2,
+  "workload": {
+    "rows": 10000,
+    "rounds_per_index": 100,
+    "result_limit": 100,
+    "synthetic": true,
+    "network_access": false
+  },
+  "environment": {
+    "runner_class": "GitHub Actions ubuntu-24.04",
+    "sqlite": "3.45.1"
+  },
+  "parity": {
+    "identical_ordered_rows": true,
+    "returned_rows": 100
+  },
+  "query_plans": {
+    "baseline": [
+      "SEARCH alerts USING INDEX idx_alerts_recent (monitoring_id=?)",
+      "USE TEMP B-TREE FOR RIGHT PART OF ORDER BY"
+    ],
+    "candidate": [
+      "SEARCH alerts USING INDEX idx_alerts_recent_v2 (monitoring_id=?)"
+    ]
+  },
+  "runs": [
+    {
+      "workflow_run_id": 47961487944,
+      "artifact_id": 16124225526,
+      "baseline": {
+        "median_ms": 0.157215,
+        "p95_ms": 0.170874,
+        "mean_ms": 0.15929977,
+        "samples": 100
+      },
+      "candidate": {
+        "median_ms": 0.1339765,
+        "p95_ms": 0.141258,
+        "mean_ms": 0.13523864,
+        "samples": 100
+      },
+      "median_speedup": 1.1734520606225718,
+      "median_latency_reduction_percent": 14.781350380052793
+    },
+    {
+      "workflow_run_id": 47961742844,
+      "baseline": {
+        "median_ms": 0.1028015,
+        "p95_ms": 0.109052,
+        "mean_ms": 0.10392447,
+        "samples": 100
+      },
+      "candidate": {
+        "median_ms": 0.0863085,
+        "p95_ms": 0.092143,
+        "mean_ms": 0.08700271,
+        "samples": 100
+      },
+      "median_speedup": 1.191093577110018,
+      "median_latency_reduction_percent": 16.04354022071661
+    },
+    {
+      "workflow_run_id": 47961924016,
+      "artifact_id": 16124036238,
+      "baseline": {
+        "median_ms": 0.14912,
+        "p95_ms": 0.169801,
+        "mean_ms": 0.15238358,
+        "samples": 100
+      },
+      "candidate": {
+        "median_ms": 0.123447,
+        "p95_ms": 0.138845,
+        "mean_ms": 0.12634956,
+        "samples": 100
+      },
+      "median_speedup": 1.207967791845893,
+      "median_latency_reduction_percent": 17.216335836909856
+    }
+  ],
+  "interpretation": {
+    "median_speedup_range": "1.17x–1.21x across three same-runner-class CI runs",
+    "median_latency_reduction_range_percent": "14.78–17.22",
+    "latency_claim_scope": "query-only synthetic microbenchmark"
+  },
+  "limitations": [
+    "Two CI runs on the same runner class, not a controlled identical physical host.",
+    "Synthetic 10,000-row dataset with a hot SQLite connection/cache.",
+    "Measures SELECT execution and fetch only; excludes connection setup, index build cost, write amplification, disk sync, and concurrent writers.",
+    "Index storage overhead was not separately measured.",
+    "This microbenchmark does not establish end-to-end monitoring latency or production performance."
+  ]
+}
