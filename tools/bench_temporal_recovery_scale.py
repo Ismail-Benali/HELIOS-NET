@@ -104,8 +104,10 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
             timeline.ingest(current, complete=True, scope=scope)
             projection = timeline.to_dict()
             _, elapsed = _timed(
-                lambda current=current, projection=projection: store.save_temporal_projection(
-                    current, projection, complete=True, scope=scope
+                lambda current=current, projection=projection: (
+                    store.save_temporal_projection(
+                        current, projection, complete=True, scope=scope
+                    )
                 )
             )
             save_samples.append(elapsed)
@@ -125,9 +127,7 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
         )
         for _ in range(REPEATS):
             ledger, elapsed = _timed(
-                lambda: store.load_temporal_recovery_records(
-                    MONITORING_ID, scope=scope
-                )
+                lambda: store.load_temporal_recovery_records(MONITORING_ID, scope=scope)
             )
             load_samples.append(elapsed)
             _, elapsed = _timed(lambda: json.loads(projection_json))
