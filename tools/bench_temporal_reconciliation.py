@@ -121,9 +121,7 @@ def run(cycles: int, repeats: int) -> dict[str, Any]:
             "ingest_median_ms": statistics.median(
                 x["ingest_median_ms"] for x in passes
             ),
-            "ingest_p95_ms": statistics.median(
-                x["ingest_p95_ms"] for x in passes
-            ),
+            "ingest_p95_ms": statistics.median(x["ingest_p95_ms"] for x in passes),
             "profiled_functions": profiled["profiled_functions"],
         }
     return output
