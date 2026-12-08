@@ -79,6 +79,21 @@ def _timed(callable_: Any) -> tuple[Any, float]:
     return result, (time.perf_counter_ns() - started) / 1_000_000
 
 
+def _explain(
+    connection: sqlite3.Connection, sql: str, parameters: tuple[Any, ...]
+) -> list[dict[str, Any]]:
+    rows = connection.execute(f"EXPLAIN QUERY PLAN {sql}", parameters).fetchall()
+    return [
+        {
+            "id": row[0],
+            "parent": row[1],
+            "notused": row[2],
+            "detail": row[3],
+        }
+        for row in rows
+    ]
+
+
 def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
     if isinstance(cycles, bool) or not isinstance(cycles, int) or cycles < 2:
         raise ValueError("cycles must be an integer >= 2")
@@ -155,6 +170,54 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
         wal_autocheckpoint = connection.execute("PRAGMA wal_autocheckpoint").fetchone()[
             0
         ]
+        query_plans = {
+            "audit_events": _explain(
+                connection,
+                """
+                SELECT id, sequence, event_type, event_json, created_at
+                FROM audit_events
+                WHERE monitoring_id = ? AND id > ?
+                ORDER BY id LIMIT ?
+                """,
+                (MONITORING_ID, 0, 100),
+            ),
+            "alerts_recent": _explain(
+                connection,
+                """
+                SELECT alert_id, kind, subject_id, first_seen_sequence,
+                       last_seen_sequence, occurrence_count, payload_json,
+                       first_seen_at, last_seen_at
+                FROM alerts WHERE monitoring_id = ?
+                ORDER BY last_seen_sequence DESC, alert_id LIMIT ?
+                """,
+                (MONITORING_ID, 100),
+            ),
+            "temporal_recovery_join": _explain(
+                connection,
+                """
+                SELECT s.sequence, s.snapshot_json, c.projection_digest, c.complete
+                FROM snapshots AS s
+                LEFT JOIN temporal_graph_cycles AS c
+                  ON c.monitoring_id = s.monitoring_id AND c.sequence = s.sequence
+                WHERE s.monitoring_id = ?
+                ORDER BY s.sequence ASC
+                """,
+                (MONITORING_ID,),
+            ),
+            "temporal_projection_latest": _explain(
+                connection,
+                """
+                SELECT sequence, projection_digest, projection_json, complete
+                FROM temporal_graph_state WHERE monitoring_id = ?
+                """,
+                (MONITORING_ID,),
+            ),
+            "temporal_cycle_count": _explain(
+                connection,
+                "SELECT COUNT(*) FROM temporal_graph_cycles WHERE monitoring_id = ?",
+                (MONITORING_ID,),
+            ),
+        }
 
     database_bytes = store.database_size_bytes()
     wal_path = Path(f"{store.db_path}-wal")
@@ -191,6 +254,7 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
             "recovery_full_ms": recovery_ms,
             "recovery_records_load_ms": recovery_records_ms,
         },
+        "query_plans": query_plans,
         "storage": {
             "journal_mode": journal_mode,
             "synchronous": synchronous,
