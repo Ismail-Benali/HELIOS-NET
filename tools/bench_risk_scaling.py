@@ -118,6 +118,7 @@ def measure(
         "samples_wall_ms": [round(value, 3) for value in wall],
     }
 
+
 def run_profile(finding_count: int, repeat: int) -> dict[str, Any]:
     findings, anomaly_result = build_workload(finding_count)
     scorer = RiskScorer()
@@ -131,10 +132,18 @@ def run_profile(finding_count: int, repeat: int) -> dict[str, Any]:
 
     # Verify semantic parity before timing; never publish a speedup for a
     # workload whose output differs between the two public execution paths.
-    expected = [scorer.assess(item, anomaly_result=anomaly_result).to_dict() for item in findings]
-    actual = [item.to_dict() for item in scorer.assess_all(findings, anomaly_result=anomaly_result)]
+    expected = [
+        scorer.assess(item, anomaly_result=anomaly_result).to_dict()
+        for item in findings
+    ]
+    actual = [
+        item.to_dict()
+        for item in scorer.assess_all(findings, anomaly_result=anomaly_result)
+    ]
     if actual != expected:
-        raise RuntimeError(f"RiskScorer output parity failed at {finding_count} findings")
+        raise RuntimeError(
+            f"RiskScorer output parity failed at {finding_count} findings"
+        )
 
     baseline_result = measure(
         "repeated_single_assess_baseline",
@@ -163,7 +172,8 @@ def run_profile(finding_count: int, repeat: int) -> dict[str, Any]:
         "batch": batch_result,
         "speedup": round(speedup, 2) if speedup is not None else None,
         "latency_reduction_percent": round(
-            (1 - batch_result["median_wall_ms"] / baseline_result["median_wall_ms"]) * 100,
+            (1 - batch_result["median_wall_ms"] / baseline_result["median_wall_ms"])
+            * 100,
             2,
         )
         if baseline_result["median_wall_ms"] > 0
@@ -217,8 +227,12 @@ def main(argv: list[str] | None = None) -> int:
         print(rendered)
     else:
         print("HELIOS-NET RiskScorer scale benchmark")
-        print(f"Host: {document['host']['platform']} | Python {document['host']['python']}")
-        print("Findings | anomalies | baseline ms | batch ms | speedup | baseline/s | batch/s")
+        print(
+            f"Host: {document['host']['platform']} | Python {document['host']['python']}"
+        )
+        print(
+            "Findings | anomalies | baseline ms | batch ms | speedup | baseline/s | batch/s"
+        )
         for row in results:
             print(
                 f"{row['findings']:>8,} | {row['anomaly_records']:>8,} | "
