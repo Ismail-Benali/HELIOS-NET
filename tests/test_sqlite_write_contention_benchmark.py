@@ -21,6 +21,8 @@ def test_write_contention_commits_all_cycles(tmp_path):
     for item in result["scenarios"]:
         assert item["actual_committed_cycles"] == item["expected_committed_cycles"]
         assert item["failures"] == 0
+        assert item["complete"] is True
+        assert item["incomplete_cycles"] == 0
         assert item["commit_latency"]["samples"] == item["expected_committed_cycles"]
         assert item["commit_latency"]["median_ms"] >= 0
         assert item["throughput_cycles_per_second"] > 0
