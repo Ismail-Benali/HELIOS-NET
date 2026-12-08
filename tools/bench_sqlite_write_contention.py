@@ -31,9 +31,7 @@ def _scope() -> ScopeEnforcer:
     )
 
 
-def _snapshot(
-    identity: str, sequence: int, scope: ScopeEnforcer
-) -> dict[str, Any]:
+def _snapshot(identity: str, sequence: int, scope: ScopeEnforcer) -> dict[str, Any]:
     graph = TypedAssetGraph()
     host = graph.add_asset("host", f"node-{sequence}.example.test")
     ip = graph.add_asset("ip", "10.2.3.4")
@@ -41,8 +39,10 @@ def _snapshot(
     graph.add_relationship(host, ip, "resolves_to")
     graph.add_relationship(host, service, "hosts_service")
     stamp = (
-        datetime(2026, 1, 1, tzinfo=UTC) + timedelta(minutes=sequence)
-    ).isoformat(timespec="seconds").replace("+00:00", "Z")
+        (datetime(2026, 1, 1, tzinfo=UTC) + timedelta(minutes=sequence))
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z")
+    )
     return build_snapshot(
         monitoring_id=identity,
         sequence=sequence,
@@ -67,9 +67,7 @@ def _summary(values: list[float]) -> dict[str, float | int]:
     }
 
 
-def _scenario(
-    root: Path, workers: int, cycles: int, timeout: int
-) -> dict[str, Any]:
+def _scenario(root: Path, workers: int, cycles: int, timeout: int) -> dict[str, Any]:
     scope = _scope()
     store = MonitoringStore(root, busy_timeout_ms=timeout)
     identities = [f"contention-worker-{index}" for index in range(workers)]
@@ -90,28 +88,18 @@ def _scenario(
 
     started = time.perf_counter_ns()
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        samples = [
-            sample
-            for group in pool.map(write, identities)
-            for sample in group
-        ]
+        samples = [sample for group in pool.map(write, identities) for sample in group]
     elapsed_ms = (time.perf_counter_ns() - started) / 1_000_000
 
     with store._session() as connection:
-        committed_rows = connection.execute(
-            "SELECT COUNT(*) FROM cycles"
-        ).fetchone()[0]
+        committed_rows = connection.execute("SELECT COUNT(*) FROM cycles").fetchone()[0]
         journal_mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
         synchronous = connection.execute("PRAGMA synchronous").fetchone()[0]
-        effective_timeout = connection.execute(
-            "PRAGMA busy_timeout"
-        ).fetchone()[0]
+        effective_timeout = connection.execute("PRAGMA busy_timeout").fetchone()[0]
 
     expected_rows = workers * cycles
     if committed_rows != expected_rows:
-        raise AssertionError(
-            f"expected {expected_rows} cycles, got {committed_rows}"
-        )
+        raise AssertionError(f"expected {expected_rows} cycles, got {committed_rows}")
 
     wal_path = Path(f"{store.db_path}-wal")
     return {
@@ -143,9 +131,7 @@ def run_benchmark(
     busy_timeout_ms: int = 5000,
 ) -> dict[str, Any]:
     if not workers or any(
-        isinstance(count, bool)
-        or not isinstance(count, int)
-        or not 1 <= count <= 32
+        isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 32
         for count in workers
     ):
         raise ValueError("workers must be integers between 1 and 32")
