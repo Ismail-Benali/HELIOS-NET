@@ -8,9 +8,11 @@ on:
       - "tools/bench_sqlite_persistence.py"
       - "tools/bench_sqlite_write_contention.py"
       - "tools/bench_sqlite_alert_index_write.py"
+      - "tools/bench_temporal_recovery_scale.py"
       - "tests/test_sqlite_persistence_benchmark.py"
       - "tests/test_sqlite_write_contention_benchmark.py"
       - "tests/test_sqlite_alert_index_write_benchmark.py"
+      - "tests/test_temporal_recovery_scale_benchmark.py"
       - "docs/SQLITE-WRITE-CONTENTION-AND-INDEX-WRITE-AB-2026-12-08.md"
       - "docs/data/sqlite-write-contention-and-index-ab-2026-12-08.json"
       - "docs/assets/performance/sqlite-alert-index-write-ab.svg"
@@ -23,7 +25,7 @@ permissions:
 jobs:
   sqlite-persistence-baseline:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,6 +34,9 @@ jobs:
       - name: Run offline SQLite baseline
         run: |
           python tools/bench_sqlite_persistence.py --cycles 50 --output sqlite-persistence-baseline.json
+      - name: Run temporal projection and recovery scale benchmark
+        run: |
+          python tools/bench_temporal_recovery_scale.py --cycles 50,250,500 --output temporal-recovery-scale.json
       - name: Run real-store write-contention benchmark
         run: |
           python tools/bench_sqlite_write_contention.py --workers 1,2,4,8 --cycles 100 --output sqlite-write-contention.json
@@ -44,6 +49,7 @@ jobs:
           name: helios-sqlite-persistence-baselines
           path: |
             sqlite-persistence-baseline.json
+            temporal-recovery-scale.json
             sqlite-write-contention.json
             sqlite-alert-index-write-ab.json
           if-no-files-found: error

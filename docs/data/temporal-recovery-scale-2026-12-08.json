@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "benchmark": "offline-temporal-projection-recovery-scale",
+  "run_id": 48065321736,
+  "measured_commit": "5a6222c541a1f4e6731b139af29dccdb801e1eb7",
+  "environment": {
+    "runner": "GitHub Actions Ubuntu 24.04",
+    "python": "3.12.16",
+    "sqlite": "3.45.1",
+    "network_access": false,
+    "synthetic": true
+  },
+  "repeats": 5,
+  "save_samples": {
+    "50": 49,
+    "250": 249,
+    "500": 499
+  },
+  "results": [
+    {
+      "cycles": 50,
+      "save": {
+        "median_ms": 3.046527,
+        "p95_ms": 5.832737,
+        "mean_ms": 3.3870133673469387
+      },
+      "load": {
+        "median_ms": 6.19864,
+        "p95_ms": 6.513378,
+        "mean_ms": 6.2123324
+      },
+      "snapshot_json_read_decode": {
+        "median_ms": 0.809222,
+        "p95_ms": 1.330406,
+        "mean_ms": 0.9069974
+      },
+      "projection_json_decode": {
+        "median_ms": 0.811426,
+        "p95_ms": 1.428703,
+        "mean_ms": 0.9708468
+      },
+      "graph_rebuild": {
+        "median_ms": 16.211358,
+        "p95_ms": 16.792651,
+        "mean_ms": 16.244605
+      },
+      "full_recovery": {
+        "median_ms": 23.077448,
+        "p95_ms": 30.182676,
+        "mean_ms": 24.5083366
+      },
+      "peak_tracemalloc_bytes": 1560975,
+      "database_bytes": 1118208,
+      "projection_json_bytes": 190248,
+      "records": 50,
+      "correctness": {
+        "projection_exact_match": true,
+        "sequence_contiguous_and_at_checkpoint": true,
+        "all_records_replayed": true,
+        "evidence_ids_preserved": true
+      }
+    },
+    {
+      "cycles": 250,
+      "save": {
+        "median_ms": 9.78561,
+        "p95_ms": 36.52814,
+        "mean_ms": 14.825060465863453
+      },
+      "load": {
+        "median_ms": 30.210817,
+        "p95_ms": 45.034453,
+        "mean_ms": 32.673667
+      },
+      "snapshot_json_read_decode": {
+        "median_ms": 4.114093,
+        "p95_ms": 4.771079,
+        "mean_ms": 4.072595
+      },
+      "projection_json_decode": {
+        "median_ms": 4.333439,
+        "p95_ms": 5.222209,
+        "mean_ms": 4.336948
+      },
+      "graph_rebuild": {
+        "median_ms": 101.516115,
+        "p95_ms": 120.471298,
+        "mean_ms": 104.4000718
+      },
+      "full_recovery": {
+        "median_ms": 131.76589,
+        "p95_ms": 149.201087,
+        "mean_ms": 135.6182644
+      },
+      "peak_tracemalloc_bytes": 7890468,
+      "database_bytes": 5353472,
+      "projection_json_bytes": 952022,
+      "records": 250,
+      "correctness": {
+        "projection_exact_match": true,
+        "sequence_contiguous_and_at_checkpoint": true,
+        "all_records_replayed": true,
+        "evidence_ids_preserved": true
+      }
+    },
+    {
+      "cycles": 500,
+      "save": {
+        "median_ms": 20.046468,
+        "p95_ms": 112.851034,
+        "mean_ms": 31.600438080160323
+      },
+      "load": {
+        "median_ms": 62.847583,
+        "p95_ms": 122.710285,
+        "mean_ms": 73.2506722
+      },
+      "snapshot_json_read_decode": {
+        "median_ms": 9.491157,
+        "p95_ms": 69.968993,
+        "mean_ms": 20.942546
+      },
+      "projection_json_decode": {
+        "median_ms": 9.166559,
+        "p95_ms": 10.304473,
+        "mean_ms": 9.2239316
+      },
+      "graph_rebuild": {
+        "median_ms": 260.862459,
+        "p95_ms": 324.247322,
+        "mean_ms": 284.9439738
+      },
+      "full_recovery": {
+        "median_ms": 326.308942,
+        "p95_ms": 407.423389,
+        "mean_ms": 352.4651434
+      },
+      "peak_tracemalloc_bytes": 15428104,
+      "database_bytes": 10502144,
+      "projection_json_bytes": 1827658,
+      "records": 500,
+      "correctness": {
+        "projection_exact_match": true,
+        "sequence_contiguous_and_at_checkpoint": true,
+        "all_records_replayed": true,
+        "evidence_ids_preserved": true
+      }
+    }
+  ],
+  "measurement_notes": [
+    "Latency measured without tracemalloc enabled.",
+    "Peak Python allocations measured in a separate recovery pass.",
+    "Recovery and decode medians are based on five samples.",
+    "Save latency uses all cycles except the first baseline projection save.",
+    "SQLite DELETE journal, synchronous FULL, 4096-byte pages.",
+    "Single-process deterministic synthetic workload; not a production guarantee."
+  ]
+}\n
