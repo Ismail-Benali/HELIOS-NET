@@ -40,7 +40,7 @@ def _scope() -> ScopeEnforcer:
 
 def _snapshot(sequence: int, scope: ScopeEnforcer) -> dict[str, Any]:
     graph = TypedAssetGraph()
-    host_id = graph.add_asset("host", TARGET)
+    host_id = graph.add_asset("host", f"node-{sequence}.example.test")
     ip_id = graph.add_asset("ip", "10.2.3.4")
     service_id = graph.add_asset("service", "tcp/443/https")
     graph.add_relationship(host_id, ip_id, "resolves_to")
@@ -98,6 +98,7 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
     projection_samples: list[float] = []
     checkpoint_samples: list[float] = []
     audit_samples: list[float] = []
+    event_counts: list[int] = []
     previous = first
 
     tracemalloc.start()
@@ -105,6 +106,7 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
         for sequence in range(2, cycles + 1):
             current = _snapshot(sequence, scope)
             diff = compare_snapshots(previous, current, scope=scope)
+            event_counts.append(len(diff["events"]))
             _, elapsed = _timed(
                 lambda current=current, diff=diff: store.commit_cycle(
                     current, diff, scope=scope
@@ -161,7 +163,7 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
             "cycles": cycles,
             "assets_per_snapshot": 3,
             "relationships_per_snapshot": 2,
-            "diff_events_per_cycle": 0,
+            "diff_events_per_cycle": event_counts[0] if event_counts else 0,
             "network_access": False,
             "synthetic": True,
         },
