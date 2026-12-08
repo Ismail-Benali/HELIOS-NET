@@ -204,9 +204,7 @@ def run_benchmark(
     results: dict[str, list[dict[str, Any]]] = {"baseline": [], "candidate": []}
     for trial in range(trials):
         order = (
-            ("baseline", "candidate")
-            if trial % 2 == 0
-            else ("candidate", "baseline")
+            ("baseline", "candidate") if trial % 2 == 0 else ("candidate", "baseline")
         )
         for index_kind in order:
             path = root / f"{index_kind}-{trial}.sqlite3"
@@ -232,8 +230,7 @@ def run_benchmark(
                     [item["index_bytes_before_mutation"] for item in samples]
                 )
                 if all(
-                    item["index_bytes_before_mutation"] is not None
-                    for item in samples
+                    item["index_bytes_before_mutation"] is not None for item in samples
                 )
                 else None
             ),
