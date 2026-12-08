@@ -34,40 +34,11 @@ Cycle commit measured **3.68 ms median / 4.06 ms p95**. Audit reads measured **3
 | Recovery-record load | 30.19 ms | — | 1 |
 | Full temporal recovery | 101.52 ms | — | 1 |
 
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="330" viewBox="0 0 900 330" role="img" aria-label="Median latency by SQLite operation in milliseconds">
-  <rect width="900" height="330" fill="#ffffff"/>
-  <text x="28" y="30" font-family="Arial" font-size="18" font-weight="bold" fill="#172033">Median steady-state latency (ms)</text>
-  <g font-family="Arial" font-size="12" fill="#526078">
-    <text x="28" y="82">Commit cycle</text><text x="28" y="132">Temporal projection</text><text x="28" y="182">Checkpoint read</text><text x="28" y="232">Audit read</text>
-  </g>
-  <g fill="#2563eb">
-    <rect x="190" y="63" width="184" height="25" rx="4"/><rect x="190" y="113" width="344" height="25" rx="4"/><rect x="190" y="163" width="14" height="25" rx="4"/><rect x="190" y="213" width="155" height="25" rx="4"/>
-  </g>
-  <g font-family="Arial" font-size="12" fill="#172033">
-    <text x="383" y="81">3.68</text><text x="543" y="131">6.89</text><text x="213" y="181">0.29</text><text x="354" y="231">3.11</text>
-  </g>
-  <line x1="190" y1="265" x2="690" y2="265" stroke="#cbd5e1"/>
-  <g font-family="Arial" font-size="11" fill="#64748b"><text x="190" y="284">0</text><text x="430" y="284">5 ms</text><text x="670" y="284">10 ms</text></g>
-  <text x="28" y="315" font-family="Arial" font-size="11" fill="#64748b">49 samples per steady-state operation; same CI run.</text>
-</svg>
+![Median SQLite persistence latency](assets/performance/sqlite-persistence-latency.svg)
 
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="250" viewBox="0 0 900 250" role="img" aria-label="Recovery latency compared with recovery record loading">
-  <rect width="900" height="250" fill="#ffffff"/>
-  <text x="28" y="30" font-family="Arial" font-size="18" font-weight="bold" fill="#172033">Recovery path (single measured sample)</text>
-  <g font-family="Arial" font-size="13" fill="#526078"><text x="28" y="91">Verified record loading</text><text x="28" y="151">Full replay and recovery</text></g>
-  <g fill="#0f766e"><rect x="220" y="70" width="181" height="28" rx="4"/><rect x="220" y="130" width="609" height="28" rx="4"/></g>
-  <g font-family="Arial" font-size="13" fill="#172033"><text x="411" y="90">30.19 ms</text><text x="839" y="150">101.52 ms</text></g>
-  <text x="28" y="215" font-family="Arial" font-size="11" fill="#64748b">Full recovery is about 3.36× record loading; this suggests replay/validation is a material cost.</text>
-</svg>
+![SQLite recovery latency](assets/performance/sqlite-recovery-latency.svg)
 
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="260" viewBox="0 0 900 260" role="img" aria-label="SQLite storage profile">
-  <rect width="900" height="260" fill="#ffffff"/>
-  <text x="28" y="30" font-family="Arial" font-size="18" font-weight="bold" fill="#172033">SQLite storage profile</text>
-  <g font-family="Arial" font-size="13" fill="#526078"><text x="28" y="88">Database</text><text x="28" y="143">WAL</text><text x="28" y="198">SHM</text></g>
-  <g fill="#7c3aed"><rect x="160" y="67" width="620" height="27" rx="4"/><rect x="160" y="122" width="2" height="27" rx="1"/><rect x="160" y="177" width="2" height="27" rx="1"/></g>
-  <g font-family="Arial" font-size="13" fill="#172033"><text x="792" y="87">917,504 B</text><text x="175" y="142">0 B</text><text x="175" y="197">0 B</text></g>
-  <text x="28" y="238" font-family="Arial" font-size="11" fill="#64748b">journal_mode=DELETE; synchronous=FULL; 224 pages × 4,096 bytes.</text>
-</svg>
+![SQLite storage profile](assets/performance/sqlite-storage-profile.svg)
 
 ## Storage and durability settings observed
 
