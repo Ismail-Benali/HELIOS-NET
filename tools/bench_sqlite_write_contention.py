@@ -199,9 +199,7 @@ def main() -> int:
     workers = tuple(int(item) for item in args.workers.split(",") if item)
 
     if args.data_dir is None:
-        with tempfile.TemporaryDirectory(
-            prefix="helios-sqlite-contention-"
-        ) as temp:
+        with tempfile.TemporaryDirectory(prefix="helios-sqlite-contention-") as temp:
             result = run_benchmark(
                 temp,
                 workers=workers,
