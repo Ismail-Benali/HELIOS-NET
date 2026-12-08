@@ -181,10 +181,7 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
                     "WHERE monitoring_id = ? ORDER BY sequence ASC",
                     (MONITORING_ID,),
                 ).fetchall()
-            return [
-                (row["sequence"], json.loads(row["snapshot_json"]))
-                for row in rows
-            ]
+            return [(row["sequence"], json.loads(row["snapshot_json"])) for row in rows]
 
         decoded_snapshots, elapsed = _timed(read_decode_snapshots)
         snapshot_decode_samples.append(elapsed)
