@@ -7,10 +7,15 @@ import cProfile
 import json
 import pstats
 import statistics
+import sys
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from core.scope import ScopeEnforcer
 from engine.graph.model import Evidence, TypedAssetGraph
