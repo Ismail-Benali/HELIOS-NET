@@ -26,7 +26,7 @@ from engine.monitoring import (
 )
 
 _ALERT_ID_RE = re.compile(r"alert:[0-9a-f]{24}", re.ASCII)
-_DB_SCHEMA_VERSION = 3
+_DB_SCHEMA_VERSION = 4
 _DEFAULT_MAX_DB_BYTES = 256 * 1024 * 1024
 _MAX_EVENTS_PER_CYCLE = 5000
 
@@ -138,7 +138,7 @@ class MonitoringStore:
     def _initialize(self) -> None:
         with self._session() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1, 2, _DB_SCHEMA_VERSION):
+            if version not in (0, 1, 2, 3, _DB_SCHEMA_VERSION):
                 raise RuntimeError(
                     f"unsupported monitoring database schema version: {version}"
                 )
@@ -231,11 +231,16 @@ class MonitoringStore:
                     );
                     CREATE INDEX IF NOT EXISTS idx_lease_expiry
                         ON monitoring_leases(expires_at);
-                    CREATE INDEX IF NOT EXISTS idx_alerts_recent
-                        ON alerts(monitoring_id, last_seen_sequence DESC);
+                    CREATE INDEX IF NOT EXISTS idx_alerts_recent_v2
+                        ON alerts(
+                            monitoring_id,
+                            last_seen_sequence DESC,
+                            alert_id ASC
+                        );
+                    DROP INDEX IF EXISTS idx_alerts_recent;
                     CREATE INDEX IF NOT EXISTS idx_audit_monitoring
                         ON audit_events(monitoring_id, id);
-                    PRAGMA user_version = 3;
+                    PRAGMA user_version = 4;
                     COMMIT;
                     """
                 )
