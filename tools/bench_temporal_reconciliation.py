@@ -90,7 +90,9 @@ def _one_pass(cycles: int, shape: str, *, profile: bool = False) -> dict[str, An
             cumulative,
             _callers,
         ) in stats.stats.items():
-            if filename.endswith("engine/temporal_graph.py") and function in {
+            if filename.replace("\\", "/").endswith(
+                "engine/temporal_graph.py"
+            ) and function in {
                 "ingest",
                 "_reconcile_disappearances",
                 "_event",
