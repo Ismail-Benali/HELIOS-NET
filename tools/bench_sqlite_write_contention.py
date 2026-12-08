@@ -112,16 +112,8 @@ def _scenario(root: Path, workers: int, cycles: int, timeout: int) -> dict[str, 
     started = time.perf_counter_ns()
     with ThreadPoolExecutor(max_workers=workers) as pool:
         worker_results = list(pool.map(write, identities))
-    samples = [
-        sample
-        for result in worker_results
-        for sample in result["samples"]
-    ]
-    failures = [
-        failure
-        for result in worker_results
-        for failure in result["failures"]
-    ]
+    samples = [sample for result in worker_results for sample in result["samples"]]
+    failures = [failure for result in worker_results for failure in result["failures"]]
     elapsed_ms = (time.perf_counter_ns() - started) / 1_000_000
 
     with store._session() as connection:
