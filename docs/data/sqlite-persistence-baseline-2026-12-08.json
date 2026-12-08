@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "run": {
+    "workflow_run_id": 47954517957,
+    "head_sha": "0e44fef7b7beed5b2828a6e15d8a44c279ff1270",
+    "runner": "GitHub Actions AWS Linux x86_64",
+    "python": "3.12.16",
+    "sqlite": "3.45.1",
+    "cycles": 50,
+    "samples_per_steady_state_operation": 49,
+    "synthetic": true,
+    "network_access": false
+  },
+  "workload": {
+    "assets_per_snapshot": 3,
+    "relationships_per_snapshot": 2,
+    "diff_events_per_cycle": 6,
+    "monitoring_id": "sqlite-benchmark"
+  },
+  "setup_ms": {
+    "store_initialization": 3.253789,
+    "baseline_creation": 1.3863,
+    "first_temporal_projection": 1.159179
+  },
+  "steady_state": {
+    "commit_cycle": {
+      "median_ms": 3.679135,
+      "p95_ms": 4.063338,
+      "mean_ms": 3.717076387755102,
+      "samples": 49
+    },
+    "save_temporal_projection": {
+      "median_ms": 6.891139,
+      "p95_ms": 11.687629,
+      "mean_ms": 7.082870183673469,
+      "samples": 49
+    },
+    "get_checkpoint": {
+      "median_ms": 0.285411,
+      "p95_ms": 0.309971,
+      "mean_ms": 0.28626279591836734,
+      "samples": 49
+    },
+    "read_audit_events": {
+      "median_ms": 3.107802,
+      "p95_ms": 5.742884,
+      "mean_ms": 3.091202367346939,
+      "samples": 49
+    },
+    "recovery_full_ms": 101.524262,
+    "recovery_records_load_ms": 30.185967
+  },
+  "storage": {
+    "journal_mode": "delete",
+    "synchronous": 2,
+    "synchronous_label": "FULL",
+    "wal_autocheckpoint_pages": 1000,
+    "page_size_bytes": 4096,
+    "page_count": 224,
+    "database_bytes": 917504,
+    "wal_bytes": 0,
+    "shm_bytes": 0
+  },
+  "memory": {
+    "peak_tracemalloc_bytes": 2784080,
+    "rss_included": false,
+    "native_allocations_included": false
+  },
+  "limitations": [
+    "One CI run; compare future before/after measurements on the same runner class and workload.",
+    "Synthetic small graph fixture; not a production-size workload.",
+    "No concurrent-writer contention profile in this baseline increment.",
+    "No WAL mode is configured; the observed journal mode is SQLite DELETE.",
+    "Recovery timings are single samples, not distributions.",
+    "tracemalloc does not represent process RSS or native allocations."
+  ]
+}
