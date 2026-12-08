@@ -20,7 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.scope import ScopeEnforcer  # noqa: E402
-from engine.graph.model import TypedAssetGraph  # noqa: E402
+from engine.graph.model import Evidence, TypedAssetGraph  # noqa: E402
 from engine.monitoring import build_snapshot, compare_snapshots  # noqa: E402
 from engine.monitoring_store import MonitoringStore  # noqa: E402
 from engine.temporal_graph import TemporalAssetGraph  # noqa: E402
@@ -41,13 +41,21 @@ def _scope() -> ScopeEnforcer:
 
 def _snapshot(sequence: int, scope: ScopeEnforcer) -> dict[str, Any]:
     graph = TypedAssetGraph()
-    host_id = graph.add_asset("host", f"node-{sequence}.example.test")
+    observed = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(minutes=sequence)
+    stamp = observed.isoformat(timespec="seconds").replace("+00:00", "Z")
+    evidence = Evidence(
+        source="synthetic-temporal-benchmark",
+        observed_at=stamp,
+        reference=f"cycle:{sequence}",
+        attributes={"sequence": sequence},
+    )
+    host_id = graph.add_asset(
+        "host", f"node-{sequence}.example.test", evidence=evidence
+    )
     ip_id = graph.add_asset("ip", "10.2.3.4")
     service_id = graph.add_asset("service", "tcp/443/https")
     graph.add_relationship(host_id, ip_id, "resolves_to")
     graph.add_relationship(host_id, service_id, "hosts_service")
-    observed = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(minutes=sequence)
-    stamp = observed.isoformat(timespec="seconds").replace("+00:00", "Z")
     return build_snapshot(
         monitoring_id=MONITORING_ID,
         sequence=sequence,
@@ -84,8 +92,17 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
     store = MonitoringStore(root)
     timeline = TemporalAssetGraph()
     save_samples: list[float] = []
+    expected_evidence_ids: set[str] = set()
 
     first = _snapshot(1, scope)
+    expected_evidence_ids.add(
+        Evidence(
+            source="synthetic-temporal-benchmark",
+            observed_at=first["observed_at"],
+            reference="cycle:1",
+            attributes={"sequence": 1},
+        ).evidence_id
+    )
     store.create_baseline(first, scope=scope)
     timeline.ingest(first, complete=True, scope=scope)
     _, first_save_ms = _timed(
@@ -99,6 +116,14 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
     try:
         for sequence in range(2, cycles + 1):
             current = _snapshot(sequence, scope)
+            expected_evidence_ids.add(
+                Evidence(
+                    source="synthetic-temporal-benchmark",
+                    observed_at=current["observed_at"],
+                    reference=f"cycle:{sequence}",
+                    attributes={"sequence": sequence},
+                ).evidence_id
+            )
             diff = compare_snapshots(previous, current, scope=scope)
             store.commit_cycle(current, diff, scope=scope)
             timeline.ingest(current, complete=True, scope=scope)
@@ -144,6 +169,16 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
                 raise AssertionError("recovered sequence does not reach checkpoint")
             if len(ledger["records"]) != cycles:
                 raise AssertionError("loaded record count differs from cycle count")
+            sequences = [record["snapshot"]["sequence"] for record in ledger["records"]]
+            if sequences != list(range(1, cycles + 1)):
+                raise AssertionError("recovery records are not contiguous and ordered")
+            recovered_evidence_ids = {
+                evidence_id
+                for subject in recovered["projection"]["subjects"]
+                for evidence_id in subject["evidence_ids"]
+            }
+            if not expected_evidence_ids.issubset(recovered_evidence_ids):
+                raise AssertionError("recovered temporal graph lost evidence identity")
         _, peak_bytes = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
@@ -186,6 +221,7 @@ def run_profile(data_dir: str | Path, *, cycles: int) -> dict[str, Any]:
             "projection_exact_match": True,
             "sequence_contiguous_and_at_checkpoint": True,
             "all_records_replayed": True,
+            "evidence_ids_preserved": True,
         },
     }
 

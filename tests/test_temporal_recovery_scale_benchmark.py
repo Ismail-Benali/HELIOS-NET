@@ -16,6 +16,7 @@ def test_temporal_recovery_scale_profile_preserves_projection(tmp_path):
         "projection_exact_match": True,
         "sequence_contiguous_and_at_checkpoint": True,
         "all_records_replayed": True,
+        "evidence_ids_preserved": True,
     }
     assert result["load_temporal_recovery_records"]["samples"] == 5
     assert result["full_recovery_replay"]["samples"] == 5
