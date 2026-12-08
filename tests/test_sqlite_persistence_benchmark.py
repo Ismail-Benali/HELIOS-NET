@@ -23,6 +23,11 @@ def test_sqlite_profile_separates_setup_steady_state_and_storage(tmp_path):
     assert result["steady_state"]["recovery_records_load_ms"] >= 0
     assert result["storage"]["database_bytes"] > 0
     assert result["storage"]["page_count"] > 0
+    assert result["query_plans"]["audit_events"]
+    assert result["query_plans"]["alerts_recent"]
+    assert result["query_plans"]["temporal_recovery_join"]
+    assert result["query_plans"]["temporal_projection_latest"]
+    assert result["query_plans"]["temporal_cycle_count"]
     assert result["memory"]["peak_tracemalloc_bytes"] > 0
 
 
