@@ -28,9 +28,7 @@ def test_sqlite_profile_separates_setup_steady_state_and_storage(tmp_path):
     assert result["query_plans"]["temporal_recovery_join"]
     assert result["query_plans"]["temporal_projection_latest"]
     assert result["query_plans"]["temporal_cycle_count"]
-    alert_plan = [
-        row["detail"] for row in result["query_plans"]["alerts_recent"]
-    ]
+    alert_plan = [row["detail"] for row in result["query_plans"]["alerts_recent"]]
     assert any("idx_alerts_recent_v2" in detail for detail in alert_plan)
     assert not any("USE TEMP B-TREE" in detail for detail in alert_plan)
     assert result["memory"]["peak_tracemalloc_bytes"] > 0
