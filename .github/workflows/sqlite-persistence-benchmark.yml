@@ -1,0 +1,34 @@
+name: SQLite Persistence Baseline
+
+on:
+  pull_request:
+    paths:
+      - "engine/monitoring*.py"
+      - "engine/temporal_graph*.py"
+      - "tools/bench_sqlite_persistence.py"
+      - "tests/test_sqlite_persistence_benchmark.py"
+      - ".github/workflows/sqlite-persistence-benchmark.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sqlite-persistence-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run offline SQLite baseline
+        run: |
+          python tools/bench_sqlite_persistence.py --cycles 50 --output sqlite-persistence-baseline.json
+      - name: Upload baseline artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: helios-sqlite-persistence-baseline
+          path: sqlite-persistence-baseline.json
+          if-no-files-found: error
+          retention-days: 30
