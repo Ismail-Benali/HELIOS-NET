@@ -23,12 +23,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.scope import ScopeEnforcer
-from engine.graph.model import TypedAssetGraph
-from engine.monitoring import build_snapshot, compare_snapshots
-from engine.monitoring_store import MonitoringStore
-from engine.temporal_graph import TemporalAssetGraph
-from engine.temporal_graph_recovery import recover_temporal_graph
+from core.scope import ScopeEnforcer  # noqa: E402
+from engine.graph.model import TypedAssetGraph  # noqa: E402
+from engine.monitoring import build_snapshot, compare_snapshots  # noqa: E402
+from engine.monitoring_store import MonitoringStore  # noqa: E402
+from engine.temporal_graph import TemporalAssetGraph  # noqa: E402
+from engine.temporal_graph_recovery import recover_temporal_graph  # noqa: E402
 
 MONITORING_ID = "sqlite-benchmark"
 TARGET = "app.example.test"
