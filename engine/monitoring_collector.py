@@ -18,7 +18,6 @@ from typing import Any
 from core.scope import ScopeEnforcer, ScopeError
 from engine.graph.model import AssetType, Evidence, RelationshipType
 from engine.dns_resolution import DNSResolution
-from engine.dns_resolver import resolve_dns
 from engine.monitoring import _scope_document, _scope_fingerprint, _timestamp
 from modules.discovery.assets import WEB_PORTS, Probe, Resolver, discover_assets
 from modules.discovery.graph_ingest import ingest_discovery_summary
@@ -160,7 +159,7 @@ def collect_authorized_assets(
 
         pace = default_pace
 
-    resolver = resolve or (lambda name: resolve_dns(name, timeout=timeout))
+    resolver = resolve or _resolve_dual_stack
     dns_queries = 0
     address_budget_exhausted = False
     invalid_dns_answers = False
