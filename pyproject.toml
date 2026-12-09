@@ -18,7 +18,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Topic :: Security",
 ]
-dependencies = []
+dependencies = []\n\n[project.optional-dependencies]\ndns = ["dnspython==2.8.0"]
 
 [project.scripts]
 helios = "cli.main:main"
