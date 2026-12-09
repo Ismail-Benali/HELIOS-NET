@@ -133,6 +133,7 @@ def test_invalid_retention_limits_are_rejected(kwargs):
     with pytest.raises(ValueError):
         TemporalAssetGraph(**kwargs)
 
+
 def test_active_subject_index_tracks_partial_disappearance_and_reappearance():
     timeline = TemporalAssetGraph()
     first = snapshot(1, 0)
