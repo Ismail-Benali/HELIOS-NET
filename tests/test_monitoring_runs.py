@@ -547,3 +547,96 @@ def test_assert_lease_rejects_expiry_at_the_exact_boundary(tmp_path):
             lease["lease_token"],
             now_epoch=1767225606,
         )
+
+
+def test_commit_boundary_rechecks_lease_and_recovers_after_cycle_commit(tmp_path, monkeypatch):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue = MonitoringRunQueue(store)
+    queued = queue.enqueue(
+        "lab-monitor-01", "commit-clock", {}, now_epoch=1767225600
+    )
+    first_lease = _lease(store, "worker-a", 1767225601, seconds=5)
+    queue.claim_next(
+        "lab-monitor-01",
+        "worker-a",
+        first_lease["lease_token"],
+        now_epoch=1767225602,
+    )
+
+    graph = TypedAssetGraph()
+    graph.add_asset("host", "app.example.test")
+    graph.add_asset("ip", "10.0.0.5")
+    previous = store.load_snapshot("lab-monitor-01", 1)
+    snapshot = build_snapshot(
+        monitoring_id="lab-monitor-01",
+        sequence=2,
+        observed_at="2026-01-01T00:00:03Z",
+        target="app.example.test",
+        graph=graph,
+        scope=_scope(),
+    )
+    diff = compare_snapshots(previous, snapshot, scope=_scope())
+    queue.update_progress(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-a",
+        first_lease["lease_token"],
+        ["preflight", "discovery", "normalization", "analysis"],
+        {"analysis_complete": True},
+        now_epoch=1767225603,
+    )
+    queue.stage_candidate(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-a",
+        first_lease["lease_token"],
+        {"complete": True, "snapshot": snapshot, "diff": diff},
+        now_epoch=1767225603,
+    )
+
+    clock_state = {"value": 0.0}
+    original_commit = store.commit_cycle
+
+    def slow_commit(*args, **kwargs):
+        result = original_commit(*args, **kwargs)
+        clock_state["value"] += 6.0
+        return result
+
+    monkeypatch.setattr(store, "commit_cycle", slow_commit)
+    with pytest.raises(ValueError, match="lease has expired"):
+        queue.commit_staged_candidate(
+            queued["run_id"],
+            "lab-monitor-01",
+            "worker-a",
+            first_lease["lease_token"],
+            scope=_scope(),
+            now_epoch=1767225603,
+            clock=lambda: clock_state["value"],
+            result={"target": "app.example.test"},
+        )
+
+    assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 2
+    assert queue.get_run(queued["run_id"])["state"] == "running"
+
+    second_lease = _lease(store, "worker-b", 1767225609, seconds=30)
+    resumed = queue.claim_next(
+        "lab-monitor-01",
+        "worker-b",
+        second_lease["lease_token"],
+        now_epoch=1767225610,
+    )
+    assert resumed is not None and resumed["resumed"] is True
+
+    committed = queue.commit_staged_candidate(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-b",
+        second_lease["lease_token"],
+        scope=_scope(),
+        now_epoch=1767225610,
+        clock=lambda: clock_state["value"],
+        result={"target": "app.example.test"},
+    )
+    assert committed["run"]["state"] == "succeeded"
+    assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 2
