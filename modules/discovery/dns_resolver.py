@@ -18,7 +18,6 @@ from typing import Any
 from engine.dns_resolution import AResult, AAAAResult, DNSOutcome, DNSResolution
 
 
-
 class EliteDNSResolver:
     """High-performance DNS resolver with failover and EDNS0."""
 
@@ -31,11 +30,23 @@ class EliteDNSResolver:
         backoff: float = 0.05,
     ):
         self.nameservers = nameservers or ["8.8.8.8", "1.1.1.1", "8.8.4.4"]
-        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0.1 <= timeout <= 30:
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not 0.1 <= timeout <= 30
+        ):
             raise ValueError("timeout must be between 0.1 and 30 seconds")
-        if isinstance(retries, bool) or not isinstance(retries, int) or not 0 <= retries <= 3:
+        if (
+            isinstance(retries, bool)
+            or not isinstance(retries, int)
+            or not 0 <= retries <= 3
+        ):
             raise ValueError("retries must be between 0 and 3")
-        if isinstance(backoff, bool) or not isinstance(backoff, (int, float)) or not 0 <= backoff <= 2:
+        if (
+            isinstance(backoff, bool)
+            or not isinstance(backoff, (int, float))
+            or not 0 <= backoff <= 2
+        ):
             raise ValueError("backoff must be between 0 and 2 seconds")
         self.timeout = float(timeout)
         self.retries = retries
@@ -51,16 +62,24 @@ class EliteDNSResolver:
         # header: QDCOUNT=1, ARCOUNT=1 (to add the EDNS0 OPT record)
         header = struct.pack("!HHHHHH", tx_id, 0x0100, 1, 0, 0, 1)
 
+        try:
+            ascii_domain = domain.rstrip(".").encode("idna").decode("ascii")
+        except UnicodeError as exc:
+            raise ValueError("DNS name must be valid IDNA") from exc
+        labels = ascii_domain.split(".")
+        if not ascii_domain or len(ascii_domain) > 253 or any(
+            not label or len(label) > 63 for label in labels
+        ):
+            raise ValueError("DNS name contains an invalid label")
         qname = bytearray()
-        for part in domain.split("."):
-            if part:
-                qname.append(len(part))
-                qname.extend(part.encode("ascii"))
+        for part in labels:
+            qname.append(len(part))
+            qname.extend(part.encode("ascii"))
         qname.append(0)
 
         question = qname + struct.pack("!HH", qtype, 1)
 
-        # EDNS0 OPT Pseudo-Record (Root name length=0, TYPE=41 [OPT], UDP Payload Size=4096, RCODE/Flags=0)
+        # EDNS0 OPT pseudo-record: root owner, type 41, 4096-byte UDP size.
         edns_opt = b"\x00" + struct.pack("!HHIH", 41, 4096, 0, 0)
 
         return header + question + edns_opt
@@ -421,8 +440,8 @@ class EliteDNSResolver:
                     )
                 return (
                     result_type(
-                        DNSOutcome.NODATA,
-                        error_code="no_address_rrset",
+                        DNSOutcome.RESOLVER_ERROR,
+                        error_code="no_matching_address_record",
                         elapsed_seconds=max(0.0, time.monotonic() - started),
                     ),
                     max(0, attempts - 1),
@@ -464,8 +483,9 @@ class EliteDNSResolver:
         """
         from datetime import UTC, datetime
 
-
-        normalized = domain.strip().lower().rstrip(".") if isinstance(domain, str) else ""
+        normalized = (
+            domain.strip().lower().rstrip(".") if isinstance(domain, str) else ""
+        )
         observed_at = datetime.now(UTC).isoformat()
         resolver_id = "elite-dns:" + ",".join(self.nameservers)
         if not normalized:
@@ -474,7 +494,9 @@ class EliteDNSResolver:
                 observed_at=observed_at,
                 resolver_id=resolver_id,
                 a=AResult(DNSOutcome.RESOLVER_ERROR, error_code="invalid_hostname"),
-                aaaa=AAAAResult(DNSOutcome.RESOLVER_ERROR, error_code="invalid_hostname"),
+                aaaa=AAAAResult(
+                    DNSOutcome.RESOLVER_ERROR, error_code="invalid_hostname"
+                ),
             )
 
         deadline = time.monotonic() + self.timeout
