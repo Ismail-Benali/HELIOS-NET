@@ -233,7 +233,7 @@ def run_next_monitoring_cycle(
     # completed. Reconstructing progress is safe and monotonic after a crash.
     active = queue.get_run(run_id)
     pre_commit_steps = ["preflight", "discovery", "normalization", "analysis"]
-    if active["completed_steps"] != pre_commit_steps:
+    if active["completed_steps"] not in (pre_commit_steps, [*pre_commit_steps, "commit"]):
         queue.update_progress(
             run_id,
             monitoring_id,
