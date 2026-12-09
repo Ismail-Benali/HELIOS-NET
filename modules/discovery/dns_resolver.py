@@ -13,6 +13,7 @@ import asyncio
 import secrets
 import struct
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -317,7 +318,10 @@ class EliteDNSResolver:
             DNSOutcome.RESOLVER_ERROR, error_code="no_valid_dns_response"
         )
         attempts = 0
-        per_server_budget = self.timeout / max(1, len(self.nameservers))
+        total_budget = max(0.0, deadline - started)
+        per_server_budget = min(self.timeout, total_budget) / max(
+            1, len(self.nameservers)
+        )
 
         for retry in range(self.retries + 1):
             for nameserver in self.nameservers:
