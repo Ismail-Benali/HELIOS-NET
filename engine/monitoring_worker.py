@@ -10,10 +10,10 @@ from collections.abc import Callable
 from typing import Any
 
 from core.scope import ScopeEnforcer
-from engine import monitoring
-from engine.monitoring_collector import collect_authorized_assets
-from engine.monitoring_runs import MonitoringRunQueue
-from engine.monitoring_store import MonitoringStore
+import engine.monitoring as monitoring
+import engine.monitoring_collector as monitoring_collector
+import engine.monitoring_runs as monitoring_runs
+import engine.monitoring_store as monitoring_store
 
 
 Collector = Callable[..., dict[str, Any]]
@@ -21,13 +21,13 @@ Collector = Callable[..., dict[str, Any]]
 
 def run_next_monitoring_cycle(
     *,
-    queue: MonitoringRunQueue,
+    queue: monitoring_runs.MonitoringRunQueue,
     monitoring_id: str,
     owner_id: str,
     lease_token: str,
     scope: ScopeEnforcer,
     now_epoch: int | float,
-    collector: Collector = collect_authorized_assets,
+    collector: Collector = monitoring_collector.collect_authorized_assets,
     resolve: Callable[[str], list[str]] | None = None,
     probe: Callable[..., dict[str, Any]] | None = None,
     pace: Callable[[], None] | None = None,
@@ -59,7 +59,7 @@ def run_next_monitoring_cycle(
 
     run_id = run["run_id"]
     payload = run["payload"]
-    store: MonitoringStore = queue.store
+    store: monitoring_store.MonitoringStore = queue.store
 
     # A staged candidate is the recovery checkpoint. Never collect again when
     # one exists: its exact bytes must be reused after an interrupted commit.
