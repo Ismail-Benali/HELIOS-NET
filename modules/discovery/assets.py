@@ -579,6 +579,12 @@ def discover_assets(
 
     if not callable(clock):
         raise TypeError("clock must be callable")
+    if deadline is not None and (
+        isinstance(deadline, bool)
+        or not isinstance(deadline, (int, float))
+        or not math.isfinite(deadline)
+    ):
+        raise ValueError("deadline must be a finite monotonic timestamp")
     deadline_state = [False]
     raw_resolve = resolve or resolve_host
     raw_probe = probe or probe_http
