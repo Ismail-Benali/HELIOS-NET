@@ -140,6 +140,31 @@ def run_next_monitoring_cycle(
                 now_epoch=current_epoch(),
             )
 
+            lease_expires_at = queue.assert_lease(
+                monitoring_id,
+                owner_id,
+                lease_token,
+                now_epoch=current_epoch(),
+            )
+            requested_deadline = payload.get("deadline_seconds", 45.0)
+            if (
+                isinstance(requested_deadline, bool)
+                or not isinstance(requested_deadline, (int, float))
+                or not math.isfinite(requested_deadline)
+                or not 0.1 <= requested_deadline <= 3600
+            ):
+                raise ValueError(
+                    "deadline_seconds must be between 0.1 and 3600 seconds"
+                )
+            lease_remaining = lease_expires_at - current_epoch()
+            collection_budget = min(
+                float(requested_deadline), lease_remaining - 5.0
+            )
+            if collection_budget < 0.1:
+                raise ValueError(
+                    "lease does not leave enough time for collection and commit reserve"
+                )
+
             collection = collector(
                 scope=scope,
                 target=target,
@@ -148,7 +173,7 @@ def run_next_monitoring_cycle(
                 max_requests=payload.get("max_requests", 200),
                 web_ports=payload.get("web_ports"),
                 timeout=payload.get("timeout", 3.0),
-                deadline_seconds=payload.get("deadline_seconds", 55.0),
+                deadline_seconds=collection_budget,
                 clock=clock,
                 resolve=resolve,
                 probe=probe,
