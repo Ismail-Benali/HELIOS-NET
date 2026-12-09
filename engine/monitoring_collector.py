@@ -168,7 +168,7 @@ def collect_authorized_assets(
     max_addresses_per_host = 64
 
     def paced_resolver(name: str) -> list[str]:
-        nonlocal address_budget_exhausted, dns_queries, invalid_dns_answers
+        nonlocal address_budget_exhausted, dns_queries, invalid_dns_answers, incomplete_dns
         pace()
         dns_queries += 1
         raw_result = resolver(name)
