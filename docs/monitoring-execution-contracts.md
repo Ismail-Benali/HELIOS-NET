@@ -131,7 +131,8 @@ operation to receive the same mid-collection stop guarantee.
 ## Required safety invariants
 
 - Scope authorization occurs before DNS or socket activity.
-- DNS failure is not proof of asset absence.
+- Transient DNS failure is not proof of asset absence. Complete NXDOMAIN/NODATA
+  outcomes are distinct terminal no-address observations.
 - A partial observation cannot advance a complete baseline or make removals actionable.
 - Each worker has a unique child execution identity and fencing generation.
 - A stale worker cannot commit.
@@ -210,6 +211,9 @@ For typed results the collector:
   metadata and are never probed or added to the current asset graph;
 - marks the collection partial when either address-family result is
   transient/incomplete, even if the other family returned usable addresses;
+- treats a complete A/AAAA NXDOMAIN/NODATA pair as a terminal no-address
+  observation, not as a transient unresolved failure;
+- keeps stale historical answers out of the current asset graph and probe list;
 - consequently keeps `removals_actionable` false for incomplete typed DNS.
 
 Legacy list-returning callbacks remain supported for compatibility. The
