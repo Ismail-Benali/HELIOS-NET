@@ -98,9 +98,12 @@ the monotonic lease watermark inside its SQLite transaction.
 
 `commit_staged_candidate()` independently derives fresh timestamps for
 candidate loading, cycle commit, progress advancement, and terminal completion.
-If the lease expires after the cycle commit but before progress/finalization,
-the worker cannot mark the run successful. The immutable candidate and committed
-cycle remain available for recovery under a newly acquired lease.
+The SQLite store also rechecks lease owner, token, expiry, run ownership, and
+the monotonic watermark immediately before committing the transaction. If the
+lease expires during the transaction, the transaction rolls back. If it expires
+after the cycle commit but before progress/finalization, the worker cannot mark
+the run successful; the immutable candidate and committed cycle remain
+available for recovery under a newly acquired lease.
 
 The clock is injectable for deterministic tests. Lease checks do not renew the
 lease; renewal policy remains an explicit scheduler responsibility. Custom
