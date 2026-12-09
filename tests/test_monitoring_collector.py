@@ -422,3 +422,40 @@ def test_typed_dns_result_for_different_hostname_is_rejected():
             observed_at="2026-12-09T16:30:00Z",
             pace=lambda: None,
         )
+
+
+def test_collector_records_stale_dns_context_but_never_uses_it_as_current():
+    stale_result = DNSResolution(
+        hostname="app.example.test",
+        observed_at="2026-12-09T12:02:00Z",
+        resolver_id="test-resolver",
+        a=AResult(
+            DNSOutcome.TIMEOUT,
+            stale_addresses=("10.0.0.77",),
+            stale_observed_at="2026-12-09T12:00:00Z",
+            stale_ttl_seconds=120,
+        ),
+        aaaa=AAAAResult(DNSOutcome.NODATA),
+    )
+
+    def unexpected_probe(*args, **kwargs):
+        pytest.fail("stale DNS addresses must never be probed as current")
+
+    result = collect_authorized_assets(
+        scope=_scope(),
+        target="app.example.test",
+        resolve=lambda name: stale_result,
+        probe=unexpected_probe,
+        pace=lambda: None,
+        observed_at="2026-12-09T12:02:00Z",
+    )
+
+    observation = result["dns_observations"]["app.example.test"]["a"]
+    assert observation["stale_addresses"] == ["10.0.0.77"]
+    assert observation["stale_observed_at"] == "2026-12-09T12:00:00Z"
+    assert observation["stale_ttl_seconds"] == 120
+    assert "10.0.0.77" not in {
+        asset.canonical_value for asset in result["graph"].assets.values()
+    }
+    assert result["complete"] is False
+    assert result["removals_actionable"] is False
