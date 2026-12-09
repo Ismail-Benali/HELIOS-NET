@@ -165,6 +165,7 @@ def test_default_resolver_preserves_ipv4_and_ipv6_inventory(monkeypatch):
         web_ports=[80],
         probe=lambda *args, **kwargs: {"open": False},
         pace=lambda: None,
+        clock=lambda: 0.0,
         observed_at="2026-12-07T12:00:00Z",
     )
 
