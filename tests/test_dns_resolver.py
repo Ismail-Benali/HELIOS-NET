@@ -63,6 +63,27 @@ def build_response(
     return header + body + truncation
 
 
+def build_typed_response(
+    domain: str, qtype: int, address: bytes, *, ttl: int = 300
+) -> bytes:
+    question = encode_name(domain) + struct.pack("!HH", qtype, 1)
+    answer = (
+        b"\\xc0\\x0c"
+        + struct.pack("!HHIH", qtype, 1, ttl, len(address))
+        + address
+    )
+    header = struct.pack("!HHHHHH", 0x1234, 0x8180, 1, 1, 0, 0)
+    return header + question + answer
+
+
+def _question_type(resolver: EliteDNSResolver, query: bytes) -> int:
+    offset = 12
+    while query[offset] != 0:
+        offset += query[offset] + 1
+    offset += 1
+    return struct.unpack("!H", query[offset : offset + 2])[0]
+
+
 # --------------------------------------------------------------------------- #
 # query construction
 # --------------------------------------------------------------------------- #
