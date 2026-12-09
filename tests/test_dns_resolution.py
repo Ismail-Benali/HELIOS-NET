@@ -173,3 +173,16 @@ def test_stale_answers_reject_wrong_family_and_missing_timestamp():
         )
     with pytest.raises(ValueError, match="original timestamp"):
         AResult(DNSOutcome.TIMEOUT, stale_addresses=("192.0.2.20",))
+
+
+def test_nxdomain_cannot_contradict_a_resolved_other_family():
+    result = DNSResolution(
+        hostname="mixed.example.test",
+        observed_at="2026-12-09T12:05:00Z",
+        resolver_id="test-resolver",
+        a=AResult(DNSOutcome.NXDOMAIN),
+        aaaa=AAAAResult(DNSOutcome.RESOLVED, ("2001:db8::25",)),
+    )
+
+    assert result.is_consistent is False
+    assert result.is_complete is False
