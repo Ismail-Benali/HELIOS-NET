@@ -4,7 +4,7 @@ This worker claims at most one already-enqueued run. It never creates a
 schedule, loops over pending work, or starts recurring collection.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001
 
 from collections.abc import Callable
 from typing import Any
@@ -44,7 +44,7 @@ def run_next_monitoring_cycle(
     policy. This function does not acquire leases, renew credentials, schedule
     work, or perform another run after the claimed run finishes.
     """
-    if not isinstance(queue, MonitoringRunQueue):
+    if not isinstance(queue, monitoring_runs.MonitoringRunQueue):
         raise TypeError("queue must be a MonitoringRunQueue")
     if not isinstance(scope, core_scope.ScopeEnforcer):
         raise TypeError("scope must be an explicit ScopeEnforcer")
