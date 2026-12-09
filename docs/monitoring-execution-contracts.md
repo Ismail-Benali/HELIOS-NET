@@ -17,8 +17,9 @@ path; a transient or malformed family result marks the collection partial.
 
 The remaining DNS boundaries are:
 
-1. The typed resolver enforces one absolute deadline per hostname, not one
-   deadline across the complete collection, pacing delays, and HTTP probes.
+1. The collection-wide deadline is now enforced across DNS, retry/failover,
+   pacing, and HTTP probes; the worker reserves five seconds of lease time for
+   commit/finalization.
 2. The legacy string-returning `EliteDNSResolver.resolve()` API still uses its
    older thread-offload transport; monitoring does not call that API.
 3. The default resolver uses public nameservers. Internal/private zones require
@@ -29,6 +30,8 @@ The remaining DNS boundaries are:
 5. The discovery engine consumes address lists for compatibility. The
    monitoring adapter separately retains typed per-family outcomes so an empty
    list cannot collapse timeout, SERVFAIL, NXDOMAIN, and NODATA into one state.
+6. Injected custom resolver/probe callbacks must honor the deadline and timeout
+   they receive; the built-in DNS and HTTP paths enforce them.
 
 These boundaries keep the current monitoring path safe against treating
 transient DNS failures as evidence that an asset disappeared. They do not yet
@@ -92,6 +95,8 @@ reuse the invocation-start timestamp for later queue mutations.
 The worker checks the current lease before and after each collector pacing
 boundary. The default collector calls that boundary before DNS and HTTP
 operations, so an expired or replaced lease stops subsequent collection work.
+Before collection, the worker clamps the requested deadline to the current
+lease remainder minus a five-second commit/finalization reserve.
 Every progress, candidate load/stage, terminal update, and commit call receives
 a freshly derived timestamp; the queue revalidates owner, token, expiry, and
 the monotonic lease watermark inside its SQLite transaction.
@@ -156,7 +161,8 @@ cancellation, so the typed path does not leave a blocking resolver thread
 running in the background.
 
 A and AAAA are queried concurrently under one absolute **per-host** monotonic
-deadline. Nameserver failover, retry count, and exponential backoff are bounded.
+deadline, clamped by the caller's absolute **collection** deadline. Nameserver
+failover, retry count, and exponential backoff are bounded.
 The response transaction ID, question name, record type, and class are checked
 before trusting the response code. NXDOMAIN, NODATA, SERVFAIL, REFUSED, timeout,
 cancellation, deadline exhaustion, and malformed responses remain distinct.
@@ -172,9 +178,11 @@ to public resolvers unless the caller injects a resolver callback configured
 with its authorized DNS infrastructure. Internal/private zones should use an
 explicit internal resolver; do not send their names to public DNS.
 
-This increment bounds both address-family queries for one hostname. A single
-collection-wide deadline spanning every seed, pacing delay, and HTTP probe is
-still outstanding and must not be claimed as complete.
+The monitoring collector now enforces one absolute deadline across all seeds,
+DNS lookups/retries, pacing delays, and HTTP probes. The default is 45 seconds.
+The worker clamps a requested deadline to the remaining lease time minus a
+5-second commit/finalization reserve. The per-host resolver deadline is always
+bounded by that same collection deadline.
 
 
 ## Collector compatibility integration
