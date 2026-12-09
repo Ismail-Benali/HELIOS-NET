@@ -459,3 +459,59 @@ def test_collector_records_stale_dns_context_but_never_uses_it_as_current():
     }
     assert result["complete"] is False
     assert result["removals_actionable"] is False
+
+
+def test_terminal_nxdomain_is_complete_absence_not_unresolved_failure():
+    terminal_result = DNSResolution(
+        hostname="app.example.test",
+        observed_at="2026-12-09T12:03:00Z",
+        resolver_id="test-resolver",
+        a=AResult(DNSOutcome.NXDOMAIN),
+        aaaa=AAAAResult(DNSOutcome.NXDOMAIN),
+    )
+
+    def unexpected_probe(*args, **kwargs):
+        pytest.fail("NXDOMAIN must not trigger an address probe")
+
+    result = collect_authorized_assets(
+        scope=_scope(),
+        target="app.example.test",
+        resolve=lambda name: terminal_result,
+        probe=unexpected_probe,
+        pace=lambda: None,
+        observed_at="2026-12-09T12:03:00Z",
+    )
+
+    assert result["complete"] is True
+    assert result["removals_actionable"] is True
+    assert result["termination_reasons"] == []
+    assert result["summary"]["blocked"] == [
+        {
+            "host": "app.example.test",
+            "reason": "dns-no-address",
+            "outcome": "nxdomain",
+        }
+    ]
+
+
+def test_terminal_nodata_is_complete_absence():
+    terminal_result = DNSResolution(
+        hostname="app.example.test",
+        observed_at="2026-12-09T12:04:00Z",
+        resolver_id="test-resolver",
+        a=AResult(DNSOutcome.NODATA),
+        aaaa=AAAAResult(DNSOutcome.NODATA),
+    )
+
+    result = collect_authorized_assets(
+        scope=_scope(),
+        target="app.example.test",
+        resolve=lambda name: terminal_result,
+        probe=lambda *args, **kwargs: pytest.fail("NODATA must not trigger a probe"),
+        pace=lambda: None,
+        observed_at="2026-12-09T12:04:00Z",
+    )
+
+    assert result["complete"] is True
+    assert result["removals_actionable"] is True
+    assert result["summary"]["blocked"][0]["outcome"] == "nodata"
