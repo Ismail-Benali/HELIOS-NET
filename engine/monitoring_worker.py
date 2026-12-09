@@ -1,0 +1,263 @@
+"""Explicit one-shot bridge between the authorized collector and run queue.
+
+This worker claims at most one already-enqueued run. It never creates a
+schedule, loops over pending work, or starts recurring collection.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from core.scope import ScopeEnforcer
+from engine.monitoring import build_snapshot, compare_snapshots, validate_snapshot
+from engine.monitoring_collector import collect_authorized_assets
+from engine.monitoring_runs import MonitoringRunQueue
+from engine.monitoring_store import MonitoringStore
+
+
+Collector = Callable[..., dict[str, Any]]
+
+
+def run_next_monitoring_cycle(
+    *,
+    queue: MonitoringRunQueue,
+    monitoring_id: str,
+    owner_id: str,
+    lease_token: str,
+    scope: ScopeEnforcer,
+    now_epoch: int | float,
+    collector: Collector = collect_authorized_assets,
+    resolve: Callable[[str], list[str]] | None = None,
+    probe: Callable[..., dict[str, Any]] | None = None,
+    pace: Callable[[], None] | None = None,
+    observed_at: str | None = None,
+) -> dict[str, Any] | None:
+    """Claim and execute no more than one explicitly queued monitoring run.
+
+    A complete collection is normalized into a versioned snapshot, compared
+    with the durable checkpoint, staged immutably, and committed through the
+    queue's lease-fenced recovery boundary. Partial collection is terminally
+    recorded without committing a snapshot or making removals actionable.
+
+    The caller must supply an existing lease and the exact authorization
+    policy. This function does not acquire leases, renew credentials, schedule
+    work, or perform another run after the claimed run finishes.
+    """
+    if not isinstance(queue, MonitoringRunQueue):
+        raise TypeError("queue must be a MonitoringRunQueue")
+    if not isinstance(scope, ScopeEnforcer):
+        raise TypeError("scope must be an explicit ScopeEnforcer")
+    if not isinstance(collector, Callable):
+        raise TypeError("collector must be callable")
+
+    run = queue.claim_next(
+        monitoring_id, owner_id, lease_token, now_epoch=now_epoch
+    )
+    if run is None:
+        return None
+
+    run_id = run["run_id"]
+    payload = run["payload"]
+    store: MonitoringStore = queue.store
+
+    # A staged candidate is the recovery checkpoint. Never collect again when
+    # one exists: its exact bytes must be reused after an interrupted commit.
+    staged = queue.load_candidate(
+        run_id,
+        monitoring_id,
+        owner_id,
+        lease_token,
+        now_epoch=now_epoch,
+    )
+
+    if staged is None:
+        try:
+            checkpoint = store.get_checkpoint(monitoring_id)
+            if checkpoint is None:
+                raise KeyError("monitoring baseline does not exist")
+            previous = store.load_snapshot(
+                monitoring_id, int(checkpoint["last_sequence"])
+            )
+            validate_snapshot(previous, scope=scope)
+
+            target = payload.get("target")
+            if not isinstance(target, str) or not target.strip():
+                raise ValueError("run payload requires a non-empty target")
+            if target.strip() != checkpoint["target"]:
+                raise ValueError("run target differs from the durable baseline")
+
+            queue.update_progress(
+                run_id,
+                monitoring_id,
+                owner_id,
+                lease_token,
+                ["preflight"],
+                {"baseline_sequence": checkpoint["last_sequence"]},
+                now_epoch=now_epoch,
+            )
+
+            collection = collector(
+                scope=scope,
+                target=target,
+                seeds=payload.get("seeds"),
+                max_hosts=payload.get("max_hosts", 50),
+                max_requests=payload.get("max_requests", 200),
+                web_ports=payload.get("web_ports"),
+                timeout=payload.get("timeout", 3.0),
+                resolve=resolve,
+                probe=probe,
+                pace=pace,
+                observed_at=observed_at,
+                reference=f"monitoring:{monitoring_id}:{run_id}",
+            )
+            queue.update_progress(
+                run_id,
+                monitoring_id,
+                owner_id,
+                lease_token,
+                ["preflight", "discovery"],
+                {
+                    "collection_completeness": collection.get("completeness"),
+                    "termination_reasons": collection.get("termination_reasons", []),
+                },
+                now_epoch=now_epoch,
+            )
+
+            if collection.get("complete") is not True:
+                queue.update_progress(
+                    run_id,
+                    monitoring_id,
+                    owner_id,
+                    lease_token,
+                    ["preflight", "discovery", "normalization"],
+                    {"snapshot_committed": False},
+                    now_epoch=now_epoch,
+                )
+                return queue.finish(
+                    run_id,
+                    monitoring_id,
+                    owner_id,
+                    lease_token,
+                    "partial",
+                    "partial",
+                    {
+                        "target": target,
+                        "termination_reasons": collection.get(
+                            "termination_reasons", []
+                        ),
+                        "observed_assets": len(
+                            collection.get("graph").assets
+                        )
+                        if collection.get("graph") is not None
+                        else 0,
+                    },
+                    now_epoch=now_epoch,
+                )
+
+            graph = collection.get("graph")
+            if graph is None:
+                raise ValueError("complete collection did not return an asset graph")
+            if collection.get("scope_fingerprint") != previous["scope_fingerprint"]:
+                raise ValueError("collector authorization differs from baseline")
+
+            snapshot = build_snapshot(
+                monitoring_id=monitoring_id,
+                sequence=int(checkpoint["last_sequence"]) + 1,
+                observed_at=collection["observed_at"],
+                target=target,
+                graph=graph,
+                scope=scope,
+            )
+            diff = compare_snapshots(previous, snapshot, scope=scope)
+            queue.update_progress(
+                run_id,
+                monitoring_id,
+                owner_id,
+                lease_token,
+                ["preflight", "discovery", "normalization", "analysis"],
+                {
+                    "snapshot_sequence": snapshot["sequence"],
+                    "graph_asset_count": len(snapshot["graph"]["assets"]),
+                    "graph_relationship_count": len(
+                        snapshot["graph"]["relationships"]
+                    ),
+                    "diff_event_count": len(diff["events"]),
+                },
+                now_epoch=now_epoch,
+            )
+            queue.stage_candidate(
+                run_id,
+                monitoring_id,
+                owner_id,
+                lease_token,
+                {"complete": True, "snapshot": snapshot, "diff": diff},
+                now_epoch=now_epoch,
+            )
+            staged = queue.load_candidate(
+                run_id,
+                monitoring_id,
+                owner_id,
+                lease_token,
+                now_epoch=now_epoch,
+            )
+            if staged is None:
+                raise RuntimeError("staged candidate could not be reloaded")
+        except Exception as exc:
+            # Fail terminally only if no immutable candidate exists. Once a
+            # candidate is staged, leave the run recoverable under a new lease.
+            try:
+                staged_after_error = queue.load_candidate(
+                    run_id,
+                    monitoring_id,
+                    owner_id,
+                    lease_token,
+                    now_epoch=now_epoch,
+                )
+            except Exception:
+                raise exc
+            if staged_after_error is not None:
+                raise exc
+            return queue.finish(
+                run_id,
+                monitoring_id,
+                owner_id,
+                lease_token,
+                "failed",
+                "none",
+                {"error_type": type(exc).__name__, "stage": "collection_or_analysis"},
+                now_epoch=now_epoch,
+            )
+
+    # Candidate presence proves that discovery, normalization, and analysis
+    # completed. Reconstructing progress is safe and monotonic after a crash.
+    active = queue.get_run(run_id)
+    pre_commit_steps = ["preflight", "discovery", "normalization", "analysis"]
+    if active["completed_steps"] != pre_commit_steps:
+        queue.update_progress(
+            run_id,
+            monitoring_id,
+            owner_id,
+            lease_token,
+            pre_commit_steps,
+            {
+                "candidate_digest": staged["candidate_digest"],
+                "recovered_staged_candidate": bool(run.get("resumed")),
+            },
+            now_epoch=now_epoch,
+        )
+
+    return queue.commit_staged_candidate(
+        run_id,
+        monitoring_id,
+        owner_id,
+        lease_token,
+        scope=scope,
+        now_epoch=now_epoch,
+        result={
+            "target": staged["snapshot"]["target"],
+            "snapshot_sequence": staged["snapshot"]["sequence"],
+            "observed_assets": len(staged["snapshot"]["graph"]["assets"]),
+            "diff_events": len(staged["diff"]["events"]),
+        },
+    )
