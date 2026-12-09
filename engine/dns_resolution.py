@@ -40,6 +40,9 @@ class DNSFamilyResult:
     ttl_seconds: int | None = None
     error_code: str | None = None
     elapsed_seconds: float = 0.0
+    stale_addresses: tuple[str, ...] = ()
+    stale_observed_at: str | None = None
+    stale_ttl_seconds: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.outcome, DNSOutcome):
@@ -74,6 +77,47 @@ class DNSFamilyResult:
         if self.outcome is not DNSOutcome.RESOLVED and normalized:
             raise ValueError("non-resolved DNS outcomes cannot contain addresses")
         object.__setattr__(self, "addresses", tuple(normalized))
+
+        if self.stale_ttl_seconds is not None and (
+            isinstance(self.stale_ttl_seconds, bool)
+            or not isinstance(self.stale_ttl_seconds, int)
+            or self.stale_ttl_seconds < 0
+        ):
+            raise ValueError(
+                "stale_ttl_seconds must be a non-negative integer or None"
+            )
+        stale_normalized: list[str] = []
+        stale_seen: set[str] = set()
+        for raw in self.stale_addresses:
+            if not isinstance(raw, str):
+                raise TypeError("stale DNS addresses must be strings")
+            address = ipaddress.ip_address(raw)
+            if address.version != (4 if self._is_ipv4 else 6):
+                raise ValueError("stale address family does not match DNS result")
+            value = str(address)
+            if value not in stale_seen:
+                stale_seen.add(value)
+                stale_normalized.append(value)
+        if stale_normalized:
+            if self.outcome is DNSOutcome.RESOLVED:
+                raise ValueError("current resolved results cannot carry stale addresses")
+            if not isinstance(self.stale_observed_at, str) or not self.stale_observed_at:
+                raise ValueError("stale addresses require their original timestamp")
+            try:
+                stale_time = datetime.fromisoformat(
+                    self.stale_observed_at.replace("Z", "+00:00")
+                )
+            except ValueError as exc:
+                raise ValueError("stale_observed_at must be ISO-8601") from exc
+            if stale_time.tzinfo is None or stale_time.utcoffset() is None:
+                raise ValueError("stale_observed_at must include a timezone offset")
+        elif self.stale_observed_at is not None or self.stale_ttl_seconds is not None:
+            raise ValueError("stale metadata requires at least one stale address")
+        object.__setattr__(self, "stale_addresses", tuple(stale_normalized))
+
+    @property
+    def has_stale_addresses(self) -> bool:
+        return bool(self.stale_addresses)
 
     @property
     def _is_ipv4(self) -> bool:
@@ -133,6 +177,15 @@ class DNSResolution:
     @property
     def has_any_address(self) -> bool:
         return bool(self.addresses)
+
+    @property
+    def stale_addresses(self) -> tuple[str, ...]:
+        """Return historical answers separately; never mix them into current addresses."""
+        return (*self.a.stale_addresses, *self.aaaa.stale_addresses)
+
+    @property
+    def has_any_stale_address(self) -> bool:
+        return bool(self.stale_addresses)
 
     @property
     def is_complete(self) -> bool:
