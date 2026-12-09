@@ -268,6 +268,18 @@ def collect_authorized_assets(
             addresses = addresses[:max_addresses_per_host]
         return addresses
 
+    def terminal_empty_resolution(name: str) -> str | None:
+        observation = dns_observations.get(name)
+        if not observation or observation.get("complete") is not True:
+            return None
+        outcomes = [
+            observation.get("a", {}).get("outcome"),
+            observation.get("aaaa", {}).get("outcome"),
+        ]
+        if all(outcome in {"nxdomain", "nodata"} for outcome in outcomes):
+            return "nxdomain" if "nxdomain" in outcomes else "nodata"
+        return None
+
     # CT and deep crawling are deliberately disabled: their external lookups
     # are not covered by discover_assets()'s HTTP request counter.
     summary = discover_assets(
@@ -285,6 +297,7 @@ def collect_authorized_assets(
         deep=False,
         deadline=collection_deadline,
         clock=clock,
+        terminal_empty_resolution=terminal_empty_resolution,
     )
 
     policy_after = _scope_fingerprint(_scope_document(active_scope))
