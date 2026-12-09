@@ -222,6 +222,9 @@ def collect_authorized_assets(
                     "ttl_seconds": raw_result.a.ttl_seconds,
                     "error_code": raw_result.a.error_code,
                     "elapsed_seconds": raw_result.a.elapsed_seconds,
+                    "stale_addresses": list(raw_result.a.stale_addresses),
+                    "stale_observed_at": raw_result.a.stale_observed_at,
+                    "stale_ttl_seconds": raw_result.a.stale_ttl_seconds,
                 },
                 "aaaa": {
                     "outcome": raw_result.aaaa.outcome.value,
@@ -229,6 +232,9 @@ def collect_authorized_assets(
                     "ttl_seconds": raw_result.aaaa.ttl_seconds,
                     "error_code": raw_result.aaaa.error_code,
                     "elapsed_seconds": raw_result.aaaa.elapsed_seconds,
+                    "stale_addresses": list(raw_result.aaaa.stale_addresses),
+                    "stale_observed_at": raw_result.aaaa.stale_observed_at,
+                    "stale_ttl_seconds": raw_result.aaaa.stale_ttl_seconds,
                 },
                 "complete": raw_result.is_complete,
             }
