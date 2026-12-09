@@ -93,3 +93,17 @@ C must not become a second authorization authority or a competing scheduler. Sco
 ## Explicitly out of scope
 
 No RiskScorer or TemporalAssetGraph algorithm changes; no autonomous scheduler activation; no unbounded worker pool; no majority-only conflict resolution; no unbounded DNS threads; no live network tests in CI.
+
+
+## Implemented contract modules
+
+The current branch now contains two transport-/decision-agnostic contract modules:
+
+- `engine/dns_resolution.py` and `tests/test_dns_resolution.py`: typed A/AAAA outcomes and offline validation tests.
+- `engine/verification_contracts.py` and `tests/test_verification_contracts.py`: immutable observation provenance, distinct child verification execution identity, parent-task linkage, lease/fencing metadata, scope fingerprint, trigger classification, and result linkage.
+
+These modules define data contracts only. They do not yet integrate a bounded resolver into discovery, schedule verification workers, compare evidence, choose a winning observation, or commit monitoring state. In particular, an `UNRESOLVED` verification may still retain a newly observed evidence reference; it simply makes no confirmation claim.
+
+## Resolver backend decision
+
+The project currently declares no runtime dependencies. The stdlib `socket.getaddrinfo()` path is blocking and does not expose a portable per-call cancellation primitive. A thread timeout would not terminate the underlying resolver call and could leak blocked threads under repeated stalls. Therefore the implementation must not claim hard cancellation by merely timing out a future. Select a resolver backend only after documenting its platform behavior and testability; preserve the stdlib-only core unless the dependency tradeoff is explicitly justified.
