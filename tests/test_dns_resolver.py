@@ -76,7 +76,7 @@ def build_typed_response(
     return header + question + answer
 
 
-def _question_type(resolver: EliteDNSResolver, query: bytes) -> int:
+def _question_type(query: bytes) -> int:
     offset = 12
     while query[offset] != 0:
         offset += query[offset] + 1
@@ -568,7 +568,7 @@ def test_typed_resolution_preserves_a_aaaa_ttl_and_provenance(monkeypatch):
     )
 
     async def fake_exchange(nameserver, query, *, timeout):
-        qtype = _question_type(resolver, query)
+        qtype = _question_type(query)
         address = (
             ipaddress.ip_address("192.0.2.10").packed
             if qtype == 1
