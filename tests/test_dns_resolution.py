@@ -93,3 +93,50 @@ def test_invalid_retry_count_is_rejected():
             aaaa=AAAAResult(DNSOutcome.NODATA),
             retry_count=-1,
         )
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        DNSOutcome.SERVFAIL,
+        DNSOutcome.REFUSED,
+        DNSOutcome.CANCELLED,
+        DNSOutcome.DEADLINE_EXCEEDED,
+        DNSOutcome.RESOLVER_ERROR,
+    ],
+)
+def test_transient_or_incomplete_outcomes_never_mark_resolution_complete(outcome):
+    result = DNSResolution(
+        hostname="incomplete.example.test",
+        observed_at="2026-12-09T15:00:00Z",
+        resolver_id="test-resolver-a",
+        a=AResult(outcome),
+        aaaa=AAAAResult(DNSOutcome.NODATA),
+    )
+    assert not result.has_any_address
+    assert not result.is_complete
+
+
+def test_multiple_ipv6_answers_are_normalized_and_deduplicated():
+    result = DNSResolution(
+        hostname="multi-v6.example.test",
+        observed_at="2026-12-09T15:00:00Z",
+        resolver_id="test-resolver-a",
+        a=AResult(DNSOutcome.NODATA),
+        aaaa=AAAAResult(
+            DNSOutcome.RESOLVED,
+            ("2001:0db8::1", "2001:db8:0:0::1", "2001:db8::2"),
+        ),
+    )
+    assert result.addresses == ("2001:db8::1", "2001:db8::2")
+
+
+def test_naive_observation_timestamp_is_rejected():
+    with pytest.raises(ValueError, match="timezone offset"):
+        DNSResolution(
+            hostname="x.example.test",
+            observed_at="2026-12-09T15:00:00",
+            resolver_id="test-resolver-a",
+            a=AResult(DNSOutcome.NODATA),
+            aaaa=AAAAResult(DNSOutcome.NODATA),
+        )
