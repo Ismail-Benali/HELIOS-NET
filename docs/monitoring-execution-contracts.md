@@ -34,8 +34,8 @@ The remaining DNS boundaries are:
    they receive; the built-in DNS and HTTP paths enforce them.
 
 These boundaries keep the current monitoring path safe against treating
-transient DNS failures as evidence that an asset disappeared. They do not yet
-complete collection-wide deadline enforcement or conditional verification.
+transient DNS failures as evidence that an asset disappeared. Conditional
+verification scheduling and evidence adjudication remain incomplete.
 
 ## Contract A — DNS resolution
 
@@ -119,7 +119,7 @@ operation to receive the same mid-collection stop guarantee.
 
 1. **Done:** add typed DNS outcome and address-family contracts while preserving compatibility with list-based resolver callbacks.
 2. **Done for offline coverage:** test A-only, AAAA-only, dual-stack, partial-family failure, NXDOMAIN, SERVFAIL, REFUSED, timeout, cancellation, malformed answers, and per-host deadline exhaustion.
-3. **Done for the monitoring DNS path:** extend the existing resolver with a cancellable async transport and per-host deadline. A collection-wide deadline across all hosts, pacing, and HTTP probes remains open; the legacy string-returning resolver API also remains on its compatibility transport.
+3. **Done for the monitoring path:** extend the existing resolver with a cancellable async transport, per-host deadline, and one collection-wide deadline spanning all seeds, DNS/retries, pacing, and HTTP probes. The worker clamps the budget to the remaining lease minus a five-second commit reserve. The legacy string-returning resolver API remains on its compatibility transport.
 4. **Done as contracts only:** add conditional verification parent/child execution contracts and immutable evidence linkage. Scheduling, evidence comparison, and parent aggregation remain open.
 5. **Done for the one-shot worker:** derive fresh lease time from an injected monotonic clock, check it at collector pacing boundaries, and revalidate at every durable queue/commit boundary. No automatic lease renewal is enabled.
 6. **Open:** add bounded concurrency/resource limits and benchmark the existing C engine boundary before moving any responsibility into C.
@@ -148,7 +148,7 @@ The current branch contains two explicit contract modules:
 - `engine/dns_resolution.py` and `tests/test_dns_resolution.py`: typed A/AAAA outcomes and offline validation tests. The typed contract is now consumed by the monitoring collector through the bounded path in `EliteDNSResolver.resolve_typed()`.
 - `engine/verification_contracts.py` and `tests/test_verification_contracts.py`: immutable observation provenance, distinct child verification execution identity, parent-task linkage, lease/fencing metadata, scope fingerprint, trigger classification, and result linkage.
 
-The DNS transport is integrated for monitoring, subject to the per-host versus collection-wide deadline distinction above. Verification remains contract-only: no child workers are scheduled, no evidence conflict is adjudicated, and no parent aggregation or finalization path is implemented. An `UNRESOLVED` verification may retain a new evidence reference; it makes no confirmation claim.
+The typed DNS transport and collection-wide deadline are integrated for monitoring. Verification remains contract-only: no child workers are scheduled, no evidence conflict is adjudicated, and no parent aggregation or finalization path is implemented. An `UNRESOLVED` verification may retain a new evidence reference; it makes no confirmation claim.
 
 ## Resolver backend decision
 
@@ -204,11 +204,13 @@ For typed results the collector:
 - consequently keeps `removals_actionable` false for incomplete typed DNS.
 
 Legacy list-returning callbacks remain supported for compatibility. The
-collector still performs its seed and scope checks before invoking DNS. A
-custom callback can supply an `EliteDNSResolver` configured with the
-organization's internal nameservers. This is an incremental monitoring
-integration; it does not yet impose one deadline across all hosts, pacing, and
-HTTP probes.
+collector starts one absolute deadline before preflight and applies it across
+all seeds, DNS/retry/failover, pacing, and HTTP probes. Per-probe timeouts are
+clamped to the remaining budget. The worker further clamps the requested
+collection budget to the current lease remainder minus a five-second reserve.
+A custom callback can supply an `EliteDNSResolver` configured with the
+organization's internal nameservers; custom resolver/probe callbacks must
+honor the deadline and timeout they receive.
 
 
 ## Existing DNS engine audit and qtype correction
@@ -253,5 +255,6 @@ hostnames.
 The helper retains its historical `timeout` parameter for API compatibility,
 but documents that `socket.getaddrinfo()` has no portable per-call hard
 timeout/cancellation. It must not be presented as a bounded resolver. This
-change fixes family coverage only; typed per-family outcomes and enforceable
-deadlines remain separate follow-up work.
+helper fixes family coverage only and remains unbounded. The monitoring
+collector uses the separate typed `EliteDNSResolver.resolve_typed()` path,
+which enforces per-host and collection-wide deadlines.
