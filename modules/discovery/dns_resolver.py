@@ -299,13 +299,18 @@ class EliteDNSResolver:
         return flags & 0x000F, ancount
 
     async def _resolve_family_bounded(
-        self, domain: str, qtype: int, *, deadline: float
+        self,
+        domain: str,
+        qtype: int,
+        *,
+        deadline: float,
+        clock: Callable[[], float],
     ) -> tuple[AResult | AAAAResult, int]:
         """Resolve one RR family through bounded nameserver failover."""
 
         result_type = AResult if qtype == 1 else AAAAResult
         record_type = "A" if qtype == 1 else "AAAA"
-        started = time.monotonic()
+        started = clock()
         query = self._build_edns_query(domain, qtype)
         expected_id = struct.unpack("!H", query[:2])[0]
         last_result = result_type(
@@ -476,7 +481,13 @@ class EliteDNSResolver:
             max(0, attempts - 1),
         )
 
-    async def resolve_typed(self, domain: str) -> DNSResolution:
+    async def resolve_typed(
+        self,
+        domain: str,
+        *,
+        deadline: float | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> DNSResolution:
         """Return immutable, independently classified A and AAAA observations.
 
         Both families share one absolute monotonic deadline. The async socket
@@ -509,11 +520,17 @@ class EliteDNSResolver:
                 ),
             )
 
-        deadline = time.monotonic() + self.timeout
+        host_deadline = clock() + self.timeout
+        if deadline is not None:
+            host_deadline = min(host_deadline, deadline)
         try:
             (a_result, a_retries), (aaaa_result, aaaa_retries) = await asyncio.gather(
-                self._resolve_family_bounded(normalized, 1, deadline=deadline),
-                self._resolve_family_bounded(normalized, 28, deadline=deadline),
+                self._resolve_family_bounded(
+                    normalized, 1, deadline=host_deadline, clock=clock
+                ),
+                self._resolve_family_bounded(
+                    normalized, 28, deadline=host_deadline, clock=clock
+                ),
             )
         except asyncio.CancelledError:
             a_result = AResult(DNSOutcome.CANCELLED, error_code="collection_cancelled")
