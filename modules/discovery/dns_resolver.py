@@ -17,6 +17,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
+from threading import Lock
 from typing import Any, cast
 
 from engine.dns_resolution import AResult, AAAAResult, DNSOutcome, DNSResolution
@@ -74,6 +75,7 @@ class EliteDNSResolver:
         self._typed_history: OrderedDict[
             tuple[str, int], tuple[tuple[str, ...], str, int | None, float]
         ] = OrderedDict()
+        self._history_lock = Lock()
         self._cache: dict[str, tuple[float, list[str]]] = {}
 
     def _build_edns_query(self, domain: str, qtype: int = 1) -> bytes:
@@ -517,15 +519,16 @@ class EliteDNSResolver:
         if result.outcome is not DNSOutcome.RESOLVED or not result.addresses:
             return
         key = (domain, qtype)
-        self._typed_history[key] = (
-            result.addresses,
-            observed_at,
-            result.ttl_seconds,
-            now,
-        )
-        self._typed_history.move_to_end(key)
-        while len(self._typed_history) > self.max_history_entries:
-            self._typed_history.popitem(last=False)
+        with self._history_lock:
+            self._typed_history[key] = (
+                result.addresses,
+                observed_at,
+                result.ttl_seconds,
+                now,
+            )
+            self._typed_history.move_to_end(key)
+            while len(self._typed_history) > self.max_history_entries:
+                self._typed_history.popitem(last=False)
 
     def _attach_stale_history(
         self,
@@ -537,21 +540,22 @@ class EliteDNSResolver:
         if result.outcome is DNSOutcome.RESOLVED:
             return result
         key = (domain, qtype)
-        history = self._typed_history.get(key)
-        if history is None:
-            return result
-        addresses, observed_at, ttl_seconds, stored_at = history
-        age = now - stored_at
-        if age < 0 or age > self.stale_retention_seconds:
-            self._typed_history.pop(key, None)
-            return result
-        self._typed_history.move_to_end(key)
-        return replace(
-            result,
-            stale_addresses=addresses,
-            stale_observed_at=observed_at,
-            stale_ttl_seconds=ttl_seconds,
-        )
+        with self._history_lock:
+            history = self._typed_history.get(key)
+            if history is None:
+                return result
+            addresses, observed_at, ttl_seconds, stored_at = history
+            age = now - stored_at
+            if age < 0 or age > self.stale_retention_seconds:
+                self._typed_history.pop(key, None)
+                return result
+            self._typed_history.move_to_end(key)
+            return replace(
+                result,
+                stale_addresses=addresses,
+                stale_observed_at=observed_at,
+                stale_ttl_seconds=ttl_seconds,
+            )
 
     async def resolve_typed(
         self,
