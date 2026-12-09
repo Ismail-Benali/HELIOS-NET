@@ -18,6 +18,7 @@ from typing import Any
 from engine.dns_resolution import AResult, AAAAResult, DNSOutcome, DNSResolution
 
 
+
 class EliteDNSResolver:
     """High-performance DNS resolver with failover and EDNS0."""
 
@@ -281,7 +282,6 @@ class EliteDNSResolver:
         self, domain: str, qtype: int, *, deadline: float
     ) -> tuple[Any, int]:
         """Resolve one RR family through bounded nameserver failover."""
-        from engine.dns_resolution import AResult, AAAAResult, DNSOutcome
 
         result_type = AResult if qtype == 1 else AAAAResult
         record_type = "A" if qtype == 1 else "AAAA"
@@ -456,7 +456,7 @@ class EliteDNSResolver:
             max(0, attempts - 1),
         )
 
-    async def resolve_typed(self, domain: str):
+    async def resolve_typed(self, domain: str) -> DNSResolution:
         """Return immutable, independently classified A and AAAA observations.
 
         Both families share one absolute monotonic deadline. The async socket
@@ -464,7 +464,6 @@ class EliteDNSResolver:
         """
         from datetime import UTC, datetime
 
-        from engine.dns_resolution import AResult, AAAAResult, DNSOutcome, DNSResolution
 
         normalized = domain.strip().lower().rstrip(".") if isinstance(domain, str) else ""
         observed_at = datetime.now(UTC).isoformat()
