@@ -16,8 +16,8 @@ from time import monotonic, sleep
 from typing import Any
 
 from core.scope import ScopeEnforcer, ScopeError
-from engine.graph.model import AssetType, Evidence, RelationshipType
 from engine.dns_resolution import AResult, AAAAResult, DNSOutcome, DNSResolution
+from engine.graph.model import AssetType, Evidence, RelationshipType
 from engine.monitoring import _scope_document, _scope_fingerprint, _timestamp
 from modules.discovery.assets import WEB_PORTS, Probe, discover_assets
 from modules.discovery.dns_resolver import EliteDNSResolver
