@@ -68,7 +68,7 @@ def build_typed_response(
 ) -> bytes:
     question = encode_name(domain) + struct.pack("!HH", qtype, 1)
     answer = (
-        b"\\xc0\\x0c"
+        b"\xc0\x0c"
         + struct.pack("!HHIH", qtype, 1, ttl, len(address))
         + address
     )
