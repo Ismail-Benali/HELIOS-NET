@@ -150,3 +150,19 @@ No new DNS library dependency was added. The next implementation should extend
 this existing resolver's transport result to preserve response code, timeout,
 TTL, and family metadata, then expose an explicit typed adapter to discovery
 and monitoring. Avoid creating a parallel resolver implementation.
+
+
+## General discovery dual-stack correction
+
+The general `modules/discovery/assets.py::resolve_host()` helper previously
+requested only `AF_INET`, silently excluding IPv6-only seed hosts. It now
+requests `AF_UNSPEC`, normalizes both address families with `ipaddress`,
+and deduplicates the resulting addresses. Offline regression tests cover
+dual-stack output, duplicate IPv6 answers, system resolver failure, and empty
+hostnames.
+
+The helper retains its historical `timeout` parameter for API compatibility,
+but documents that `socket.getaddrinfo()` has no portable per-call hard
+timeout/cancellation. It must not be presented as a bounded resolver. This
+change fixes family coverage only; typed per-family outcomes and enforceable
+deadlines remain separate follow-up work.
