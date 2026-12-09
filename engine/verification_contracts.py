@@ -110,15 +110,13 @@ class VerificationResult:
     rationale_code: str
 
     def __post_init__(self) -> None:
-        if not self.execution_id.strip():
+        if not isinstance(self.execution_id, str) or not self.execution_id.strip():
             raise ValueError("execution_id must be non-empty")
         if self.status not in {"confirmed", "contradicted", "unresolved"}:
             raise ValueError("status must be confirmed, contradicted, or unresolved")
-        if not self.rationale_code.strip():
+        if not isinstance(self.rationale_code, str) or not self.rationale_code.strip():
             raise ValueError("rationale_code must be non-empty")
         if not self.source_observation_ids:
             raise ValueError("source observations are required")
-        if self.status == "unresolved" and self.verification_observation_id is not None:
-            raise ValueError("unresolved results cannot claim a confirming observation")
         if self.status != "unresolved" and not self.verification_observation_id:
             raise ValueError("resolved results require a verification observation")
