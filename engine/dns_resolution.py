@@ -111,9 +111,11 @@ class DNSResolution:
         if not isinstance(self.observed_at, str) or not self.observed_at.strip():
             raise ValueError("observed_at must be a non-empty timestamp")
         try:
-            datetime.fromisoformat(self.observed_at.replace("Z", "+00:00"))
+            parsed = datetime.fromisoformat(self.observed_at.replace("Z", "+00:00"))
         except ValueError as exc:
             raise ValueError("observed_at must be an ISO-8601 timestamp") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError("observed_at must include a timezone offset")
         if not isinstance(self.a, AResult) or not isinstance(self.aaaa, AAAAResult):
             raise TypeError("a and aaaa must be AResult and AAAAResult")
         if (
