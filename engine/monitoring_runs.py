@@ -11,10 +11,10 @@ import json
 import math
 import re
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from time import monotonic
 from typing import Any
-from collections.abc import Callable
 
 from core.scope import ScopeEnforcer
 from engine.monitoring_store import (
