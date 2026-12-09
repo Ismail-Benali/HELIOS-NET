@@ -108,7 +108,7 @@ def test_stalled_resolver_hits_absolute_deadline():
     result = BoundedDNSResolver(
         resolver_factory=Resolver,
         timeout=0.1,
-        attempt_timeout=0.5,
+        attempt_timeout=0.1,
         retries=0,
     )("slow.example.test")
 
