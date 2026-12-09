@@ -72,12 +72,12 @@ C must not become a second authorization authority or a competing scheduler. Sco
 
 ## Implementation sequence
 
-1. Add typed DNS outcome and address-family contracts while preserving a compatibility adapter for existing list-based resolver callers.
-2. Add deterministic offline tests for A-only, AAAA-only, dual-stack, partial-family failure, NXDOMAIN, SERVFAIL, timeout, cancellation, and deadline exhaustion.
-3. Add a bounded resolver implementation with explicit platform/dependency decision and prove that the timeout is enforceable.
-4. Add conditional verification parent/child execution contracts and immutable evidence linkage.
-5. Add concurrency/resource limits and benchmark the existing C engine boundary before moving any responsibility into C.
-6. Run the full CI matrix and compare resource/performance measurements against the same baseline.
+1. **Done:** add typed DNS outcome and address-family contracts while preserving compatibility with list-based resolver callbacks.
+2. **Done for offline coverage:** test A-only, AAAA-only, dual-stack, partial-family failure, NXDOMAIN, SERVFAIL, REFUSED, timeout, cancellation, malformed answers, and per-host deadline exhaustion.
+3. **Done for the monitoring DNS path:** extend the existing resolver with a cancellable async transport and per-host deadline. A collection-wide deadline across all hosts, pacing, and HTTP probes remains open; the legacy string-returning resolver API also remains on its compatibility transport.
+4. **Done as contracts only:** add conditional verification parent/child execution contracts and immutable evidence linkage. Scheduling, evidence comparison, and parent aggregation remain open.
+5. **Open:** add bounded concurrency/resource limits and benchmark the existing C engine boundary before moving any responsibility into C.
+6. **Open:** run the full CI matrix and compare resource/performance measurements against the same baseline.
 
 ## Required safety invariants
 
@@ -97,12 +97,12 @@ No RiskScorer or TemporalAssetGraph algorithm changes; no autonomous scheduler a
 
 ## Implemented contract modules
 
-The current branch now contains two transport-/decision-agnostic contract modules:
+The current branch contains two explicit contract modules:
 
-- `engine/dns_resolution.py` and `tests/test_dns_resolution.py`: typed A/AAAA outcomes and offline validation tests.
+- `engine/dns_resolution.py` and `tests/test_dns_resolution.py`: typed A/AAAA outcomes and offline validation tests. The typed contract is now consumed by the monitoring collector through the bounded path in `EliteDNSResolver.resolve_typed()`.
 - `engine/verification_contracts.py` and `tests/test_verification_contracts.py`: immutable observation provenance, distinct child verification execution identity, parent-task linkage, lease/fencing metadata, scope fingerprint, trigger classification, and result linkage.
 
-These modules define data contracts only. They do not yet integrate a bounded resolver into discovery, schedule verification workers, compare evidence, choose a winning observation, or commit monitoring state. In particular, an `UNRESOLVED` verification may still retain a newly observed evidence reference; it simply makes no confirmation claim.
+The DNS transport is integrated for monitoring, subject to the per-host versus collection-wide deadline distinction above. Verification remains contract-only: no child workers are scheduled, no evidence conflict is adjudicated, and no parent aggregation or finalization path is implemented. An `UNRESOLVED` verification may retain a new evidence reference; it makes no confirmation claim.
 
 ## Resolver backend decision
 
