@@ -178,6 +178,28 @@ class MonitoringRunQueue:
             raise KeyError(f"monitoring identity {monitoring_id!r} has no baseline")
         return now_text, _token_digest(lease_token), int(state["last_sequence"])
 
+    def assert_lease(
+        self,
+        monitoring_id: str,
+        owner_id: str,
+        lease_token: str,
+        *,
+        now_epoch: int | float,
+    ) -> bool:
+        """Check and advance the lease clock watermark without changing run state."""
+        monitoring_id = _validate_monitoring_id(monitoring_id)
+        with self.store._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                self._require_lease(
+                    connection, monitoring_id, owner_id, lease_token, now_epoch
+                )
+                connection.commit()
+                return True
+            except Exception:
+                connection.rollback()
+                raise
+
     @staticmethod
     def _row_to_dict(row: Any) -> dict[str, Any]:
         return {
