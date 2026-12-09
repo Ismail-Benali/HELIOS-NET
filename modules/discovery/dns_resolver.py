@@ -15,13 +15,30 @@ import struct
 import time
 from typing import Any
 
+from engine.dns_resolution import AResult, AAAAResult, DNSOutcome, DNSResolution
+
 
 class EliteDNSResolver:
     """High-performance DNS resolver with failover and EDNS0."""
 
-    def __init__(self, nameservers: list[str] | None = None, timeout: float = 1.5):
+    def __init__(
+        self,
+        nameservers: list[str] | None = None,
+        timeout: float = 1.5,
+        *,
+        retries: int = 1,
+        backoff: float = 0.05,
+    ):
         self.nameservers = nameservers or ["8.8.8.8", "1.1.1.1", "8.8.4.4"]
-        self.timeout = timeout
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0.1 <= timeout <= 30:
+            raise ValueError("timeout must be between 0.1 and 30 seconds")
+        if isinstance(retries, bool) or not isinstance(retries, int) or not 0 <= retries <= 3:
+            raise ValueError("retries must be between 0 and 3")
+        if isinstance(backoff, bool) or not isinstance(backoff, (int, float)) or not 0 <= backoff <= 2:
+            raise ValueError("backoff must be between 0 and 2 seconds")
+        self.timeout = float(timeout)
+        self.retries = retries
+        self.backoff = float(backoff)
         self._cache: dict[str, tuple[float, list[str]]] = {}
 
     def _build_edns_query(self, domain: str, qtype: int = 1) -> bytes:
@@ -198,6 +215,290 @@ class EliteDNSResolver:
             for record in self.parse_records(data)
             if record["type"] == "A"
         ]
+
+    async def _exchange_bounded(
+        self, nameserver: str, query: bytes, *, timeout: float
+    ) -> bytes:
+        """Send one connected UDP query; closing the socket cancels pending I/O."""
+        import ipaddress
+        import socket
+
+        try:
+            server_ip = ipaddress.ip_address(nameserver.split("%", 1)[0])
+        except ValueError as exc:
+            raise OSError("bounded DNS requires literal-IP nameservers") from exc
+        family = socket.AF_INET6 if server_ip.version == 6 else socket.AF_INET
+        destination: tuple[Any, ...] = (
+            (str(server_ip), 53, 0, 0)
+            if server_ip.version == 6
+            else (str(server_ip), 53)
+        )
+        sock = socket.socket(family, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+        sock.setblocking(False)
+        try:
+            sock.connect(destination)
+            loop = asyncio.get_running_loop()
+            await loop.sock_sendall(sock, query)
+            return await asyncio.wait_for(loop.sock_recv(sock, 4096), timeout)
+        finally:
+            # Closing the connected socket aborts an outstanding receive on
+            # both selector and proactor event loops.
+            sock.close()
+
+    def _validate_response_header(
+        self, data: bytes, *, expected_id: int, domain: str, qtype: int
+    ) -> tuple[int, int] | None:
+        """Validate response identity before trusting even its RCODE."""
+        if len(data) < 12:
+            return None
+        tx_id, flags, qdcount, ancount, _, _ = struct.unpack("!HHHHHH", data[:12])
+        if (
+            tx_id != expected_id
+            or not (flags & 0x8000)
+            or (flags & 0x7800) != 0
+            or (flags & 0x0200) != 0
+            or qdcount != 1
+        ):
+            return None
+        try:
+            question_name, pos = self._decode_name(data, 12)
+            if pos + 4 > len(data):
+                return None
+            question_type, question_class = struct.unpack(
+                "!HH", data[pos : pos + 4]
+            )
+        except (ValueError, struct.error, IndexError):
+            return None
+        if (
+            question_name != domain.lower().rstrip(".")
+            or question_type != qtype
+            or question_class != 1
+        ):
+            return None
+        return flags & 0x000F, ancount
+
+    async def _resolve_family_bounded(
+        self, domain: str, qtype: int, *, deadline: float
+    ) -> tuple[Any, int]:
+        """Resolve one RR family through bounded nameserver failover."""
+        from engine.dns_resolution import AResult, AAAAResult, DNSOutcome
+
+        result_type = AResult if qtype == 1 else AAAAResult
+        record_type = "A" if qtype == 1 else "AAAA"
+        started = time.monotonic()
+        query = self._build_edns_query(domain, qtype)
+        expected_id = struct.unpack("!H", query[:2])[0]
+        last_result = result_type(
+            DNSOutcome.RESOLVER_ERROR, error_code="no_valid_dns_response"
+        )
+        attempts = 0
+        per_server_budget = self.timeout / max(1, len(self.nameservers))
+
+        for retry in range(self.retries + 1):
+            for nameserver in self.nameservers:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return (
+                        result_type(
+                            DNSOutcome.DEADLINE_EXCEEDED,
+                            error_code="host_deadline_exceeded",
+                            elapsed_seconds=max(0.0, time.monotonic() - started),
+                        ),
+                        max(0, attempts - 1),
+                    )
+                attempt_budget = min(per_server_budget, remaining)
+                attempts += 1
+                try:
+                    response = await self._exchange_bounded(
+                        nameserver, query, timeout=attempt_budget
+                    )
+                except asyncio.CancelledError:
+                    return (
+                        result_type(
+                            DNSOutcome.CANCELLED,
+                            error_code="query_cancelled",
+                            elapsed_seconds=max(0.0, time.monotonic() - started),
+                        ),
+                        max(0, attempts - 1),
+                    )
+                except TimeoutError:
+                    outcome = (
+                        DNSOutcome.DEADLINE_EXCEEDED
+                        if remaining <= per_server_budget
+                        else DNSOutcome.TIMEOUT
+                    )
+                    last_result = result_type(
+                        outcome,
+                        error_code="dns_query_timeout",
+                        elapsed_seconds=max(0.0, time.monotonic() - started),
+                    )
+                    if outcome is DNSOutcome.DEADLINE_EXCEEDED:
+                        return last_result, max(0, attempts - 1)
+                    continue
+                except (OSError, ValueError) as exc:
+                    last_result = result_type(
+                        DNSOutcome.RESOLVER_ERROR,
+                        error_code=type(exc).__name__,
+                        elapsed_seconds=max(0.0, time.monotonic() - started),
+                    )
+                    continue
+
+                identity = self._validate_response_header(
+                    response,
+                    expected_id=expected_id,
+                    domain=domain,
+                    qtype=qtype,
+                )
+                if identity is None:
+                    last_result = result_type(
+                        DNSOutcome.RESOLVER_ERROR,
+                        error_code="invalid_or_mismatched_response",
+                        elapsed_seconds=max(0.0, time.monotonic() - started),
+                    )
+                    continue
+
+                rcode, answer_count = identity
+                outcome_by_rcode = {
+                    2: DNSOutcome.SERVFAIL,
+                    3: DNSOutcome.NXDOMAIN,
+                    5: DNSOutcome.REFUSED,
+                }
+                if rcode in outcome_by_rcode:
+                    outcome = outcome_by_rcode[rcode]
+                    current = result_type(
+                        outcome,
+                        error_code=f"dns_rcode_{rcode}",
+                        elapsed_seconds=max(0.0, time.monotonic() - started),
+                    )
+                    if outcome is DNSOutcome.NXDOMAIN:
+                        return current, max(0, attempts - 1)
+                    last_result = current
+                    continue
+                if rcode != 0:
+                    last_result = result_type(
+                        DNSOutcome.RESOLVER_ERROR,
+                        error_code=f"dns_rcode_{rcode}",
+                        elapsed_seconds=max(0.0, time.monotonic() - started),
+                    )
+                    continue
+                if answer_count == 0:
+                    return (
+                        result_type(
+                            DNSOutcome.NODATA,
+                            elapsed_seconds=max(0.0, time.monotonic() - started),
+                        ),
+                        max(0, attempts - 1),
+                    )
+
+                records = self.parse_records(
+                    response,
+                    expected_id=expected_id,
+                    expected_name=domain,
+                    expected_qtype=qtype,
+                    expected_qclass=1,
+                )
+                addresses = [
+                    str(record["value"])
+                    for record in records
+                    if record["type"] == record_type
+                    and isinstance(record.get("value"), str)
+                ]
+                if addresses:
+                    ttls = [
+                        int(record["ttl"])
+                        for record in records
+                        if record["type"] == record_type
+                        and isinstance(record.get("ttl"), int)
+                    ]
+                    return (
+                        result_type(
+                            DNSOutcome.RESOLVED,
+                            tuple(addresses),
+                            ttl_seconds=min(ttls) if ttls else None,
+                            elapsed_seconds=max(0.0, time.monotonic() - started),
+                        ),
+                        max(0, attempts - 1),
+                    )
+                return (
+                    result_type(
+                        DNSOutcome.NODATA,
+                        error_code="no_address_rrset",
+                        elapsed_seconds=max(0.0, time.monotonic() - started),
+                    ),
+                    max(0, attempts - 1),
+                )
+
+            if retry < self.retries:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                delay = min(self.backoff * (2**retry), remaining)
+                if delay:
+                    await asyncio.sleep(delay)
+
+        if deadline - time.monotonic() <= 0:
+            return (
+                result_type(
+                    DNSOutcome.DEADLINE_EXCEEDED,
+                    error_code="host_deadline_exceeded",
+                    elapsed_seconds=max(0.0, time.monotonic() - started),
+                ),
+                max(0, attempts - 1),
+            )
+        return (
+            result_type(
+                last_result.outcome,
+                last_result.addresses,
+                ttl_seconds=last_result.ttl_seconds,
+                error_code=last_result.error_code,
+                elapsed_seconds=max(0.0, time.monotonic() - started),
+            ),
+            max(0, attempts - 1),
+        )
+
+    async def resolve_typed(self, domain: str):
+        """Return immutable, independently classified A and AAAA observations.
+
+        Both families share one absolute monotonic deadline. The async socket
+        path is cancellable; no worker thread is left behind after a timeout.
+        """
+        from datetime import UTC, datetime
+
+        from engine.dns_resolution import AResult, AAAAResult, DNSOutcome, DNSResolution
+
+        normalized = domain.strip().lower().rstrip(".") if isinstance(domain, str) else ""
+        observed_at = datetime.now(UTC).isoformat()
+        resolver_id = "elite-dns:" + ",".join(self.nameservers)
+        if not normalized:
+            return DNSResolution(
+                hostname="invalid.invalid",
+                observed_at=observed_at,
+                resolver_id=resolver_id,
+                a=AResult(DNSOutcome.RESOLVER_ERROR, error_code="invalid_hostname"),
+                aaaa=AAAAResult(DNSOutcome.RESOLVER_ERROR, error_code="invalid_hostname"),
+            )
+
+        deadline = time.monotonic() + self.timeout
+        try:
+            (a_result, a_retries), (aaaa_result, aaaa_retries) = await asyncio.gather(
+                self._resolve_family_bounded(normalized, 1, deadline=deadline),
+                self._resolve_family_bounded(normalized, 28, deadline=deadline),
+            )
+        except asyncio.CancelledError:
+            a_result = AResult(DNSOutcome.CANCELLED, error_code="collection_cancelled")
+            aaaa_result = AAAAResult(
+                DNSOutcome.CANCELLED, error_code="collection_cancelled"
+            )
+            a_retries = aaaa_retries = 0
+
+        return DNSResolution(
+            hostname=normalized,
+            observed_at=observed_at,
+            resolver_id=resolver_id,
+            a=a_result,
+            aaaa=aaaa_result,
+            retry_count=a_retries + aaaa_retries,
+        )
 
     def _query_sync(
         self, nameserver: str, query: bytes, domain: str, qtype: int
