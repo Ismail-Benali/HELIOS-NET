@@ -120,3 +120,33 @@ The project currently declares no runtime dependencies. The stdlib `socket.getad
 - consequently keeps `removals_actionable` false for incomplete typed DNS.
 
 Legacy list-returning callbacks remain supported for compatibility. The default system resolver still uses blocking `socket.getaddrinfo(AF_UNSPEC)` and therefore does not provide typed per-family error states, TTLs, or hard cancellation. This integration is an incremental bridge, not completion of the resolver backend.
+
+
+## Existing DNS engine audit and qtype correction
+
+A repository audit found an existing asynchronous wire-format resolver at
+`modules/discovery/dns_resolver.py` (`EliteDNSResolver`), with EDNS0,
+nameserver failover, a bounded socket timeout, query-type-aware cache keys,
+and a parser that already recognizes A and AAAA records with TTL metadata.
+
+The transport path had a concrete dual-stack defect: `_query_sync()` always
+filtered parsed answers for record type `A`, even when the caller requested
+qtype 28 (AAAA). It now selects `A` for qtype 1 and `AAAA` for qtype 28,
+rejecting unsupported qtypes. An offline regression test exercises an actual
+AAAA response through the transport/parser boundary.
+
+This does not yet make the existing resolver a typed DNS backend:
+- the public `resolve()` still returns only address strings and discards TTL
+  and response-code distinctions;
+- empty results still conflate NXDOMAIN, NODATA, timeout, and resolver failure;
+- the nameserver socket timeout bounds an individual transport attempt, but
+  cancelling the coroutine awaiting `asyncio.to_thread` does not terminate an
+  already-running socket operation;
+- the general discovery helper `resolve_host()` remains IPv4-only;
+- the monitoring collector's default resolver remains its existing
+  `getaddrinfo(AF_UNSPEC)` adapter until typed integration is completed.
+
+No new DNS library dependency was added. The next implementation should extend
+this existing resolver's transport result to preserve response code, timeout,
+TTL, and family metadata, then expose an explicit typed adapter to discovery
+and monitoring. Avoid creating a parallel resolver implementation.
