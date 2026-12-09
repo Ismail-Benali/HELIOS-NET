@@ -14,7 +14,7 @@ import secrets
 import struct
 import time
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from engine.dns_resolution import AResult, AAAAResult, DNSOutcome, DNSResolution
 
@@ -526,8 +526,8 @@ class EliteDNSResolver:
             hostname=normalized,
             observed_at=observed_at,
             resolver_id=resolver_id,
-            a=a_result,
-            aaaa=aaaa_result,
+            a=cast(AResult, a_result),
+            aaaa=cast(AAAAResult, aaaa_result),
             retry_count=a_retries + aaaa_retries,
         )
 
