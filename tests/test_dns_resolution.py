@@ -140,3 +140,36 @@ def test_naive_observation_timestamp_is_rejected():
             a=AResult(DNSOutcome.NODATA),
             aaaa=AAAAResult(DNSOutcome.NODATA),
         )
+
+
+def test_stale_answers_are_separate_from_current_addresses():
+    stale = AResult(
+        DNSOutcome.TIMEOUT,
+        stale_addresses=("192.0.2.20",),
+        stale_observed_at="2026-12-09T12:00:00Z",
+        stale_ttl_seconds=120,
+    )
+    result = DNSResolution(
+        hostname="app.example.test",
+        observed_at="2026-12-09T12:01:00Z",
+        resolver_id="test-resolver",
+        a=stale,
+        aaaa=AAAAResult(DNSOutcome.NODATA),
+    )
+
+    assert result.addresses == ()
+    assert result.stale_addresses == ("192.0.2.20",)
+    assert result.has_any_stale_address
+    assert not result.has_any_address
+    assert not result.is_complete
+
+
+def test_stale_answers_reject_wrong_family_and_missing_timestamp():
+    with pytest.raises(ValueError, match="stale address family"):
+        AResult(
+            DNSOutcome.TIMEOUT,
+            stale_addresses=("2001:db8::20",),
+            stale_observed_at="2026-12-09T12:00:00Z",
+        )
+    with pytest.raises(ValueError, match="original timestamp"):
+        AResult(DNSOutcome.TIMEOUT, stale_addresses=("192.0.2.20",))
