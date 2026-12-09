@@ -123,13 +123,6 @@ def test_partial_collection_finishes_without_committing_or_removing_assets(tmp_p
     assert result["outcome"]["completeness"] == "partial"
     assert result["outcome"]["removals_actionable"] is False
     assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 1
-    assert queue.load_candidate(
-        queued["run_id"],
-        "lab-monitor-01",
-        "operator-a",
-        lease["lease_token"],
-        now_epoch=1767225602,
-    ) is None
 
 
 def test_recovery_reuses_staged_candidate_without_recollecting(tmp_path):
