@@ -325,13 +325,13 @@ class EliteDNSResolver:
 
         for retry in range(self.retries + 1):
             for nameserver in self.nameservers:
-                remaining = deadline - time.monotonic()
+                remaining = deadline - clock()
                 if remaining <= 0:
                     return (
                         result_type(
                             DNSOutcome.DEADLINE_EXCEEDED,
                             error_code="host_deadline_exceeded",
-                            elapsed_seconds=max(0.0, time.monotonic() - started),
+                            elapsed_seconds=max(0.0, clock() - started),
                         ),
                         max(0, attempts - 1),
                     )
@@ -346,7 +346,7 @@ class EliteDNSResolver:
                         result_type(
                             DNSOutcome.CANCELLED,
                             error_code="query_cancelled",
-                            elapsed_seconds=max(0.0, time.monotonic() - started),
+                            elapsed_seconds=max(0.0, clock() - started),
                         ),
                         max(0, attempts - 1),
                     )
@@ -359,7 +359,7 @@ class EliteDNSResolver:
                     last_result = result_type(
                         outcome,
                         error_code="dns_query_timeout",
-                        elapsed_seconds=max(0.0, time.monotonic() - started),
+                        elapsed_seconds=max(0.0, clock() - started),
                     )
                     if outcome is DNSOutcome.DEADLINE_EXCEEDED:
                         return last_result, max(0, attempts - 1)
@@ -368,7 +368,7 @@ class EliteDNSResolver:
                     last_result = result_type(
                         DNSOutcome.RESOLVER_ERROR,
                         error_code=type(exc).__name__,
-                        elapsed_seconds=max(0.0, time.monotonic() - started),
+                        elapsed_seconds=max(0.0, clock() - started),
                     )
                     continue
 
@@ -382,7 +382,7 @@ class EliteDNSResolver:
                     last_result = result_type(
                         DNSOutcome.RESOLVER_ERROR,
                         error_code="invalid_or_mismatched_response",
-                        elapsed_seconds=max(0.0, time.monotonic() - started),
+                        elapsed_seconds=max(0.0, clock() - started),
                     )
                     continue
 
@@ -397,7 +397,7 @@ class EliteDNSResolver:
                     current = result_type(
                         outcome,
                         error_code=f"dns_rcode_{rcode}",
-                        elapsed_seconds=max(0.0, time.monotonic() - started),
+                        elapsed_seconds=max(0.0, clock() - started),
                     )
                     if outcome is DNSOutcome.NXDOMAIN:
                         return current, max(0, attempts - 1)
@@ -407,14 +407,14 @@ class EliteDNSResolver:
                     last_result = result_type(
                         DNSOutcome.RESOLVER_ERROR,
                         error_code=f"dns_rcode_{rcode}",
-                        elapsed_seconds=max(0.0, time.monotonic() - started),
+                        elapsed_seconds=max(0.0, clock() - started),
                     )
                     continue
                 if answer_count == 0:
                     return (
                         result_type(
                             DNSOutcome.NODATA,
-                            elapsed_seconds=max(0.0, time.monotonic() - started),
+                            elapsed_seconds=max(0.0, clock() - started),
                         ),
                         max(0, attempts - 1),
                     )
@@ -444,7 +444,7 @@ class EliteDNSResolver:
                             DNSOutcome.RESOLVED,
                             tuple(addresses),
                             ttl_seconds=min(ttls) if ttls else None,
-                            elapsed_seconds=max(0.0, time.monotonic() - started),
+                            elapsed_seconds=max(0.0, clock() - started),
                         ),
                         max(0, attempts - 1),
                     )
@@ -452,25 +452,25 @@ class EliteDNSResolver:
                     result_type(
                         DNSOutcome.RESOLVER_ERROR,
                         error_code="no_matching_address_record",
-                        elapsed_seconds=max(0.0, time.monotonic() - started),
+                        elapsed_seconds=max(0.0, clock() - started),
                     ),
                     max(0, attempts - 1),
                 )
 
             if retry < self.retries:
-                remaining = deadline - time.monotonic()
+                remaining = deadline - clock()
                 if remaining <= 0:
                     break
                 delay = min(self.backoff * (2**retry), remaining)
                 if delay:
                     await asyncio.sleep(delay)
 
-        if deadline - time.monotonic() <= 0:
+        if deadline - clock() <= 0:
             return (
                 result_type(
                     DNSOutcome.DEADLINE_EXCEEDED,
                     error_code="host_deadline_exceeded",
-                    elapsed_seconds=max(0.0, time.monotonic() - started),
+                    elapsed_seconds=max(0.0, clock() - started),
                 ),
                 max(0, attempts - 1),
             )
@@ -480,7 +480,7 @@ class EliteDNSResolver:
                 last_result.addresses,
                 ttl_seconds=last_result.ttl_seconds,
                 error_code=last_result.error_code,
-                elapsed_seconds=max(0.0, time.monotonic() - started),
+                elapsed_seconds=max(0.0, clock() - started),
             ),
             max(0, attempts - 1),
         )
