@@ -779,6 +779,7 @@ class MonitoringRunQueue:
             lease_token=lease_token,
             now_epoch=current_epoch(),
             candidate_digest=candidate["candidate_digest"],
+            clock=clock,
         )
         progress = self.update_progress(
             run_id,
