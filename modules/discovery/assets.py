@@ -91,17 +91,28 @@ class _Target:
 
 
 def resolve_host(name: str, timeout: float = 3.0) -> list[str]:
-    """Returns unique A records for `name`, or an empty list on failure."""
+    """Return unique IPv4 and IPv6 addresses for `name`.
+
+    The timeout argument is retained for API compatibility. The platform
+    getaddrinfo API does not expose a portable per-call cancellation/timeout,
+    so callers requiring a hard DNS deadline must use a bounded resolver
+    backend rather than treating this helper's timeout as enforceable.
+    """
+    if not isinstance(name, str) or not name.strip():
+        return []
     try:
         infos = socket.getaddrinfo(
-            name, None, family=socket.AF_INET, type=socket.SOCK_STREAM
+            name, None, family=socket.AF_UNSPEC, type=socket.SOCK_STREAM
         )
     except OSError:
         return []
     seen: set[str] = set()
     addresses: list[str] = []
     for info in infos:
-        address = str(info[4][0])
+        try:
+            address = str(ipaddress.ip_address(str(info[4][0]).split("%", 1)[0]))
+        except ValueError:
+            continue
         if address not in seen:
             seen.add(address)
             addresses.append(address)
