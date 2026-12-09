@@ -1,0 +1,95 @@
+# Monitoring Execution Contracts: DNS, Dual Stack, and Conditional Verification
+
+**Status:** implementation design in progress  
+**Parent work:** Issue #111  
+**Branch:** `feat/dual-stack-verification-contracts`  
+**Base:** `feat/monitoring-collector-runner`
+
+This document defines the first implementation boundary for the agreed monitoring architecture. It does not authorize recurring collection or change RiskScorer, TemporalAssetGraph, or other analysis algorithms.
+
+## Current code audit
+
+The monitoring adapter already asks the system resolver for `AF_UNSPEC`, so it can receive both IPv4 and IPv6 records. It normalizes addresses and the current offline tests cover one IPv4 and one IPv6 address.
+
+However, the current path has important gaps:
+
+1. `engine/monitoring_collector.py::_resolve_dual_stack` catches every `OSError` and returns an empty list. This collapses timeout, temporary resolver failure, and other errors into an indistinguishable unresolved result.
+2. The call to `socket.getaddrinfo()` is blocking and has no enforceable per-query deadline in this adapter.
+3. `modules/discovery/assets.py::discover_assets` treats an empty address list as `unresolved`; the monitoring adapter therefore cannot tell NXDOMAIN from timeout or SERVFAIL.
+4. `modules/discovery/assets.py::resolve_host` is IPv4-only (`AF_INET`). The monitoring adapter injects its dual-stack resolver, but other discovery entry points still need an explicit compatibility decision.
+5. The collector currently receives a list of IP strings. It loses DNS record type, TTL, resolver provenance, and per-family outcome.
+
+These observations mean dual-stack address retrieval exists in one path, but the DNS outcome contract is not yet complete.
+
+## Contract A — DNS resolution
+
+Introduce a typed resolution result at the discovery boundary. The result must preserve, at minimum:
+
+- queried hostname and observation timestamp;
+- A and AAAA outcomes independently;
+- normalized addresses grouped by family;
+- outcome classification: `RESOLVED`, `NXDOMAIN`, `NODATA`, `SERVFAIL`, `REFUSED`, `TIMEOUT`, `CANCELLED`, `DEADLINE_EXCEEDED`, or `RESOLVER_ERROR`;
+- resolver identity/source and TTL when available;
+- retry count and elapsed duration.
+
+Do not infer NXDOMAIN from an empty answer or a generic `OSError`. A timeout is not evidence of asset disappearance. Historical successful answers may be retained only as stale context with their original timestamp and TTL; they must not be represented as current answers.
+
+The resolver must have enforceable timeout/cancellation semantics. Do not wrap an indefinitely blocking `getaddrinfo` call in an unbounded thread and claim cancellation. The implementation choice must be evaluated against supported platforms and dependencies before adoption.
+
+## Contract B — dual-stack inventory
+
+- Query A and AAAA independently or use a resolver API that exposes both outcomes independently.
+- Preserve IPv4-only, IPv6-only, and dual-stack results.
+- Keep each address as an observation linked to the same logical host.
+- Failure of one family must not erase a successful result from the other.
+- Normalize and deduplicate addresses without merging distinct address families incorrectly.
+- Preserve source, timestamp, TTL, and scope context.
+- Only probe addresses explicitly authorized by ScopeEnforcer.
+- Handle scoped IPv6 addresses only when the interface/scope identifier is valid; do not treat link-local addresses as globally routable.
+- Incomplete DNS must make the collection partial when it prevents a complete inventory. It must never make removals actionable.
+
+## Contract C — conditional multi-agent verification
+
+Default execution uses one collector. A verification child execution is created only when a material evidence conflict, insufficient confidence, or explicit high-risk policy requires it.
+
+Each child execution has a distinct attempt ID, worker identity, lease, and fencing generation. All children remain under the same parent run and exact authorization scope.
+
+Verification workers:
+- create new, independently attributable observations;
+- never mutate or overwrite the original evidence;
+- compare timestamp, vantage point, resolver/source, address family, method, and scope;
+- distinguish real conflicts from GeoDNS, multiple valid answers, dual-stack differences, and time-varying service state;
+- do not use majority vote without source-independence analysis;
+- may return `UNRESOLVED`.
+
+The parent coordinator owns aggregation and finalization. Lease fencing and atomic commit protect durable state; stale workers cannot advance the checkpoint or overwrite a newer result.
+
+## Contract D — resource governance and C
+
+C may be evaluated for bounded worker scheduling and resource governance: concurrency caps, queue pressure, CPU/memory budgets, backpressure, and cancellation signaling.
+
+C must not become a second authorization authority or a competing scheduler. Scope enforcement, evidence interpretation, correlation, and final decision semantics remain in their authoritative layers. Do not rewrite existing components in C without benchmark evidence that the boundary benefits from it.
+
+## Implementation sequence
+
+1. Add typed DNS outcome and address-family contracts while preserving a compatibility adapter for existing list-based resolver callers.
+2. Add deterministic offline tests for A-only, AAAA-only, dual-stack, partial-family failure, NXDOMAIN, SERVFAIL, timeout, cancellation, and deadline exhaustion.
+3. Add a bounded resolver implementation with explicit platform/dependency decision and prove that the timeout is enforceable.
+4. Add conditional verification parent/child execution contracts and immutable evidence linkage.
+5. Add concurrency/resource limits and benchmark the existing C engine boundary before moving any responsibility into C.
+6. Run the full CI matrix and compare resource/performance measurements against the same baseline.
+
+## Required safety invariants
+
+- Scope authorization occurs before DNS or socket activity.
+- DNS failure is not proof of asset absence.
+- A partial observation cannot advance a complete baseline or make removals actionable.
+- Each worker has a unique child execution identity and fencing generation.
+- A stale worker cannot commit.
+- Verification does not widen the parent's authorized scope.
+- Original observations remain immutable and auditable.
+- No scheduler or recurring network collection is enabled by this work.
+
+## Explicitly out of scope
+
+No RiskScorer or TemporalAssetGraph algorithm changes; no autonomous scheduler activation; no unbounded worker pool; no majority-only conflict resolution; no unbounded DNS threads; no live network tests in CI.
