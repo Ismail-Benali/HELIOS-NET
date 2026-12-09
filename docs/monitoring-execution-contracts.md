@@ -107,3 +107,16 @@ These modules define data contracts only. They do not yet integrate a bounded re
 ## Resolver backend decision
 
 The project currently declares no runtime dependencies. The stdlib `socket.getaddrinfo()` path is blocking and does not expose a portable per-call cancellation primitive. A thread timeout would not terminate the underlying resolver call and could leak blocked threads under repeated stalls. Therefore the implementation must not claim hard cancellation by merely timing out a future. Select a resolver backend only after documenting its platform behavior and testability; preserve the stdlib-only core unless the dependency tradeoff is explicitly justified.
+
+
+## Collector compatibility integration
+
+`engine/monitoring_collector.py` now accepts either the legacy `list[str]` resolver callback or a typed `DNSResolution` result. For typed results it:
+
+- validates that the returned hostname matches the queried seed;
+- preserves independent A and AAAA outcomes, TTLs, error codes, elapsed times, resolver identity, timestamp, and retry count in `dns_observations`;
+- passes only validated, normalized successful addresses into the existing scope-enforcing discovery path;
+- marks the collection partial when either address-family result is transient/incomplete, even if the other family returned usable addresses;
+- consequently keeps `removals_actionable` false for incomplete typed DNS.
+
+Legacy list-returning callbacks remain supported for compatibility. The default system resolver still uses blocking `socket.getaddrinfo(AF_UNSPEC)` and therefore does not provide typed per-family error states, TTLs, or hard cancellation. This integration is an incremental bridge, not completion of the resolver backend.
