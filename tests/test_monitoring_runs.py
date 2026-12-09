@@ -526,3 +526,24 @@ def test_one_lease_cannot_claim_multiple_active_runs(tmp_path):
         )
         is None
     )
+
+
+def test_assert_lease_rejects_expiry_at_the_exact_boundary(tmp_path):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue = MonitoringRunQueue(store)
+    lease = _lease(store, "worker-a", 1767225601, seconds=5)
+
+    assert queue.assert_lease(
+        "lab-monitor-01",
+        "worker-a",
+        lease["lease_token"],
+        now_epoch=1767225605,
+    )
+    with pytest.raises(ValueError, match="lease has expired"):
+        queue.assert_lease(
+            "lab-monitor-01",
+            "worker-a",
+            lease["lease_token"],
+            now_epoch=1767225606,
+        )
