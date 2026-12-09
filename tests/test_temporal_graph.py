@@ -151,4 +151,3 @@ def test_active_subject_index_tracks_partial_disappearance_and_reappearance():
     timeline.ingest(snapshot(4, 3), complete=True, scope=scope())
     assert timeline._present_subject_keys == all_keys
     assert all(item["status"] == "present" for item in timeline.subjects.values())
-
