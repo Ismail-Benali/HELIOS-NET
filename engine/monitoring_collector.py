@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import ipaddress
 import math
-import socket
 from collections.abc import Callable
 from datetime import UTC, datetime
 from time import monotonic, sleep
@@ -18,30 +17,10 @@ from typing import Any
 from core.scope import ScopeEnforcer, ScopeError
 from engine.graph.model import AssetType, Evidence, RelationshipType
 from engine.dns_resolution import DNSResolution
+from engine.dns_backend import BoundedDNSResolver
 from engine.monitoring import _scope_document, _scope_fingerprint, _timestamp
-from modules.discovery.assets import WEB_PORTS, Probe, Resolver, discover_assets
+from modules.discovery.assets import WEB_PORTS, Probe, discover_assets
 from modules.discovery.graph_ingest import ingest_discovery_summary
-
-
-def _resolve_dual_stack(name: str) -> list[str]:
-    """Resolve both address families so IPv6 assets are not silently omitted."""
-    try:
-        records = socket.getaddrinfo(
-            name,
-            None,
-            family=socket.AF_UNSPEC,
-            type=socket.SOCK_STREAM,
-        )
-    except OSError:
-        return []
-    addresses: list[str] = []
-    seen: set[str] = set()
-    for record in records:
-        address = str(record[4][0])
-        if address not in seen:
-            seen.add(address)
-            addresses.append(address)
-    return addresses
 
 
 def _copy_scope(scope: ScopeEnforcer) -> ScopeEnforcer:
@@ -101,7 +80,7 @@ def collect_authorized_assets(
     max_requests: int = 200,
     web_ports: list[int] | tuple[int, ...] | None = None,
     timeout: float = 3.0,
-    resolve: Resolver | None = None,
+    resolve: Callable[[str], list[str] | DNSResolution] | None = None,
     probe: Probe | None = None,
     pace: Callable[[], None] | None = None,
     observed_at: str | None = None,
@@ -159,7 +138,7 @@ def collect_authorized_assets(
 
         pace = default_pace
 
-    resolver = resolve or _resolve_dual_stack
+    resolver = resolve or BoundedDNSResolver(timeout=float(timeout))
     dns_queries = 0
     address_budget_exhausted = False
     invalid_dns_answers = False
