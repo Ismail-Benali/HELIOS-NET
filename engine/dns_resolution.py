@@ -100,8 +100,13 @@ class DNSFamilyResult:
                 stale_normalized.append(value)
         if stale_normalized:
             if self.outcome is DNSOutcome.RESOLVED:
-                raise ValueError("current resolved results cannot carry stale addresses")
-            if not isinstance(self.stale_observed_at, str) or not self.stale_observed_at:
+                raise ValueError(
+                    "current resolved results cannot carry stale addresses"
+                )
+            if (
+                not isinstance(self.stale_observed_at, str)
+                or not self.stale_observed_at
+            ):
                 raise ValueError("stale addresses require their original timestamp")
             try:
                 stale_time = datetime.fromisoformat(
@@ -180,7 +185,7 @@ class DNSResolution:
 
     @property
     def stale_addresses(self) -> tuple[str, ...]:
-        """Return historical answers separately; never mix them into current addresses."""
+        """Return historical answers separately, never as current addresses."""
         return (*self.a.stale_addresses, *self.aaaa.stale_addresses)
 
     @property
