@@ -20,8 +20,6 @@ classifiers = [
 ]
 dependencies = []
 
-[project.optional-dependencies]\ndns = ["dnspython==2.8.0"]
-
 [project.scripts]
 helios = "cli.main:main"
 
