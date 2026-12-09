@@ -137,7 +137,7 @@ def run_next_monitoring_cycle(
                 lease_token,
                 ["preflight"],
                 {"baseline_sequence": checkpoint["last_sequence"]},
-                now_epoch=now_epoch,
+                now_epoch=current_epoch(),
             )
 
             collection = collector(
@@ -164,7 +164,7 @@ def run_next_monitoring_cycle(
                     "collection_completeness": collection.get("completeness"),
                     "termination_reasons": collection.get("termination_reasons", []),
                 },
-                now_epoch=now_epoch,
+                now_epoch=current_epoch(),
             )
 
             if collection.get("complete") is not True:
@@ -176,7 +176,7 @@ def run_next_monitoring_cycle(
                     lease_token,
                     ["preflight", "discovery", "normalization"],
                     {"snapshot_committed": False},
-                    now_epoch=now_epoch,
+                    now_epoch=current_epoch(),
                 )
                 return queue.finish(
                     run_id,
@@ -194,7 +194,7 @@ def run_next_monitoring_cycle(
                         if partial_graph is not None
                         else 0,
                     },
-                    now_epoch=now_epoch,
+                    now_epoch=current_epoch(),
                 )
 
             graph = collection.get("graph")
@@ -224,7 +224,7 @@ def run_next_monitoring_cycle(
                     "graph_relationship_count": len(snapshot["graph"]["relationships"]),
                     "diff_event_count": len(diff["events"]),
                 },
-                now_epoch=now_epoch,
+                now_epoch=current_epoch(),
             )
             queue.stage_candidate(
                 run_id,
@@ -232,14 +232,14 @@ def run_next_monitoring_cycle(
                 owner_id,
                 lease_token,
                 {"complete": True, "snapshot": snapshot, "diff": diff},
-                now_epoch=now_epoch,
+                now_epoch=current_epoch(),
             )
             staged = queue.load_candidate(
                 run_id,
                 monitoring_id,
                 owner_id,
                 lease_token,
-                now_epoch=now_epoch,
+                now_epoch=current_epoch(),
             )
             if staged is None:
                 raise RuntimeError("staged candidate could not be reloaded")
@@ -252,7 +252,7 @@ def run_next_monitoring_cycle(
                     monitoring_id,
                     owner_id,
                     lease_token,
-                    now_epoch=now_epoch,
+                    now_epoch=current_epoch(),
                 )
             except Exception:
                 raise exc
@@ -266,7 +266,7 @@ def run_next_monitoring_cycle(
                 "failed",
                 "none",
                 {"error_type": type(exc).__name__, "stage": "collection_or_analysis"},
-                now_epoch=now_epoch,
+                now_epoch=current_epoch(),
             )
 
     # Candidate presence proves that discovery, normalization, and analysis
@@ -287,7 +287,7 @@ def run_next_monitoring_cycle(
                 "candidate_digest": staged["candidate_digest"],
                 "recovered_staged_candidate": bool(run.get("resumed")),
             },
-            now_epoch=now_epoch,
+            now_epoch=current_epoch(),
         )
 
     return queue.commit_staged_candidate(
@@ -296,7 +296,8 @@ def run_next_monitoring_cycle(
         owner_id,
         lease_token,
         scope=scope,
-        now_epoch=now_epoch,
+        now_epoch=current_epoch(),
+        clock=clock,
         result={
             "target": staged["snapshot"]["target"],
             "snapshot_sequence": staged["snapshot"]["sequence"],
