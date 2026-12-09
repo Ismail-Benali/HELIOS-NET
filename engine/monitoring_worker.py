@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from core.scope import ScopeEnforcer
+import core.scope as core_scope
 import engine.monitoring as monitoring
 import engine.monitoring_collector as monitoring_collector
 import engine.monitoring_runs as monitoring_runs
@@ -25,7 +25,7 @@ def run_next_monitoring_cycle(
     monitoring_id: str,
     owner_id: str,
     lease_token: str,
-    scope: ScopeEnforcer,
+    scope: core_scope.ScopeEnforcer,
     now_epoch: int | float,
     collector: Collector = monitoring_collector.collect_authorized_assets,
     resolve: Callable[[str], list[str]] | None = None,
@@ -46,7 +46,7 @@ def run_next_monitoring_cycle(
     """
     if not isinstance(queue, MonitoringRunQueue):
         raise TypeError("queue must be a MonitoringRunQueue")
-    if not isinstance(scope, ScopeEnforcer):
+    if not isinstance(scope, core_scope.ScopeEnforcer):
         raise TypeError("scope must be an explicit ScopeEnforcer")
     if not isinstance(collector, Callable):
         raise TypeError("collector must be callable")
