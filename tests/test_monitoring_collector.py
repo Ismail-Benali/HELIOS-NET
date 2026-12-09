@@ -360,7 +360,10 @@ def test_typed_dns_partial_family_failure_is_preserved_and_not_actionable():
     )
 
     assert result["dns_observations"]["app.example.test"]["a"]["outcome"] == "resolved"
-    assert result["dns_observations"]["app.example.test"]["aaaa"]["outcome"] == "timeout"
+    assert (
+        result["dns_observations"]["app.example.test"]["aaaa"]["outcome"]
+        == "timeout"
+    )
     assert result["dns_observations"]["app.example.test"]["a"]["ttl_seconds"] == 120
     assert "10.0.0.5" in {
         asset.canonical_value for asset in result["graph"].assets.values()
