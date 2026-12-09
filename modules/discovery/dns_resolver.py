@@ -615,6 +615,7 @@ class EliteDNSResolver:
             )
             a_retries = aaaa_retries = 0
 
+        observed_at = datetime.now(UTC).isoformat()
         history_now = clock()
         self._remember_typed_result(
             normalized, 1, cast(AResult, a_result), observed_at, history_now
