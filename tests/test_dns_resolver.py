@@ -889,3 +889,44 @@ def test_typed_resolver_expires_stale_history_after_retention(monkeypatch):
 
     assert result.addresses == ()
     assert result.stale_addresses == ()
+
+
+def test_typed_resolution_preserves_completed_a_when_aaaa_is_cancelled(monkeypatch):
+    import ipaddress
+
+    from engine.dns_resolution import DNSOutcome
+
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"], timeout=5.0)
+    monkeypatch.setattr(
+        "modules.discovery.dns_resolver.secrets.randbits", lambda bits: 0x1234
+    )
+    a_completed = asyncio.Event()
+
+    async def fake_exchange(nameserver, query, *, timeout):
+        qtype = _question_type(resolver, query)
+        if qtype == 28:
+            await asyncio.Event().wait()
+        packet = build_typed_response(
+            "cancel-family.example.test",
+            1,
+            ipaddress.ip_address("192.0.2.23").packed,
+        )
+        a_completed.set()
+        return packet
+
+    monkeypatch.setattr(resolver, "_exchange_bounded", fake_exchange)
+
+    async def scenario():
+        task = asyncio.create_task(
+            resolver.resolve_typed("cancel-family.example.test")
+        )
+        await a_completed.wait()
+        await asyncio.sleep(0.01)
+        task.cancel()
+        return await task
+
+    result = asyncio.run(scenario())
+    assert result.a.outcome is DNSOutcome.RESOLVED
+    assert result.a.addresses == ("192.0.2.23",)
+    assert result.aaaa.outcome is DNSOutcome.CANCELLED
+    assert not result.is_complete
