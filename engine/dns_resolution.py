@@ -193,14 +193,23 @@ class DNSResolution:
         return bool(self.stale_addresses)
 
     @property
+    def is_consistent(self) -> bool:
+        """NXDOMAIN is name-wide and cannot contradict the other family."""
+        outcomes = (self.a.outcome, self.aaaa.outcome)
+        if DNSOutcome.NXDOMAIN in outcomes:
+            return all(outcome is DNSOutcome.NXDOMAIN for outcome in outcomes)
+        return True
+
+    @property
     def is_complete(self) -> bool:
-        """Both family queries must have terminal, non-transient outcomes."""
-        transient = {
-            DNSOutcome.TIMEOUT,
-            DNSOutcome.CANCELLED,
-            DNSOutcome.DEADLINE_EXCEEDED,
-            DNSOutcome.SERVFAIL,
-            DNSOutcome.REFUSED,
-            DNSOutcome.RESOLVER_ERROR,
+        """Both family queries must be terminal and mutually consistent."""
+        complete = {
+            DNSOutcome.RESOLVED,
+            DNSOutcome.NODATA,
+            DNSOutcome.NXDOMAIN,
         }
-        return self.a.outcome not in transient and self.aaaa.outcome not in transient
+        return (
+            self.is_consistent
+            and self.a.outcome in complete
+            and self.aaaa.outcome in complete
+        )
