@@ -599,21 +599,49 @@ class EliteDNSResolver:
         host_deadline = clock() + self.timeout
         if deadline is not None:
             host_deadline = min(host_deadline, deadline)
+        a_task = asyncio.create_task(
+            self._resolve_family_bounded(
+                normalized, 1, deadline=host_deadline, clock=clock
+            )
+        )
+        aaaa_task = asyncio.create_task(
+            self._resolve_family_bounded(
+                normalized, 28, deadline=host_deadline, clock=clock
+            )
+        )
         try:
             (a_result, a_retries), (aaaa_result, aaaa_retries) = await asyncio.gather(
-                self._resolve_family_bounded(
-                    normalized, 1, deadline=host_deadline, clock=clock
-                ),
-                self._resolve_family_bounded(
-                    normalized, 28, deadline=host_deadline, clock=clock
-                ),
+                a_task, aaaa_task
             )
         except asyncio.CancelledError:
-            a_result = AResult(DNSOutcome.CANCELLED, error_code="collection_cancelled")
-            aaaa_result = AAAAResult(
-                DNSOutcome.CANCELLED, error_code="collection_cancelled"
+            for task in (a_task, aaaa_task):
+                if not task.done():
+                    task.cancel()
+            partial = await asyncio.gather(
+                a_task, aaaa_task, return_exceptions=True
             )
-            a_retries = aaaa_retries = 0
+
+            def unpack_cancelled(
+                value: Any, result_type: type[AResult] | type[AAAAResult]
+            ) -> tuple[AResult | AAAAResult, int]:
+                if (
+                    isinstance(value, tuple)
+                    and len(value) == 2
+                    and isinstance(value[1], int)
+                ):
+                    return value
+                return (
+                    result_type(
+                        DNSOutcome.CANCELLED,
+                        error_code="collection_cancelled",
+                    ),
+                    0,
+                )
+
+            (a_result, a_retries) = unpack_cancelled(partial[0], AResult)
+            (aaaa_result, aaaa_retries) = unpack_cancelled(
+                partial[1], AAAAResult
+            )
 
         observed_at = datetime.now(UTC).isoformat()
         history_now = clock()
