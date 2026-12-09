@@ -426,7 +426,12 @@ class MonitoringStore:
         def check_fenced_lease_at_commit(connection: sqlite3.Connection) -> None:
             if not fenced:
                 return
-            if owner_id is None or lease_token is None or now_epoch is None:
+            if (
+                run_id is None
+                or owner_id is None
+                or lease_token is None
+                or now_epoch is None
+            ):
                 raise ValueError("complete run-fencing arguments are required")
             elapsed = clock() - clock_started
             if not math.isfinite(elapsed) or elapsed < 0:
