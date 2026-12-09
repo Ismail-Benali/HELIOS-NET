@@ -526,3 +526,154 @@ def test_aaaa_query_returns_ipv6_records_instead_of_filtering_for_a(monkeypatch)
         "v6.example.test",
         28,
     ) == ["2001:db8::10"]
+
+
+# --------------------------------------------------------------------------- #
+# Typed dual-stack resolution and bounded asynchronous transport
+# --------------------------------------------------------------------------- #
+
+
+def _question_type(resolver: EliteDNSResolver, query: bytes) -> int:
+    _, offset = resolver._decode_name(query, 12)
+    return struct.unpack("!H", query[offset : offset + 2])[0]
+
+
+def test_typed_resolution_preserves_a_aaaa_ttl_and_provenance(monkeypatch):
+    import ipaddress
+
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"], timeout=0.5)
+    monkeypatch.setattr(
+        "modules.discovery.dns_resolver.secrets.randbits", lambda bits: 0x1234
+    )
+
+    async def fake_exchange(nameserver, query, *, timeout):
+        qtype = _question_type(resolver, query)
+        address = (
+            ipaddress.ip_address("192.0.2.10").packed
+            if qtype == 1
+            else ipaddress.ip_address("2001:db8::10").packed
+        )
+        return build_typed_response(
+            "dual.example.test", qtype, address, ttl=75
+        )
+
+    monkeypatch.setattr(resolver, "_exchange_bounded", fake_exchange)
+    result = asyncio.run(resolver.resolve_typed("dual.example.test"))
+
+    assert result.a.addresses == ("192.0.2.10",)
+    assert result.aaaa.addresses == ("2001:db8::10",)
+    assert result.a.ttl_seconds == result.aaaa.ttl_seconds == 75
+    assert result.is_complete
+    assert result.resolver_id == "elite-dns:192.0.2.53"
+
+
+def test_typed_resolution_classifies_nxdomain_for_both_families(monkeypatch):
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"], timeout=0.5)
+    monkeypatch.setattr(
+        "modules.discovery.dns_resolver.secrets.randbits", lambda bits: 0x1234
+    )
+
+    async def fake_exchange(nameserver, query, *, timeout):
+        qtype = _question_type(resolver, query)
+        return build_response(
+            "missing.example.test",
+            [],
+            rcode=3,
+            ancount=0,
+            qtype=qtype,
+            tx_id=0x1234,
+        )
+
+    monkeypatch.setattr(resolver, "_exchange_bounded", fake_exchange)
+    result = asyncio.run(resolver.resolve_typed("missing.example.test"))
+
+    from engine.dns_resolution import DNSOutcome
+
+    assert result.a.outcome is DNSOutcome.NXDOMAIN
+    assert result.aaaa.outcome is DNSOutcome.NXDOMAIN
+    assert result.is_complete
+    assert not result.has_any_address
+
+
+def test_typed_resolution_fails_over_after_servfail(monkeypatch):
+    import ipaddress
+
+    resolver = EliteDNSResolver(
+        nameservers=["192.0.2.53", "192.0.2.54"],
+        timeout=0.8,
+        retries=0,
+    )
+    monkeypatch.setattr(
+        "modules.discovery.dns_resolver.secrets.randbits", lambda bits: 0x1234
+    )
+    calls: list[tuple[str, int]] = []
+
+    async def fake_exchange(nameserver, query, *, timeout):
+        qtype = _question_type(resolver, query)
+        calls.append((nameserver, qtype))
+        if nameserver == "192.0.2.53":
+            return build_response(
+                "retry.example.test",
+                [],
+                rcode=2,
+                ancount=0,
+                qtype=qtype,
+                tx_id=0x1234,
+            )
+        packed = (
+            ipaddress.ip_address("192.0.2.11").packed
+            if qtype == 1
+            else ipaddress.ip_address("2001:db8::11").packed
+        )
+        return build_typed_response("retry.example.test", qtype, packed)
+
+    monkeypatch.setattr(resolver, "_exchange_bounded", fake_exchange)
+    result = asyncio.run(resolver.resolve_typed("retry.example.test"))
+
+    from engine.dns_resolution import DNSOutcome
+
+    assert result.a.outcome is DNSOutcome.RESOLVED
+    assert result.aaaa.outcome is DNSOutcome.RESOLVED
+    assert result.retry_count == 2
+    assert calls.count(("192.0.2.53", 1)) == 1
+    assert calls.count(("192.0.2.54", 1)) == 1
+    assert calls.count(("192.0.2.53", 28)) == 1
+    assert calls.count(("192.0.2.54", 28)) == 1
+
+
+def test_typed_resolution_enforces_one_absolute_deadline(monkeypatch):
+    from engine.dns_resolution import DNSOutcome
+
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"], timeout=0.1)
+
+    async def stalled_exchange(nameserver, query, *, timeout):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(resolver, "_exchange_bounded", stalled_exchange)
+    result = asyncio.run(resolver.resolve_typed("slow.example.test"))
+
+    assert result.a.outcome is DNSOutcome.DEADLINE_EXCEEDED
+    assert result.aaaa.outcome is DNSOutcome.DEADLINE_EXCEEDED
+    assert not result.is_complete
+
+
+def test_typed_resolution_preserves_explicit_cancellation(monkeypatch):
+    from engine.dns_resolution import DNSOutcome
+
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"], timeout=1.0)
+
+    async def stalled_exchange(nameserver, query, *, timeout):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(resolver, "_exchange_bounded", stalled_exchange)
+
+    async def scenario():
+        task = asyncio.create_task(resolver.resolve_typed("cancel.example.test"))
+        await asyncio.sleep(0)
+        task.cancel()
+        return await task
+
+    result = asyncio.run(scenario())
+    assert result.a.outcome is DNSOutcome.CANCELLED
+    assert result.aaaa.outcome is DNSOutcome.CANCELLED
+    assert not result.is_complete
