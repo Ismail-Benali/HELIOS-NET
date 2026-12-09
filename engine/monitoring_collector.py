@@ -17,6 +17,7 @@ from typing import Any
 
 from core.scope import ScopeEnforcer, ScopeError
 from engine.graph.model import AssetType, Evidence, RelationshipType
+from engine.dns_resolution import DNSResolution
 from engine.monitoring import _scope_document, _scope_fingerprint, _timestamp
 from modules.discovery.assets import WEB_PORTS, Probe, Resolver, discover_assets
 from modules.discovery.graph_ingest import ingest_discovery_summary
@@ -162,15 +163,48 @@ def collect_authorized_assets(
     dns_queries = 0
     address_budget_exhausted = False
     invalid_dns_answers = False
+    incomplete_dns = False
+    dns_observations: dict[str, dict[str, Any]] = {}
     max_addresses_per_host = 64
 
     def paced_resolver(name: str) -> list[str]:
         nonlocal address_budget_exhausted, dns_queries, invalid_dns_answers
         pace()
         dns_queries += 1
-        raw_addresses = resolver(name)
-        if not isinstance(raw_addresses, list):
-            raise TypeError("resolver must return a list of IP address strings")
+        raw_result = resolver(name)
+        if isinstance(raw_result, DNSResolution):
+            if raw_result.hostname.strip().lower().rstrip(".") != name:
+                raise ValueError("typed DNS result hostname does not match query")
+            dns_observations[name] = {
+                "resolver_id": raw_result.resolver_id,
+                "observed_at": raw_result.observed_at,
+                "retry_count": raw_result.retry_count,
+                "a": {
+                    "outcome": raw_result.a.outcome.value,
+                    "addresses": list(raw_result.a.addresses),
+                    "ttl_seconds": raw_result.a.ttl_seconds,
+                    "error_code": raw_result.a.error_code,
+                    "elapsed_seconds": raw_result.a.elapsed_seconds,
+                },
+                "aaaa": {
+                    "outcome": raw_result.aaaa.outcome.value,
+                    "addresses": list(raw_result.aaaa.addresses),
+                    "ttl_seconds": raw_result.aaaa.ttl_seconds,
+                    "error_code": raw_result.aaaa.error_code,
+                    "elapsed_seconds": raw_result.aaaa.elapsed_seconds,
+                },
+                "complete": raw_result.is_complete,
+            }
+            if not raw_result.is_complete:
+                incomplete_dns = True
+            raw_addresses = list(raw_result.addresses)
+        elif isinstance(raw_result, list):
+            # Backwards compatibility for existing resolver callbacks.
+            raw_addresses = raw_result
+        else:
+            raise TypeError(
+                "resolver must return list[str] or a typed DNSResolution"
+            )
         addresses: list[str] = []
         seen_addresses: set[str] = set()
         for raw_address in raw_addresses:
@@ -264,6 +298,8 @@ def collect_authorized_assets(
         termination_reasons.append("dns_address_budget_exhausted")
     if invalid_dns_answers:
         termination_reasons.append("invalid_dns_answers")
+    if incomplete_dns:
+        termination_reasons.append("dns_resolution_incomplete")
     if skipped:
         termination_reasons.append("graph_ingest_skipped_observations")
     termination_reasons = sorted(set(termination_reasons))
@@ -279,6 +315,7 @@ def collect_authorized_assets(
         "scope_fingerprint": policy_before,
         "scope_policy": _scope_document(active_scope),
         "dns_queries": dns_queries,
+        "dns_observations": dns_observations,
         "completeness": "complete" if complete else "partial",
         "complete": complete,
         "termination_reasons": termination_reasons,
