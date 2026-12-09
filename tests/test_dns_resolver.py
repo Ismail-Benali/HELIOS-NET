@@ -787,3 +787,25 @@ def test_typed_resolution_normalizes_unicode_domain_to_idna(monkeypatch):
 
     assert result.hostname == "xn--bcher-kva.example"
     assert result.a.addresses == ("192.0.2.13",)
+
+
+def test_typed_resolution_respects_external_collection_deadline(monkeypatch):
+    import time
+
+    from engine.dns_resolution import DNSOutcome
+
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"], timeout=2.0)
+
+    async def stalled_exchange(nameserver, query, *, timeout):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(resolver, "_exchange_bounded", stalled_exchange)
+    result = asyncio.run(
+        resolver.resolve_typed(
+            "budget.example.test", deadline=time.monotonic() + 0.05
+        )
+    )
+
+    assert result.a.outcome is DNSOutcome.DEADLINE_EXCEEDED
+    assert result.aaaa.outcome is DNSOutcome.DEADLINE_EXCEEDED
+    assert not result.is_complete
