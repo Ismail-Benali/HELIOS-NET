@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="660" viewBox="0 0 1200 660" role="img" aria-labelledby="title desc">
+<title id="title">Temporal reconciliation before and after active-subject indexing</title>
+<desc id="desc">Two bar charts compare cumulative reconciliation milliseconds at 50, 250 and 500 cycles for growing and stable subject populations.</desc>
+<rect width="1200" height="660" fill="#ffffff"/>
+<text x="600" y="42" text-anchor="middle" font-family="Arial,sans-serif" font-size="26" font-weight="700" fill="#172033">Temporal Reconciliation — Before / After</text>
+<text x="600" y="70" text-anchor="middle" font-family="Arial,sans-serif" font-size="14" fill="#526078">Cumulative _reconcile_disappearances time · milliseconds</text>
+<rect x="45" y="105" width="545" height="480" rx="12" fill="#f8fafc" stroke="#d7dee8"/>
+<rect x="610" y="105" width="545" height="480" rx="12" fill="#f8fafc" stroke="#d7dee8"/>
+<text x="317" y="140" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" font-weight="700" fill="#172033">Growing population</text>
+<text x="882" y="140" text-anchor="middle" font-family="Arial,sans-serif" font-size="20" font-weight="700" fill="#172033">Stable population</text>
+<g stroke="#dbe2ea" stroke-width="1">
+<line x1="95" y1="500" x2="550" y2="500"/><line x1="95" y1="410" x2="550" y2="410"/><line x1="95" y1="320" x2="550" y2="320"/><line x1="95" y1="230" x2="550" y2="230"/><line x1="660" y1="500" x2="1115" y2="500"/><line x1="660" y1="410" x2="1115" y2="410"/><line x1="660" y1="320" x2="1115" y2="320"/><line x1="660" y1="230" x2="1115" y2="230"/>
+</g>
+<g font-family="Arial,sans-serif" font-size="12" fill="#64748b" text-anchor="end">
+<text x="86" y="504">0</text><text x="86" y="414">20</text><text x="86" y="324">40</text><text x="86" y="234">60</text>
+<text x="651" y="504">0</text><text x="651" y="414">0.2</text><text x="651" y="324">0.4</text><text x="651" y="234">0.6</text>
+</g>
+<g>
+<rect x="145" y="490.96" width="28" height="9.04" fill="#64748b"/><rect x="178" y="492.89" width="28" height="7.11" fill="#0f9d78"/>
+<rect x="285" y="398.44" width="28" height="101.56" fill="#64748b"/><rect x="318" y="463.62" width="28" height="36.38" fill="#0f9d78"/>
+<rect x="425" y="146.84" width="28" height="353.16" fill="#64748b"/><rect x="458" y="428.17" width="28" height="71.83" fill="#0f9d78"/>
+</g>
+<g font-family="Arial,sans-serif" font-size="12" fill="#334155" text-anchor="middle">
+<text x="175" y="525">50</text><text x="315" y="525">250</text><text x="455" y="525">500</text>
+<text x="159" y="481">2.01</text><text x="192" y="484">1.58</text>
+<text x="299" y="389">22.58</text><text x="332" y="454">8.08</text>
+<text x="439" y="137">78.48</text><text x="472" y="419">15.96</text>
+</g>
+<g>
+<rect x="710" y="471.25" width="28" height="28.75" fill="#64748b"/><rect x="743" y="462.73" width="28" height="37.27" fill="#0f9d78"/>
+<rect x="850" y="373.06" width="28" height="126.94" fill="#64748b"/><rect x="883" y="311.97" width="28" height="188.03" fill="#0f9d78"/>
+<rect x="990" y="243.34" width="28" height="256.66" fill="#64748b"/><rect x="1023" y="107.99" width="28" height="392.01" fill="#0f9d78"/>
+</g>
+<g font-family="Arial,sans-serif" font-size="12" fill="#334155" text-anchor="middle">
+<text x="740" y="525">50</text><text x="880" y="525">250</text><text x="1020" y="525">500</text>
+<text x="724" y="462">0.064</text><text x="757" y="453">0.083</text>
+<text x="864" y="364">0.281</text><text x="897" y="303">0.418</text>
+<text x="1004" y="234">0.567</text><text x="1037" y="99">0.867</text>
+</g>
+<g font-family="Arial,sans-serif" font-size="13" fill="#334155">
+<rect x="405" y="610" width="16" height="16" fill="#64748b"/><text x="429" y="623">Before</text><rect x="520" y="610" width="16" height="16" fill="#0f9d78"/><text x="544" y="623">After</text>
+</g>
+<text x="600" y="650" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" fill="#64748b">Synthetic offline CI benchmark · Ubuntu 24.04 · Python 3.12 · 5 repeats</text>
+</svg>
