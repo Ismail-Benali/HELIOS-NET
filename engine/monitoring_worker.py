@@ -148,6 +148,8 @@ def run_next_monitoring_cycle(
                 max_requests=payload.get("max_requests", 200),
                 web_ports=payload.get("web_ports"),
                 timeout=payload.get("timeout", 3.0),
+                deadline_seconds=payload.get("deadline_seconds", 55.0),
+                clock=clock,
                 resolve=resolve,
                 probe=probe,
                 pace=guarded_pace,
