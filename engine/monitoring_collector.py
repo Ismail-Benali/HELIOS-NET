@@ -19,7 +19,12 @@ from core.scope import ScopeEnforcer, ScopeError
 from engine.dns_resolution import AResult, AAAAResult, DNSOutcome, DNSResolution
 from engine.graph.model import AssetType, Evidence, RelationshipType
 from engine.monitoring import _scope_document, _scope_fingerprint, _timestamp
-from modules.discovery.assets import WEB_PORTS, Probe, discover_assets
+from modules.discovery.assets import (
+    WEB_PORTS,
+    CollectionDeadlineExceeded,
+    Probe,
+    discover_assets,
+)
 from modules.discovery.dns_resolver import EliteDNSResolver
 from modules.discovery.graph_ingest import ingest_discovery_summary
 
@@ -27,12 +32,21 @@ from modules.discovery.graph_ingest import ingest_discovery_summary
 _DEFAULT_DNS_RESOLVER = EliteDNSResolver(timeout=1.5)
 
 
-def _resolve_dual_stack(name: str) -> DNSResolution:
+def _resolve_dual_stack(
+    name: str,
+    *,
+    deadline: float | None = None,
+    clock: Callable[[], float] = monotonic,
+) -> DNSResolution:
     """Synchronous adapter over the existing cancellable async DNS engine."""
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        return asyncio.run(_DEFAULT_DNS_RESOLVER.resolve_typed(name))
+        return asyncio.run(
+            _DEFAULT_DNS_RESOLVER.resolve_typed(
+                name, deadline=deadline, clock=clock
+            )
+        )
     timestamp = datetime.now(UTC).isoformat()
     return DNSResolution(
         hostname=name.strip().lower().rstrip("."),
@@ -100,6 +114,8 @@ def collect_authorized_assets(
     max_requests: int = 200,
     web_ports: list[int] | tuple[int, ...] | None = None,
     timeout: float = 3.0,
+    deadline_seconds: float = 55.0,
+    clock: Callable[[], float] = monotonic,
     resolve: Callable[[str], list[str] | DNSResolution] | None = None,
     probe: Probe | None = None,
     pace: Callable[[], None] | None = None,
@@ -114,6 +130,17 @@ def collect_authorized_assets(
     includes a typed graph even when a resolved host has no open HTTP service.
     A partial result is not suitable for removal analysis or snapshot commit.
     """
+    if not callable(clock):
+        raise TypeError("clock must be callable")
+    if (
+        isinstance(deadline_seconds, bool)
+        or not isinstance(deadline_seconds, (int, float))
+        or not math.isfinite(deadline_seconds)
+        or not 0.1 <= deadline_seconds <= 3600
+    ):
+        raise ValueError("deadline_seconds must be between 0.1 and 3600 seconds")
+    collection_deadline = clock() + float(deadline_seconds)
+
     active_scope = _copy_scope(scope)
     if not isinstance(target, str) or not target.strip():
         raise ValueError("target must be a non-empty scoped name")
@@ -150,15 +177,21 @@ def collect_authorized_assets(
         last_request = [0.0]
 
         def default_pace() -> None:
-            now = monotonic()
+            now = clock()
             delay = 0.1 - (now - last_request[0])
             if delay > 0:
                 sleep(delay)
-            last_request[0] = monotonic()
+            last_request[0] = clock()
 
         pace = default_pace
 
-    resolver = resolve or _resolve_dual_stack
+    if resolve is None:
+        def resolver(name: str) -> DNSResolution:
+            return _resolve_dual_stack(
+                name, deadline=collection_deadline, clock=clock
+            )
+    else:
+        resolver = resolve
     dns_queries = 0
     address_budget_exhausted = False
     invalid_dns_answers = False
@@ -168,7 +201,11 @@ def collect_authorized_assets(
 
     def paced_resolver(name: str) -> list[str]:
         nonlocal address_budget_exhausted, dns_queries, invalid_dns_answers, incomplete_dns
+        if clock() >= collection_deadline:
+            raise CollectionDeadlineExceeded("collection deadline exceeded")
         pace()
+        if clock() >= collection_deadline:
+            raise CollectionDeadlineExceeded("collection deadline exceeded")
         dns_queries += 1
         raw_result = resolver(name)
         if isinstance(raw_result, DNSResolution):
@@ -239,6 +276,8 @@ def collect_authorized_assets(
         probe=probe,
         pace=pace,
         deep=False,
+        deadline=collection_deadline,
+        clock=clock,
     )
 
     policy_after = _scope_fingerprint(_scope_document(active_scope))
@@ -301,6 +340,8 @@ def collect_authorized_assets(
         termination_reasons.append("dns_resolution_incomplete")
     if skipped:
         termination_reasons.append("graph_ingest_skipped_observations")
+    if clock() >= collection_deadline:
+        termination_reasons.append("collection_deadline_exceeded")
     termination_reasons = sorted(set(termination_reasons))
     complete = (
         summary.get("completeness") == "complete"
@@ -314,6 +355,7 @@ def collect_authorized_assets(
         "scope_fingerprint": policy_before,
         "scope_policy": _scope_document(active_scope),
         "dns_queries": dns_queries,
+        "deadline_seconds": float(deadline_seconds),
         "dns_observations": dns_observations,
         "completeness": "complete" if complete else "partial",
         "complete": complete,
