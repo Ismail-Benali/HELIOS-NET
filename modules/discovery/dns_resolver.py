@@ -13,7 +13,9 @@ import asyncio
 import secrets
 import struct
 import time
+from collections import OrderedDict
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -30,6 +32,8 @@ class EliteDNSResolver:
         *,
         retries: int = 1,
         backoff: float = 0.05,
+        stale_retention_seconds: float = 86400.0,
+        max_history_entries: int = 10000,
     ):
         self.nameservers = nameservers or ["8.8.8.8", "1.1.1.1", "8.8.4.4"]
         if (
@@ -52,7 +56,24 @@ class EliteDNSResolver:
             raise ValueError("backoff must be between 0 and 2 seconds")
         self.timeout = float(timeout)
         self.retries = retries
+        if (
+            isinstance(stale_retention_seconds, bool)
+            or not isinstance(stale_retention_seconds, (int, float))
+            or not 0 <= stale_retention_seconds <= 604800
+        ):
+            raise ValueError("stale_retention_seconds must be between 0 and 604800")
+        if (
+            isinstance(max_history_entries, bool)
+            or not isinstance(max_history_entries, int)
+            or not 1 <= max_history_entries <= 100000
+        ):
+            raise ValueError("max_history_entries must be between 1 and 100000")
         self.backoff = float(backoff)
+        self.stale_retention_seconds = float(stale_retention_seconds)
+        self.max_history_entries = max_history_entries
+        self._typed_history: OrderedDict[
+            tuple[str, int], tuple[tuple[str, ...], str, int | None, float]
+        ] = OrderedDict()
         self._cache: dict[str, tuple[float, list[str]]] = {}
 
     def _build_edns_query(self, domain: str, qtype: int = 1) -> bytes:
@@ -485,6 +506,53 @@ class EliteDNSResolver:
             max(0, attempts - 1),
         )
 
+    def _remember_typed_result(
+        self,
+        domain: str,
+        qtype: int,
+        result: AResult | AAAAResult,
+        observed_at: str,
+        now: float,
+    ) -> None:
+        if result.outcome is not DNSOutcome.RESOLVED or not result.addresses:
+            return
+        key = (domain, qtype)
+        self._typed_history[key] = (
+            result.addresses,
+            observed_at,
+            result.ttl_seconds,
+            now,
+        )
+        self._typed_history.move_to_end(key)
+        while len(self._typed_history) > self.max_history_entries:
+            self._typed_history.popitem(last=False)
+
+    def _attach_stale_history(
+        self,
+        domain: str,
+        qtype: int,
+        result: AResult | AAAAResult,
+        now: float,
+    ) -> AResult | AAAAResult:
+        if result.outcome is DNSOutcome.RESOLVED:
+            return result
+        key = (domain, qtype)
+        history = self._typed_history.get(key)
+        if history is None:
+            return result
+        addresses, observed_at, ttl_seconds, stored_at = history
+        age = now - stored_at
+        if age < 0 or age > self.stale_retention_seconds:
+            self._typed_history.pop(key, None)
+            return result
+        self._typed_history.move_to_end(key)
+        return replace(
+            result,
+            stale_addresses=addresses,
+            stale_observed_at=observed_at,
+            stale_ttl_seconds=ttl_seconds,
+        )
+
     async def resolve_typed(
         self,
         domain: str,
@@ -543,6 +611,19 @@ class EliteDNSResolver:
             )
             a_retries = aaaa_retries = 0
 
+        history_now = clock()
+        self._remember_typed_result(
+            normalized, 1, cast(AResult, a_result), observed_at, history_now
+        )
+        self._remember_typed_result(
+            normalized, 28, cast(AAAAResult, aaaa_result), observed_at, history_now
+        )
+        a_result = self._attach_stale_history(
+            normalized, 1, cast(AResult, a_result), history_now
+        )
+        aaaa_result = self._attach_stale_history(
+            normalized, 28, cast(AAAAResult, aaaa_result), history_now
+        )
         return DNSResolution(
             hostname=normalized,
             observed_at=observed_at,
