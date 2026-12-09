@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import socket
+
 import pytest
 
 from core.scope import ScopeEnforcer, ScopeError
@@ -138,24 +140,31 @@ def test_custom_dns_resolution_is_paced_before_http_probes():
     )
 
 
-def test_default_bounded_resolver_preserves_ipv4_and_ipv6_inventory(monkeypatch):
+def test_default_resolver_preserves_ipv4_and_ipv6_inventory(monkeypatch):
     scope = ScopeEnforcer(
         allowed_domains=["example.test"],
         allowed_cidrs=["10.0.0.0/8", "2001:db8::/32"],
         ports=[80],
     )
 
-    def fake_resolve(self, name):
+    def fake_getaddrinfo(name, port, *, family, type):
         assert name == "app.example.test"
-        return DNSResolution(
-            hostname=name,
-            observed_at="2026-12-07T12:00:00Z",
-            resolver_id="test-resolver",
-            a=AResult(DNSOutcome.RESOLVED, ("10.0.0.5",), ttl_seconds=60),
-            aaaa=AAAAResult(DNSOutcome.RESOLVED, ("2001:db8::5",), ttl_seconds=60),
-        )
+        assert family == socket.AF_UNSPEC
+        assert type == socket.SOCK_STREAM
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", 80)),
+            (
+                socket.AF_INET6,
+                socket.SOCK_STREAM,
+                6,
+                "",
+                ("2001:db8::5", 80, 0, 0),
+            ),
+        ]
 
-    monkeypatch.setattr("engine.dns_backend.BoundedDNSResolver.__call__", fake_resolve)
+    monkeypatch.setattr(
+        "engine.monitoring_collector.socket.getaddrinfo", fake_getaddrinfo
+    )
     result = collect_authorized_assets(
         scope=scope,
         target="app.example.test",
