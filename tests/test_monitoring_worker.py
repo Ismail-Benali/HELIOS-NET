@@ -46,7 +46,9 @@ def _baseline(store: MonitoringStore) -> dict:
     return snapshot
 
 
-def _enqueue_and_lease(store: MonitoringStore, *, seconds: int = 30):
+def _enqueue_and_lease(
+    store: MonitoringStore, *, seconds: int = 30, max_requests: int = 10
+):
     queue = MonitoringRunQueue(store)
     queued = queue.enqueue(
         "lab-monitor-01",
@@ -54,7 +56,7 @@ def _enqueue_and_lease(store: MonitoringStore, *, seconds: int = 30):
         {
             "target": "app.example.test",
             "max_hosts": 10,
-            "max_requests": 10,
+            "max_requests": max_requests,
             "web_ports": [80],
         },
         now_epoch=1767225600,
@@ -98,7 +100,7 @@ def test_complete_one_shot_run_commits_snapshot_and_finishes(tmp_path):
 def test_partial_collection_finishes_without_committing_or_removing_assets(tmp_path):
     store = MonitoringStore(tmp_path)
     _baseline(store)
-    queue, queued, lease = _enqueue_and_lease(store)
+    queue, queued, lease = _enqueue_and_lease(store, max_requests=1)
 
     result = run_next_monitoring_cycle(
         queue=queue,
