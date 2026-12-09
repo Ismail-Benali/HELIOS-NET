@@ -106,51 +106,91 @@ These modules define data contracts only. They do not yet integrate a bounded re
 
 ## Resolver backend decision
 
-The project currently declares no runtime dependencies. The stdlib `socket.getaddrinfo()` path is blocking and does not expose a portable per-call cancellation primitive. A thread timeout would not terminate the underlying resolver call and could leak blocked threads under repeated stalls. Therefore the implementation must not claim hard cancellation by merely timing out a future. Select a resolver backend only after documenting its platform behavior and testability; preserve the stdlib-only core unless the dependency tradeoff is explicitly justified.
+No additional DNS dependency was introduced. The existing `EliteDNSResolver` now
+exposes a typed `resolve_typed()` path for monitoring. It reuses the existing
+wire-format query builder and parser, but sends queries through connected,
+non-blocking UDP sockets using the active asyncio event loop. Each query is
+bounded with `asyncio.wait_for`; the socket is closed on timeout or
+cancellation, so the typed path does not leave a blocking resolver thread
+running in the background.
+
+A and AAAA are queried concurrently under one absolute **per-host** monotonic
+deadline. Nameserver failover, retry count, and exponential backoff are bounded.
+The response transaction ID, question name, record type, and class are checked
+before trusting the response code. NXDOMAIN, NODATA, SERVFAIL, REFUSED, timeout,
+cancellation, deadline exhaustion, and malformed responses remain distinct.
+Successful answers preserve normalized addresses and TTL.
+
+The legacy list-returning `EliteDNSResolver.resolve()` API remains for
+backwards compatibility and has not yet been migrated to this cancellation
+boundary. The monitoring collector uses only `resolve_typed()`.
+
+**Resolver privacy constraint:** the existing default nameserver list is
+`8.8.8.8`, `1.1.1.1`, and `8.8.4.4`. Monitoring therefore sends DNS queries
+to public resolvers unless the caller injects a resolver callback configured
+with its authorized DNS infrastructure. Internal/private zones should use an
+explicit internal resolver; do not send their names to public DNS.
+
+This increment bounds both address-family queries for one hostname. A single
+collection-wide deadline spanning every seed, pacing delay, and HTTP probe is
+still outstanding and must not be claimed as complete.
 
 
 ## Collector compatibility integration
 
-`engine/monitoring_collector.py` now accepts either the legacy `list[str]` resolver callback or a typed `DNSResolution` result. For typed results it:
+`engine/monitoring_collector.py` accepts either the legacy `list[str]` resolver
+callback or a typed `DNSResolution` result. Its default callback now invokes
+`EliteDNSResolver.resolve_typed()`; it no longer uses the monitoring adapter's
+blocking `socket.getaddrinfo(AF_UNSPEC)` path.
+
+For typed results the collector:
 
 - validates that the returned hostname matches the queried seed;
-- preserves independent A and AAAA outcomes, TTLs, error codes, elapsed times, resolver identity, timestamp, and retry count in `dns_observations`;
-- passes only validated, normalized successful addresses into the existing scope-enforcing discovery path;
-- marks the collection partial when either address-family result is transient/incomplete, even if the other family returned usable addresses;
+- preserves independent A and AAAA outcomes, TTLs, error codes, elapsed times,
+  resolver identity, timestamp, and retry count in `dns_observations`;
+- passes only validated, normalized successful addresses into the existing
+  scope-enforcing discovery path;
+- marks the collection partial when either address-family result is
+  transient/incomplete, even if the other family returned usable addresses;
 - consequently keeps `removals_actionable` false for incomplete typed DNS.
 
-Legacy list-returning callbacks remain supported for compatibility. The default system resolver still uses blocking `socket.getaddrinfo(AF_UNSPEC)` and therefore does not provide typed per-family error states, TTLs, or hard cancellation. This integration is an incremental bridge, not completion of the resolver backend.
+Legacy list-returning callbacks remain supported for compatibility. The
+collector still performs its seed and scope checks before invoking DNS. A
+custom callback can supply an `EliteDNSResolver` configured with the
+organization's internal nameservers. This is an incremental monitoring
+integration; it does not yet impose one deadline across all hosts, pacing, and
+HTTP probes.
 
 
 ## Existing DNS engine audit and qtype correction
 
-A repository audit found an existing asynchronous wire-format resolver at
-`modules/discovery/dns_resolver.py` (`EliteDNSResolver`), with EDNS0,
-nameserver failover, a bounded socket timeout, query-type-aware cache keys,
-and a parser that already recognizes A and AAAA records with TTL metadata.
+The existing asynchronous wire-format resolver at
+`modules/discovery/dns_resolver.py` (`EliteDNSResolver`) already provides
+EDNS0, nameserver failover, A/AAAA parsing, TTL extraction, and response
+identity validation. The qtype defect in its legacy transport was corrected:
+qtype 1 selects A records and qtype 28 selects AAAA records.
 
-The transport path had a concrete dual-stack defect: `_query_sync()` always
-filtered parsed answers for record type `A`, even when the caller requested
-qtype 28 (AAAA). It now selects `A` for qtype 1 and `AAAA` for qtype 28,
-rejecting unsupported qtypes. An offline regression test exercises an actual
-AAAA response through the transport/parser boundary.
+The new typed monitoring path extends that same engine rather than introducing
+a second DNS implementation. It:
 
-This does not yet make the existing resolver a typed DNS backend:
-- the public `resolve()` still returns only address strings and discards TTL
-  and response-code distinctions;
-- empty results still conflate NXDOMAIN, NODATA, timeout, and resolver failure;
-- the nameserver socket timeout bounds an individual transport attempt, but
-  cancelling the coroutine awaiting `asyncio.to_thread` does not terminate an
-  already-running socket operation;
-- the general discovery helper `resolve_host()` remains IPv4-only;
-- the monitoring collector's default resolver remains its existing
-  `getaddrinfo(AF_UNSPEC)` adapter until typed integration is completed.
+- issues A and AAAA concurrently under one per-host absolute deadline;
+- uses non-blocking connected UDP sockets and closes them when a query times
+  out or is cancelled;
+- bounds nameserver failover and retry/backoff;
+- validates the response transaction ID and question before interpreting RCODE;
+- preserves TTL, resolver identity, per-family outcome, and elapsed time;
+- treats malformed answer records as resolver errors, never as NODATA.
 
-No new DNS library dependency was added. The next implementation should extend
-this existing resolver's transport result to preserve response code, timeout,
-TTL, and family metadata, then expose an explicit typed adapter to discovery
-and monitoring. Avoid creating a parallel resolver implementation.
+The existing list-returning `resolve()` method remains as a compatibility API
+and is not yet migrated to the new cancellation path. The monitoring collector
+uses the typed path. The default nameservers are public resolvers; private DNS
+must be configured through an injected resolver callback.
 
+The general discovery helper `resolve_host()` still uses the operating
+system's `getaddrinfo(AF_UNSPEC)` interface. It retrieves both address
+families, but has no portable per-call hard timeout or cancellation. The
+monitoring collector no longer relies on that helper for its default DNS
+resolution.
 
 ## General discovery dual-stack correction
 
