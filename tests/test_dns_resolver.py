@@ -760,3 +760,30 @@ def test_typed_resolution_classifies_refused_as_incomplete(monkeypatch):
     assert result.a.outcome is DNSOutcome.REFUSED
     assert result.aaaa.outcome is DNSOutcome.REFUSED
     assert not result.is_complete
+
+
+def test_typed_resolution_normalizes_unicode_domain_to_idna(monkeypatch):
+    import ipaddress
+
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"], timeout=0.5)
+    monkeypatch.setattr(
+        "modules.discovery.dns_resolver.secrets.randbits", lambda bits: 0x1234
+    )
+
+    async def fake_exchange(nameserver, query, *, timeout):
+        domain, _ = resolver._decode_name(query, 12)
+        qtype = _question_type(resolver, query)
+        assert domain == "xn--bcher-kva.example"
+        if qtype == 1:
+            return build_typed_response(
+                domain, qtype, ipaddress.ip_address("192.0.2.13").packed
+            )
+        return build_response(
+            domain, [], ancount=0, qtype=qtype, tx_id=0x1234
+        )
+
+    monkeypatch.setattr(resolver, "_exchange_bounded", fake_exchange)
+    result = asyncio.run(resolver.resolve_typed("bücher.example"))
+
+    assert result.hostname == "xn--bcher-kva.example"
+    assert result.a.addresses == ("192.0.2.13",)
