@@ -239,6 +239,7 @@ def test_worker_stops_at_lease_expiry_before_next_collection_operation(tmp_path)
         return clock_state["value"]
 
     def collector(**kwargs):
+        assert 0 < kwargs["deadline_seconds"] < 10
         kwargs["pace"]()
         clock_state["value"] += 16.0
         kwargs["pace"]()
