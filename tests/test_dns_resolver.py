@@ -482,3 +482,47 @@ def test_parse_records_rejects_compression_pointer_loops():
     mutable = bytearray(packet)
     mutable[-2:] = b"\xc0\xff"
     assert resolver.parse_records(bytes(mutable)) == []
+
+
+
+def test_aaaa_query_returns_ipv6_records_instead_of_filtering_for_a(monkeypatch):
+    import ipaddress
+    import socket
+
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"])
+    packet = build_typed_response(
+        "v6.example.test", 28, ipaddress.ip_address("2001:db8::10").packed
+    )
+
+    class FakeSocket:
+        def __init__(self, *args):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def settimeout(self, timeout):
+            self.timeout = timeout
+
+        def sendto(self, payload, destination):
+            self.destination = destination
+
+        def recvfrom(self, size):
+            return packet, ("192.0.2.53", 53)
+
+    monkeypatch.setattr(socket, "socket", FakeSocket)
+    monkeypatch.setattr(
+        resolver,
+        "_build_edns_query",
+        lambda domain, qtype=1: struct.pack("!H", 0x1234) + b"query",
+    )
+
+    assert resolver._query_sync(
+        "192.0.2.53",
+        resolver._build_edns_query("v6.example.test", qtype=28),
+        "v6.example.test",
+        28,
+    ) == ["2001:db8::10"]
