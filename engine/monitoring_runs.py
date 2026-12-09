@@ -187,8 +187,8 @@ class MonitoringRunQueue:
         lease_token: str,
         *,
         now_epoch: int | float,
-    ) -> bool:
-        """Check and advance the lease clock watermark without changing run state."""
+    ) -> float:
+        """Check the lease, advance its clock watermark, and return its expiry."""
         monitoring_id = _validate_monitoring_id(monitoring_id)
         with self.store._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -196,8 +196,15 @@ class MonitoringRunQueue:
                 self._require_lease(
                     connection, monitoring_id, owner_id, lease_token, now_epoch
                 )
+                lease = connection.execute(
+                    "SELECT expires_at FROM monitoring_leases WHERE monitoring_id = ?",
+                    (monitoring_id,),
+                ).fetchone()
+                if lease is None:
+                    raise ValueError("monitoring lease does not exist")
+                expires_at = float(lease["expires_at"])
                 connection.commit()
-                return True
+                return expires_at
             except Exception:
                 connection.rollback()
                 raise
