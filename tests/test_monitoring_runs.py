@@ -549,7 +549,9 @@ def test_assert_lease_rejects_expiry_at_the_exact_boundary(tmp_path):
         )
 
 
-def test_commit_boundary_rechecks_lease_and_recovers_after_cycle_commit(tmp_path, monkeypatch):
+def test_commit_boundary_rechecks_lease_and_recovers_after_cycle_commit(
+    tmp_path, monkeypatch
+):
     store = MonitoringStore(tmp_path)
     _baseline(store)
     queue = MonitoringRunQueue(store)
@@ -691,7 +693,9 @@ def test_store_rolls_back_if_lease_expires_before_sqlite_commit(tmp_path, monkey
     clock_state = {"value": 0.0}
     original_audit = store._audit
 
-    def advancing_audit(connection, monitoring_id, sequence, action, payload, timestamp):
+    def advancing_audit(
+        connection, monitoring_id, sequence, action, payload, timestamp
+    ):
         original_audit(
             connection, monitoring_id, sequence, action, payload, timestamp
         )
