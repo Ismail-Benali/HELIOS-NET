@@ -13,6 +13,7 @@ import asyncio
 import secrets
 import struct
 import time
+from datetime import UTC, datetime
 from typing import Any
 
 from engine.dns_resolution import AResult, AAAAResult, DNSOutcome, DNSResolution
@@ -299,7 +300,7 @@ class EliteDNSResolver:
 
     async def _resolve_family_bounded(
         self, domain: str, qtype: int, *, deadline: float
-    ) -> tuple[Any, int]:
+    ) -> tuple[AResult | AAAAResult, int]:
         """Resolve one RR family through bounded nameserver failover."""
 
         result_type = AResult if qtype == 1 else AAAAResult
@@ -481,8 +482,6 @@ class EliteDNSResolver:
         Both families share one absolute monotonic deadline. The async socket
         path is cancellable; no worker thread is left behind after a timeout.
         """
-        from datetime import UTC, datetime
-
         normalized = (
             domain.strip().lower().rstrip(".") if isinstance(domain, str) else ""
         )
