@@ -232,7 +232,7 @@ def test_scope_mismatch_fails_before_invoking_collector(tmp_path):
 def test_worker_stops_at_lease_expiry_before_next_collection_operation(tmp_path):
     store = MonitoringStore(tmp_path)
     _baseline(store)
-    queue, queued, lease = _enqueue_and_lease(store, seconds=5)
+    queue, queued, lease = _enqueue_and_lease(store, seconds=15)
     clock_state = {"value": 0.0}
 
     def clock():
@@ -240,7 +240,7 @@ def test_worker_stops_at_lease_expiry_before_next_collection_operation(tmp_path)
 
     def collector(**kwargs):
         kwargs["pace"]()
-        clock_state["value"] += 6.0
+        clock_state["value"] += 16.0
         kwargs["pace"]()
         pytest.fail("the worker must stop before the next collection operation")
 
