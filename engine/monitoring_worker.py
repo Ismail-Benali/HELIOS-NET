@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import Any
 
 from core.scope import ScopeEnforcer
-from engine.monitoring import build_snapshot, compare_snapshots, validate_snapshot
+from engine import monitoring
 from engine.monitoring_collector import collect_authorized_assets
 from engine.monitoring_runs import MonitoringRunQueue
 from engine.monitoring_store import MonitoringStore
@@ -79,7 +79,7 @@ def run_next_monitoring_cycle(
             previous = store.load_snapshot(
                 monitoring_id, int(checkpoint["last_sequence"])
             )
-            validate_snapshot(previous, scope=scope)
+            monitoring.validate_snapshot(previous, scope=scope)
 
             target = payload.get("target")
             if not isinstance(target, str) or not target.strip():
@@ -161,7 +161,7 @@ def run_next_monitoring_cycle(
             if collection.get("scope_fingerprint") != previous["scope_fingerprint"]:
                 raise ValueError("collector authorization differs from baseline")
 
-            snapshot = build_snapshot(
+            snapshot = monitoring.build_snapshot(
                 monitoring_id=monitoring_id,
                 sequence=int(checkpoint["last_sequence"]) + 1,
                 observed_at=collection["observed_at"],
@@ -169,7 +169,7 @@ def run_next_monitoring_cycle(
                 graph=graph,
                 scope=scope,
             )
-            diff = compare_snapshots(previous, snapshot, scope=scope)
+            diff = monitoring.compare_snapshots(previous, snapshot, scope=scope)
             queue.update_progress(
                 run_id,
                 monitoring_id,
