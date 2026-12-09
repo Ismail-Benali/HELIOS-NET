@@ -8,6 +8,7 @@ import pytest
 
 from core.scope import ScopeEnforcer, ScopeError
 from engine.graph.model import AssetType
+from engine.dns_resolution import AResult, AAAAResult, DNSOutcome, DNSResolution
 from engine.monitoring_collector import collect_authorized_assets
 
 
@@ -332,3 +333,95 @@ def test_invalid_collector_limits_fail_before_collection(
         )
 
     assert calls == []
+
+
+
+def test_typed_dns_partial_family_failure_is_preserved_and_not_actionable():
+    typed_result = DNSResolution(
+        hostname="app.example.test",
+        observed_at="2026-12-09T16:30:00Z",
+        resolver_id="unit-test-resolver",
+        a=AResult(
+            DNSOutcome.RESOLVED,
+            ("10.0.0.5",),
+            ttl_seconds=120,
+            elapsed_seconds=0.01,
+        ),
+        aaaa=AAAAResult(
+            DNSOutcome.TIMEOUT,
+            error_code="timeout",
+            elapsed_seconds=3.0,
+        ),
+    )
+
+    result = collect_authorized_assets(
+        scope=_scope(),
+        target="app.example.test",
+        max_requests=4,
+        web_ports=[80],
+        resolve=lambda name: typed_result,
+        probe=lambda *args, **kwargs: {"open": False},
+        observed_at="2026-12-09T16:30:00Z",
+        pace=lambda: None,
+    )
+
+    assert result["dns_observations"]["app.example.test"]["a"]["outcome"] == "resolved"
+    assert result["dns_observations"]["app.example.test"]["aaaa"]["outcome"] == "timeout"
+    assert result["dns_observations"]["app.example.test"]["a"]["ttl_seconds"] == 120
+    assert "10.0.0.5" in {
+        asset.canonical_value for asset in result["graph"].assets.values()
+    }
+    assert result["completeness"] == "partial"
+    assert result["removals_actionable"] is False
+    assert "dns_resolution_incomplete" in result["termination_reasons"]
+
+
+def test_typed_dns_complete_dual_stack_result_remains_actionable():
+    scope = ScopeEnforcer(
+        allowed_domains=["example.test"],
+        allowed_cidrs=["10.0.0.0/8", "2001:db8::/32"],
+        ports=[80],
+    )
+    typed_result = DNSResolution(
+        hostname="app.example.test",
+        observed_at="2026-12-09T16:30:00Z",
+        resolver_id="unit-test-resolver",
+        a=AResult(DNSOutcome.RESOLVED, ("10.0.0.5",)),
+        aaaa=AAAAResult(DNSOutcome.RESOLVED, ("2001:db8::5",)),
+    )
+
+    result = collect_authorized_assets(
+        scope=scope,
+        target="app.example.test",
+        max_requests=4,
+        web_ports=[80],
+        resolve=lambda name: typed_result,
+        probe=lambda *args, **kwargs: {"open": False},
+        observed_at="2026-12-09T16:30:00Z",
+        pace=lambda: None,
+    )
+
+    values = {asset.canonical_value for asset in result["graph"].assets.values()}
+    assert {"10.0.0.5", "2001:db8::5"} <= values
+    assert result["completeness"] == "complete"
+    assert result["removals_actionable"] is True
+
+
+def test_typed_dns_result_for_different_hostname_is_rejected():
+    typed_result = DNSResolution(
+        hostname="other.example.test",
+        observed_at="2026-12-09T16:30:00Z",
+        resolver_id="unit-test-resolver",
+        a=AResult(DNSOutcome.NODATA),
+        aaaa=AAAAResult(DNSOutcome.NODATA),
+    )
+
+    with pytest.raises(ValueError, match="hostname does not match"):
+        collect_authorized_assets(
+            scope=_scope(),
+            target="app.example.test",
+            resolve=lambda name: typed_result,
+            probe=lambda *args, **kwargs: {"open": False},
+            observed_at="2026-12-09T16:30:00Z",
+            pace=lambda: None,
+        )
