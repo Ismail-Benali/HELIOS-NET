@@ -809,3 +809,83 @@ def test_typed_resolution_respects_external_collection_deadline(monkeypatch):
     assert result.a.outcome is DNSOutcome.DEADLINE_EXCEEDED
     assert result.aaaa.outcome is DNSOutcome.DEADLINE_EXCEEDED
     assert not result.is_complete
+
+
+def test_typed_resolver_retains_last_success_only_as_stale_context(monkeypatch):
+    import ipaddress
+
+    resolver = EliteDNSResolver(
+        nameservers=["192.0.2.53"],
+        timeout=0.5,
+        stale_retention_seconds=60,
+    )
+    monkeypatch.setattr(
+        "modules.discovery.dns_resolver.secrets.randbits", lambda bits: 0x1234
+    )
+    mode = {"timeout": False}
+
+    async def fake_exchange(nameserver, query, *, timeout):
+        if mode["timeout"]:
+            raise TimeoutError
+        qtype = _question_type(resolver, query)
+        address = (
+            ipaddress.ip_address("192.0.2.21").packed
+            if qtype == 1
+            else ipaddress.ip_address("2001:db8::21").packed
+        )
+        return build_typed_response("stale.example.test", qtype, address, ttl=75)
+
+    monkeypatch.setattr(resolver, "_exchange_bounded", fake_exchange)
+    first = asyncio.run(resolver.resolve_typed("stale.example.test"))
+    assert first.addresses == ("192.0.2.21", "2001:db8::21")
+
+    mode["timeout"] = True
+    second = asyncio.run(resolver.resolve_typed("stale.example.test"))
+
+    assert second.addresses == ()
+    assert second.a.stale_addresses == ("192.0.2.21",)
+    assert second.aaaa.stale_addresses == ("2001:db8::21",)
+    assert second.a.stale_observed_at == first.observed_at
+    assert second.aaaa.stale_observed_at == first.observed_at
+    assert second.a.stale_ttl_seconds == 75
+    assert second.aaaa.stale_ttl_seconds == 75
+    assert second.stale_addresses == ("192.0.2.21", "2001:db8::21")
+    assert not second.is_complete
+
+
+def test_typed_resolver_expires_stale_history_after_retention(monkeypatch):
+    import ipaddress
+
+    resolver = EliteDNSResolver(
+        nameservers=["192.0.2.53"],
+        timeout=0.5,
+        stale_retention_seconds=1,
+    )
+    monkeypatch.setattr(
+        "modules.discovery.dns_resolver.secrets.randbits", lambda bits: 0x1234
+    )
+    clock_state = {"value": 0.0}
+    mode = {"timeout": False}
+
+    def clock():
+        return clock_state["value"]
+
+    async def fake_exchange(nameserver, query, *, timeout):
+        if mode["timeout"]:
+            raise TimeoutError
+        qtype = _question_type(resolver, query)
+        packed = (
+            ipaddress.ip_address("192.0.2.22").packed
+            if qtype == 1
+            else ipaddress.ip_address("2001:db8::22").packed
+        )
+        return build_typed_response("expiry.example.test", qtype, packed, ttl=30)
+
+    monkeypatch.setattr(resolver, "_exchange_bounded", fake_exchange)
+    asyncio.run(resolver.resolve_typed("expiry.example.test", clock=clock))
+    mode["timeout"] = True
+    clock_state["value"] = 2.0
+    result = asyncio.run(resolver.resolve_typed("expiry.example.test", clock=clock))
+
+    assert result.addresses == ()
+    assert result.stale_addresses == ()
