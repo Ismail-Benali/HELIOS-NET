@@ -48,7 +48,10 @@ Introduce a typed resolution result at the discovery boundary. The result must p
 - resolver identity/source and TTL when available;
 - retry count and elapsed duration.
 
-Do not infer NXDOMAIN from an empty answer or a generic `OSError`. A timeout is not evidence of asset disappearance. Historical successful answers may be retained only as stale context with their original timestamp and TTL; they must not be represented as current answers.
+Do not infer NXDOMAIN from an empty answer or a generic `OSError`. A timeout is not evidence of asset disappearance. Historical successful answers are retained only as explicitly stale context
+with their original observation timestamp and TTL; they are never represented
+as current answers or passed to discovery/probing. The in-memory history is
+bounded to 10,000 hostname/family entries and a 24-hour retention window.
 
 The resolver must have enforceable timeout/cancellation semantics. Do not wrap an indefinitely blocking `getaddrinfo` call in an unbounded thread and claim cancellation. The implementation choice must be evaluated against supported platforms and dependencies before adoption.
 
@@ -166,7 +169,11 @@ failover, retry count, and exponential backoff are bounded.
 The response transaction ID, question name, record type, and class are checked
 before trusting the response code. NXDOMAIN, NODATA, SERVFAIL, REFUSED, timeout,
 cancellation, deadline exhaustion, and malformed responses remain distinct.
-Successful answers preserve normalized addresses and TTL.
+Successful answers preserve normalized addresses and TTL. The resolver retains
+a bounded in-memory last-success record per hostname/family; when a later query
+is inconclusive or fails, that record is attached only to the stale fields with
+its original timestamp and TTL. Current `addresses` never includes stale
+history.
 
 The legacy list-returning `EliteDNSResolver.resolve()` API remains for
 backwards compatibility and has not yet been migrated to this cancellation
@@ -195,10 +202,12 @@ blocking `socket.getaddrinfo(AF_UNSPEC)` path.
 For typed results the collector:
 
 - validates that the returned hostname matches the queried seed;
-- preserves independent A and AAAA outcomes, TTLs, error codes, elapsed times,
-  resolver identity, timestamp, and retry count in `dns_observations`;
-- passes only validated, normalized successful addresses into the existing
-  scope-enforcing discovery path;
+- preserves independent A and AAAA outcomes, current and stale addresses,
+  original stale timestamps/TTLs, error codes, elapsed times, resolver identity,
+  observation timestamp, and retry count in `dns_observations`;
+- passes only validated, normalized **current** successful addresses into the
+  existing scope-enforcing discovery path; stale addresses remain historical
+  metadata and are never probed or added to the current asset graph;
 - marks the collection partial when either address-family result is
   transient/incomplete, even if the other family returned usable addresses;
 - consequently keeps `removals_actionable` false for incomplete typed DNS.
