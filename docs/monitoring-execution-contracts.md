@@ -9,17 +9,30 @@ This document defines the first implementation boundary for the agreed monitorin
 
 ## Current code audit
 
-The monitoring adapter already asks the system resolver for `AF_UNSPEC`, so it can receive both IPv4 and IPv6 records. It normalizes addresses and the current offline tests cover one IPv4 and one IPv6 address.
+The monitoring collector now uses the typed `EliteDNSResolver.resolve_typed()`
+path by default. It queries A and AAAA independently, preserves each family's
+outcome and TTL, and records resolver provenance and elapsed time. Successful
+addresses are still passed through the existing ScopeEnforcer-aware discovery
+path; a transient or malformed family result marks the collection partial.
 
-However, the current path has important gaps:
+The remaining DNS boundaries are:
 
-1. `engine/monitoring_collector.py::_resolve_dual_stack` catches every `OSError` and returns an empty list. This collapses timeout, temporary resolver failure, and other errors into an indistinguishable unresolved result.
-2. The call to `socket.getaddrinfo()` is blocking and has no enforceable per-query deadline in this adapter.
-3. `modules/discovery/assets.py::discover_assets` treats an empty address list as `unresolved`; the monitoring adapter therefore cannot tell NXDOMAIN from timeout or SERVFAIL.
-4. `modules/discovery/assets.py::resolve_host` is IPv4-only (`AF_INET`). The monitoring adapter injects its dual-stack resolver, but other discovery entry points still need an explicit compatibility decision.
-5. The collector currently receives a list of IP strings. It loses DNS record type, TTL, resolver provenance, and per-family outcome.
+1. The typed resolver enforces one absolute deadline per hostname, not one
+   deadline across the complete collection, pacing delays, and HTTP probes.
+2. The legacy string-returning `EliteDNSResolver.resolve()` API still uses its
+   older thread-offload transport; monitoring does not call that API.
+3. The default resolver uses public nameservers. Internal/private zones require
+   an injected resolver callback configured with authorized internal DNS.
+4. `modules/discovery/assets.py::resolve_host()` now asks the operating system
+   resolver for `AF_UNSPEC`, so it can return IPv4 and IPv6, but the platform
+   `getaddrinfo()` call still has no portable hard timeout/cancellation.
+5. The discovery engine consumes address lists for compatibility. The
+   monitoring adapter separately retains typed per-family outcomes so an empty
+   list cannot collapse timeout, SERVFAIL, NXDOMAIN, and NODATA into one state.
 
-These observations mean dual-stack address retrieval exists in one path, but the DNS outcome contract is not yet complete.
+These boundaries keep the current monitoring path safe against treating
+transient DNS failures as evidence that an asset disappeared. They do not yet
+complete collection-wide deadline enforcement or conditional verification.
 
 ## Contract A — DNS resolution
 
