@@ -1,0 +1,95 @@
+"""Offline tests for typed DNS and dual-stack result contracts."""
+
+import pytest
+
+from engine.dns_resolution import AResult, AAAAResult, DNSOutcome, DNSResolution
+
+
+def test_ipv4_only_result_preserves_independent_aaaa_nodata():
+    result = DNSResolution(
+        hostname="v4.example.test",
+        observed_at="2026-12-09T15:00:00Z",
+        resolver_id="test-resolver-a",
+        a=AResult(DNSOutcome.RESOLVED, ("192.0.2.10",)),
+        aaaa=AAAAResult(DNSOutcome.NODATA),
+    )
+
+    assert result.addresses == ("192.0.2.10",)
+    assert result.has_any_address
+    assert result.is_complete
+
+
+def test_ipv6_only_result_is_valid_without_ipv4():
+    result = DNSResolution(
+        hostname="v6.example.test",
+        observed_at="2026-12-09T15:00:00Z",
+        resolver_id="test-resolver-a",
+        a=AResult(DNSOutcome.NODATA),
+        aaaa=AAAAResult(DNSOutcome.RESOLVED, ("2001:db8::10",)),
+    )
+
+    assert result.addresses == ("2001:db8::10",)
+    assert result.is_complete
+
+
+def test_dual_stack_answers_are_normalized_and_deduplicated():
+    result = DNSResolution(
+        hostname="dual.example.test",
+        observed_at="2026-12-09T15:00:00Z",
+        resolver_id="test-resolver-a",
+        a=AResult(DNSOutcome.RESOLVED, ("192.0.2.10", "192.0.2.10")),
+        aaaa=AAAAResult(DNSOutcome.RESOLVED, ("2001:0db8:0:0::10",)),
+    )
+
+    assert result.addresses == ("192.0.2.10", "2001:db8::10")
+
+
+def test_ipv4_success_is_not_erased_by_ipv6_timeout():
+    result = DNSResolution(
+        hostname="partial.example.test",
+        observed_at="2026-12-09T15:00:00Z",
+        resolver_id="test-resolver-a",
+        a=AResult(DNSOutcome.RESOLVED, ("192.0.2.10",)),
+        aaaa=AAAAResult(DNSOutcome.TIMEOUT),
+    )
+
+    assert result.addresses == ("192.0.2.10",)
+    assert result.has_any_address
+    assert not result.is_complete
+
+
+def test_timeout_cannot_be_misrepresented_as_nxdomain_or_an_empty_success():
+    with pytest.raises(ValueError, match="RESOLVED requires"):
+        AResult(DNSOutcome.RESOLVED)
+
+    result = DNSResolution(
+        hostname="timeout.example.test",
+        observed_at="2026-12-09T15:00:00Z",
+        resolver_id="test-resolver-a",
+        a=AResult(DNSOutcome.TIMEOUT),
+        aaaa=AAAAResult(DNSOutcome.TIMEOUT),
+    )
+    assert not result.has_any_address
+    assert not result.is_complete
+
+
+def test_address_family_mismatch_is_rejected():
+    with pytest.raises(ValueError, match="address family"):
+        AResult(DNSOutcome.RESOLVED, ("2001:db8::10",))
+
+
+def test_nxdomain_cannot_carry_stale_or_current_addresses():
+    with pytest.raises(ValueError, match="non-resolved"):
+        AAAAResult(DNSOutcome.NXDOMAIN, ("2001:db8::10",))
+
+
+def test_invalid_retry_count_is_rejected():
+    with pytest.raises(ValueError, match="retry_count"):
+        DNSResolution(
+            hostname="x.example.test",
+            observed_at="2026-12-09T15:00:00Z",
+            resolver_id="test-resolver-a",
+            a=AResult(DNSOutcome.NODATA),
+            aaaa=AAAAResult(DNSOutcome.NODATA),
+            retry_count=-1,
+        )
