@@ -254,8 +254,13 @@ class EliteDNSResolver:
                     expected_qtype=qtype,
                     expected_qclass=1,
                 )
+                expected_record_type = {1: "A", 28: "AAAA"}.get(qtype)
+                if expected_record_type is None:
+                    return []
                 return [
-                    str(record["value"]) for record in records if record["type"] == "A"
+                    str(record["value"])
+                    for record in records
+                    if record["type"] == expected_record_type
                 ]
             except (OSError, ValueError, IndexError):
                 continue
