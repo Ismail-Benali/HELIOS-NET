@@ -83,14 +83,39 @@ C may be evaluated for bounded worker scheduling and resource governance: concur
 
 C must not become a second authorization authority or a competing scheduler. Scope enforcement, evidence interpretation, correlation, and final decision semantics remain in their authoritative layers. Do not rewrite existing components in C without benchmark evidence that the boundary benefits from it.
 
+## Lease freshness and durable worker boundaries
+
+The one-shot worker now treats its supplied `now_epoch` as the invocation's
+wall-clock anchor and advances it with an injected monotonic clock. It does not
+reuse the invocation-start timestamp for later queue mutations.
+
+The worker checks the current lease before and after each collector pacing
+boundary. The default collector calls that boundary before DNS and HTTP
+operations, so an expired or replaced lease stops subsequent collection work.
+Every progress, candidate load/stage, terminal update, and commit call receives
+a freshly derived timestamp; the queue revalidates owner, token, expiry, and
+the monotonic lease watermark inside its SQLite transaction.
+
+`commit_staged_candidate()` independently derives fresh timestamps for
+candidate loading, cycle commit, progress advancement, and terminal completion.
+If the lease expires after the cycle commit but before progress/finalization,
+the worker cannot mark the run successful. The immutable candidate and committed
+cycle remain available for recovery under a newly acquired lease.
+
+The clock is injectable for deterministic tests. Lease checks do not renew the
+lease; renewal policy remains an explicit scheduler responsibility. Custom
+collectors must invoke the supplied `pace` callback before each network
+operation to receive the same mid-collection stop guarantee.
+
 ## Implementation sequence
 
 1. **Done:** add typed DNS outcome and address-family contracts while preserving compatibility with list-based resolver callbacks.
 2. **Done for offline coverage:** test A-only, AAAA-only, dual-stack, partial-family failure, NXDOMAIN, SERVFAIL, REFUSED, timeout, cancellation, malformed answers, and per-host deadline exhaustion.
 3. **Done for the monitoring DNS path:** extend the existing resolver with a cancellable async transport and per-host deadline. A collection-wide deadline across all hosts, pacing, and HTTP probes remains open; the legacy string-returning resolver API also remains on its compatibility transport.
 4. **Done as contracts only:** add conditional verification parent/child execution contracts and immutable evidence linkage. Scheduling, evidence comparison, and parent aggregation remain open.
-5. **Open:** add bounded concurrency/resource limits and benchmark the existing C engine boundary before moving any responsibility into C.
-6. **Open:** run the full CI matrix and compare resource/performance measurements against the same baseline.
+5. **Done for the one-shot worker:** derive fresh lease time from an injected monotonic clock, check it at collector pacing boundaries, and revalidate at every durable queue/commit boundary. No automatic lease renewal is enabled.
+6. **Open:** add bounded concurrency/resource limits and benchmark the existing C engine boundary before moving any responsibility into C.
+7. **Open:** run the full CI matrix and compare resource/performance measurements against the same baseline.
 
 ## Required safety invariants
 
