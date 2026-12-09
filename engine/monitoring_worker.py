@@ -48,7 +48,7 @@ def run_next_monitoring_cycle(
         raise TypeError("queue must be a MonitoringRunQueue")
     if not isinstance(scope, core_scope.ScopeEnforcer):
         raise TypeError("scope must be an explicit ScopeEnforcer")
-    if not isinstance(collector, Callable):
+    if not callable(collector):
         raise TypeError("collector must be callable")
 
     run = queue.claim_next(monitoring_id, owner_id, lease_token, now_epoch=now_epoch)
@@ -123,6 +123,7 @@ def run_next_monitoring_cycle(
             )
 
             if collection.get("complete") is not True:
+                partial_graph = collection.get("graph")
                 queue.update_progress(
                     run_id,
                     monitoring_id,
@@ -144,8 +145,8 @@ def run_next_monitoring_cycle(
                         "termination_reasons": collection.get(
                             "termination_reasons", []
                         ),
-                        "observed_assets": len(collection.get("graph").assets)
-                        if collection.get("graph") is not None
+                        "observed_assets": len(partial_graph.assets)
+                        if partial_graph is not None
                         else 0,
                     },
                     now_epoch=now_epoch,
