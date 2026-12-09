@@ -114,7 +114,7 @@ def collect_authorized_assets(
     max_requests: int = 200,
     web_ports: list[int] | tuple[int, ...] | None = None,
     timeout: float = 3.0,
-    deadline_seconds: float = 55.0,
+    deadline_seconds: float = 45.0,
     clock: Callable[[], float] = monotonic,
     resolve: Callable[[str], list[str] | DNSResolution] | None = None,
     probe: Probe | None = None,
