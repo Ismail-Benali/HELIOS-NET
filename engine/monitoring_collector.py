@@ -200,7 +200,8 @@ def collect_authorized_assets(
     max_addresses_per_host = 64
 
     def paced_resolver(name: str) -> list[str]:
-        nonlocal address_budget_exhausted, dns_queries, invalid_dns_answers, incomplete_dns
+        nonlocal address_budget_exhausted, dns_queries
+        nonlocal invalid_dns_answers, incomplete_dns
         if clock() >= collection_deadline:
             raise CollectionDeadlineExceeded("collection deadline exceeded")
         pace()
