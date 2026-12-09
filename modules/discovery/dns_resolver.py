@@ -482,9 +482,20 @@ class EliteDNSResolver:
         Both families share one absolute monotonic deadline. The async socket
         path is cancellable; no worker thread is left behind after a timeout.
         """
-        normalized = (
+        raw_name = (
             domain.strip().lower().rstrip(".") if isinstance(domain, str) else ""
         )
+        try:
+            normalized = raw_name.encode("idna").decode("ascii")
+        except UnicodeError:
+            normalized = ""
+        labels = normalized.split(".") if normalized else []
+        if (
+            not normalized
+            or len(normalized) > 253
+            or any(not label or len(label) > 63 for label in labels)
+        ):
+            normalized = ""
         observed_at = datetime.now(UTC).isoformat()
         resolver_id = "elite-dns:" + ",".join(self.nameservers)
         if not normalized:
