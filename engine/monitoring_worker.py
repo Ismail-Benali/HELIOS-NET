@@ -51,9 +51,7 @@ def run_next_monitoring_cycle(
     if not isinstance(collector, Callable):
         raise TypeError("collector must be callable")
 
-    run = queue.claim_next(
-        monitoring_id, owner_id, lease_token, now_epoch=now_epoch
-    )
+    run = queue.claim_next(monitoring_id, owner_id, lease_token, now_epoch=now_epoch)
     if run is None:
         return None
 
@@ -146,9 +144,7 @@ def run_next_monitoring_cycle(
                         "termination_reasons": collection.get(
                             "termination_reasons", []
                         ),
-                        "observed_assets": len(
-                            collection.get("graph").assets
-                        )
+                        "observed_assets": len(collection.get("graph").assets)
                         if collection.get("graph") is not None
                         else 0,
                     },
@@ -179,9 +175,7 @@ def run_next_monitoring_cycle(
                 {
                     "snapshot_sequence": snapshot["sequence"],
                     "graph_asset_count": len(snapshot["graph"]["assets"]),
-                    "graph_relationship_count": len(
-                        snapshot["graph"]["relationships"]
-                    ),
+                    "graph_relationship_count": len(snapshot["graph"]["relationships"]),
                     "diff_event_count": len(diff["events"]),
                 },
                 now_epoch=now_epoch,
@@ -233,7 +227,10 @@ def run_next_monitoring_cycle(
     # completed. Reconstructing progress is safe and monotonic after a crash.
     active = queue.get_run(run_id)
     pre_commit_steps = ["preflight", "discovery", "normalization", "analysis"]
-    if active["completed_steps"] not in (pre_commit_steps, [*pre_commit_steps, "commit"]):
+    if active["completed_steps"] not in (
+        pre_commit_steps,
+        [*pre_commit_steps, "commit"],
+    ):
         queue.update_progress(
             run_id,
             monitoring_id,
