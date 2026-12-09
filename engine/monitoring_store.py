@@ -12,10 +12,11 @@ import math
 import re
 import sqlite3
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from time import monotonic
 from typing import Any, cast
 
 from core.scope import ScopeEnforcer
@@ -368,6 +369,7 @@ class MonitoringStore:
         lease_token: str | None = None,
         now_epoch: int | float | None = None,
         candidate_digest: str | None = None,
+        clock: Callable[[], float] = monotonic,
     ) -> dict[str, Any]:
         """Atomically persist a verified diff, snapshot, checkpoint, alerts and audit.
 
@@ -419,6 +421,50 @@ class MonitoringStore:
                 raise ValueError("candidate digest is required for a fenced cycle")
             if _digest(candidate_json) != candidate_digest:
                 raise ValueError("candidate digest does not match cycle content")
+        clock_started = clock() if fenced else 0.0
+
+        def check_fenced_lease_at_commit(connection: sqlite3.Connection) -> None:
+            if not fenced:
+                return
+            if owner_id is None or lease_token is None or now_epoch is None:
+                raise ValueError("complete run-fencing arguments are required")
+            elapsed = clock() - clock_started
+            if not math.isfinite(elapsed) or elapsed < 0:
+                raise ValueError("monotonic clock moved backwards")
+            commit_epoch = float(now_epoch) + elapsed
+            lease = connection.execute(
+                "SELECT owner_id, lease_token, expires_at, last_now "
+                "FROM monitoring_leases WHERE monitoring_id = ?",
+                (monitoring_id,),
+            ).fetchone()
+            if (
+                lease is None
+                or lease["owner_id"] != owner_id.strip()
+                or lease["lease_token"] != lease_token
+            ):
+                raise ValueError("monitoring lease ownership changed")
+            if commit_epoch < lease["last_now"]:
+                raise ValueError("scheduler clock moved backwards")
+            if lease["expires_at"] <= commit_epoch:
+                raise ValueError("monitoring lease has expired")
+            run = connection.execute(
+                "SELECT state, claimed_owner, claimed_lease_hash "
+                "FROM monitoring_runs WHERE run_id = ? AND monitoring_id = ?",
+                (run_id, monitoring_id),
+            ).fetchone()
+            if (
+                run is None
+                or run["state"] != "running"
+                or run["claimed_owner"] != owner_id.strip()
+                or run["claimed_lease_hash"] != _digest(lease_token)
+            ):
+                raise ValueError("monitoring run is owned by another lease")
+            connection.execute(
+                "UPDATE monitoring_leases SET last_now = ? "
+                "WHERE monitoring_id = ?",
+                (commit_epoch, monitoring_id),
+            )
+
         with self._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
@@ -507,6 +553,7 @@ class MonitoringStore:
                                 "WHERE run_id = ? AND candidate_digest = ?",
                                 (run_id, candidate_digest),
                             )
+                        check_fenced_lease_at_commit(connection)
                         connection.commit()
                         return {"committed": False, "already_committed": True}
                     raise ValueError(
@@ -660,6 +707,7 @@ class MonitoringStore:
                         "WHERE run_id = ? AND candidate_digest = ?",
                         (run_id, candidate_digest),
                     )
+                check_fenced_lease_at_commit(connection)
                 connection.commit()
                 return {"committed": True, "already_committed": False}
             except Exception:
