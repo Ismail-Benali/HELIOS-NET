@@ -12,7 +12,9 @@ import math
 import re
 import uuid
 from datetime import UTC, datetime
+from time import monotonic
 from typing import Any
+from collections.abc import Callable
 
 from core.scope import ScopeEnforcer
 from engine.monitoring_store import (
@@ -734,6 +736,7 @@ class MonitoringRunQueue:
         scope: ScopeEnforcer,
         now_epoch: int | float,
         result: dict[str, Any],
+        clock: Callable[[], float] = monotonic,
     ) -> dict[str, Any]:
         """Commit and finish a run using its immutable staged candidate.
 
@@ -742,12 +745,20 @@ class MonitoringRunQueue:
         the same candidate is loaded, the cycle commit is replayed idempotently,
         progress is advanced, and the terminal run write is retried.
         """
+        clock_started = clock()
+
+        def current_epoch() -> float:
+            elapsed = clock() - clock_started
+            if not math.isfinite(elapsed) or elapsed < 0:
+                raise ValueError("monotonic clock moved backwards")
+            return float(now_epoch) + elapsed
+
         candidate = self.load_candidate(
             run_id,
             monitoring_id,
             owner_id,
             lease_token,
-            now_epoch=now_epoch,
+            now_epoch=current_epoch(),
         )
         if candidate is None:
             raise ValueError("run has no staged candidate to commit")
@@ -766,7 +777,7 @@ class MonitoringRunQueue:
             run_id=run_id,
             owner_id=owner_id,
             lease_token=lease_token,
-            now_epoch=now_epoch,
+            now_epoch=current_epoch(),
             candidate_digest=candidate["candidate_digest"],
         )
         progress = self.update_progress(
@@ -779,7 +790,7 @@ class MonitoringRunQueue:
                 "checkpoint_committed": True,
                 "candidate_digest": candidate["candidate_digest"],
             },
-            now_epoch=now_epoch,
+            now_epoch=current_epoch(),
         )
         finished = self.finish(
             run_id,
@@ -789,7 +800,7 @@ class MonitoringRunQueue:
             "succeeded",
             "complete",
             result,
-            now_epoch=now_epoch,
+            now_epoch=current_epoch(),
         )
         return {
             "cycle": cycle,
