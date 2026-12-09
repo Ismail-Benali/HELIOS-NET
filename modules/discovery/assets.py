@@ -557,6 +557,7 @@ def discover_assets(
     deep: bool = False,
     deadline: float | None = None,
     clock: Callable[[], float] = time.monotonic,
+    terminal_empty_resolution: Callable[[str], str | None] | None = None,
 ) -> dict[str, Any]:
     """Walks the authorized surface starting from `seeds`.
 
@@ -675,7 +676,21 @@ def discover_assets(
             )
             continue
         if not allowed:
-            blocked.append({"host": name, "reason": "unresolved"})
+            terminal_status = (
+                terminal_empty_resolution(name)
+                if terminal_empty_resolution is not None
+                else None
+            )
+            if terminal_status in {"nxdomain", "nodata"}:
+                blocked.append(
+                    {
+                        "host": name,
+                        "reason": "dns-no-address",
+                        "outcome": terminal_status,
+                    }
+                )
+            else:
+                blocked.append({"host": name, "reason": "unresolved"})
         else:
             hosts.append({"host": name, "addresses": allowed, "depth": level})
 
