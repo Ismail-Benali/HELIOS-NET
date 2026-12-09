@@ -145,8 +145,10 @@ def test_default_resolver_preserves_ipv4_and_ipv6_inventory(monkeypatch):
         ports=[80],
     )
 
-    def fake_resolve(name: str):
+    def fake_resolve(name: str, *, deadline=None, clock=None):
         assert name == "app.example.test"
+        assert deadline == 55.0
+        assert callable(clock)
         return DNSResolution(
             hostname=name,
             observed_at="2026-12-07T12:00:00Z",
