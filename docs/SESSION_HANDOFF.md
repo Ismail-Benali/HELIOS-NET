@@ -274,3 +274,26 @@ Append a dated section recording:
 - Fetching the old Ubuntu job logs again returned GitHub `BlobNotFound`; step metadata still confirms pytest is the only active step, with all earlier checks successful. No pytest pass/fail conclusion can be drawn from that run.
 - PR states rechecked: #147 open/non-draft/mergeable=false; #148 open/non-draft/mergeable=true; #149 open/draft/mergeable=true. No PR merged.
 - Next: poll #694 after its 40-minute job timeout window; then verify it reaches completed and #696 starts. If #696 remains pending after #694 completes, retry only a cancelled job if applicable or use an available supported GitHub Actions control; do not claim validation without fresh Linux and Windows results.
+
+
+### 2026-12-10 — PR #149 full-matrix failure analysis and corrective commits
+- Run #694 (`48646700502`) is now confirmed **completed/cancelled** on the old pre-deadline-fix SHA `8e559078...`. Its Ubuntu pytest and Windows build-and-test jobs were cancelled; both native wheel jobs succeeded. This run is not validation of the deadline fix.
+- Full run #696 (`48670156703`) completed on the exact deadline-fix SHA `5df9eb595286549b2cd24d13cea7df0057b41936` with conclusion **failure**:
+  - Ubuntu: 1,391 passed, 13 failed.
+  - Windows: 1,392 passed, 12 failed.
+  - Both native-wheel jobs succeeded.
+  - The failure output showed test-suite drift after the resolver's migration to bounded async transport: dev dependencies omitted pytest-asyncio; legacy tests still patched `asyncio.to_thread` rather than `_exchange_bounded`; one test called the later `_question_type(resolver, query)` helper with one argument; an empty-label test asserted obsolete permissive behavior although invalid IDNA labels are rejected.
+  - An independent monitoring test showed a rejected pre-commit call advanced the lease watermark before lifecycle readiness was checked.
+- Applied corrective commits on PR #149 branch `feat/dual-stack-verification-contracts`:
+  - `229b6d67b94f2b6342a89069555df4f7b80bfe06` — updated DNS offline fixtures to exercise the bounded async transport; corrected the helper invocation; changed the empty-label test to assert rejection.
+  - `bb7381b1aa58c81cbea725bd4dba9aae0883e8a7` — pinned `pytest-asyncio==1.3.0` in `requirements-dev.txt`, required for the async-marked tests.
+  - `0414d77d0a98e9b69e99b214dbd21607e396f419` — reordered `commit_staged_candidate()` validation so lifecycle preconditions are checked before `load_candidate()` advances the lease watermark. This prevents a rejected operation from mutating lease time.
+- Added PR #149 comment ID `7604103175` documenting the failure analysis, fixes, and validation status.
+- Fresh validation:
+  - Full run #700 (`48673263354`) is **in progress** on `bb7381b1...`; all four matrix jobs have started. It includes the DNS test-fixture and dependency corrections, but predates the monitoring watermark fix.
+  - Full run #701 (`48673276021`) is **pending** on latest head `0414d77...`; it should validate all three corrective commits once scheduled.
+  - SQLite Alert Index A-B run #75 (`48673276032`) succeeded on `0414d77...`.
+  - SQLite Persistence Baseline run #187 (`48673276046`) is still in progress on `0414d77...`.
+- PR #149 remains draft and unmerged. Do not infer success from the wheel jobs or SQLite checks. Require the full Linux/Windows pytest suites, benchmark/report, smoke, CMD launcher, and native-wheel checks to pass on the latest head.
+- No RiskScorer, TemporalAssetGraph, Anomaly Engine, or Evidence Correlation algorithm changes. No PR merged.
+- Next action: poll full run #700 and inspect pytest results; then poll #701 on latest head `0414d77...` to confirm the monitoring lifecycle fix and complete full validation. Keep #149 draft until the latest full matrix is green.
