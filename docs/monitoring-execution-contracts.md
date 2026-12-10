@@ -20,8 +20,9 @@ The remaining DNS boundaries are:
 1. The collection-wide deadline is now enforced across DNS, retry/failover,
    pacing, and HTTP probes; the worker reserves five seconds of lease time for
    commit/finalization.
-2. The legacy string-returning `EliteDNSResolver.resolve()` API still uses its
-   older thread-offload transport; monitoring does not call that API.
+2. The legacy string-returning `EliteDNSResolver.resolve()` API now delegates
+   to the bounded cancellable transport while preserving its list-returning
+   compatibility contract. Typed callers should use `resolve_typed()`.
 3. The default resolver uses public nameservers. Internal/private zones require
    an injected resolver callback configured with authorized internal DNS.
 4. `modules/discovery/assets.py::resolve_host()` now asks the operating system
@@ -245,10 +246,12 @@ a second DNS implementation. It:
 - preserves TTL, resolver identity, per-family outcome, and elapsed time;
 - treats malformed answer records as resolver errors, never as NODATA.
 
-The existing list-returning `resolve()` method remains as a compatibility API
-and is not yet migrated to the new cancellation path. The monitoring collector
-uses the typed path. The default nameservers are public resolvers; private DNS
-must be configured through an injected resolver callback.
+The list-returning `resolve()` compatibility API has also been migrated to the
+same bounded cancellable transport. It preserves positive-result list behavior
+and maps negative/incomplete outcomes to an empty list; use `resolve_typed()`
+when callers need per-family outcome, TTL, provenance, or stale-history data.
+The monitoring collector uses the typed path. The default nameservers are
+public resolvers; private DNS must be configured through an injected resolver callback.
 
 The general discovery helper `resolve_host()` still uses the operating
 system's `getaddrinfo(AF_UNSPEC)` interface. It retrieves both address
@@ -292,7 +295,7 @@ Both Ubuntu and Windows jobs passed toolchain setup, Bandit, strict Mypy, Go vet
 
 A job-level retry was attempted after the run appeared completed, but GitHub returned HTTP 403 claiming the containing workflow run was still running. A new PR synchronize event is therefore required to obtain a clean full validation run. Do not downgrade or skip pytest to make the check green.
 
-The compatibility resolver migration remains open: `EliteDNSResolver.resolve()` must be moved to the same bounded/cancellable transport as `resolve_typed()`, while preserving its existing list-returning API and tests. Do not make the monitoring collector depend on the legacy method.
+The compatibility resolver migration described above is complete: `resolve()` now delegates to the same bounded/cancellable family transport and retains its legacy list API. Regression tests cover positive results, negative outcomes, and unsupported qtypes. Do not make the monitoring collector depend on the legacy method; it uses `resolve_typed()` to retain outcome semantics.
 
 
 ## CI concurrency safeguard — 2026-12-10
