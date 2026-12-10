@@ -169,3 +169,15 @@ Append a dated section recording:
 - PR #149's earlier full run was cancelled, not passed. Its current head has been updated to retrigger the full matrix.
 - No PR merged. RiskScorer, TemporalAssetGraph, anomaly and correlation algorithms remain untouched.
 - Next action: poll fresh PR #147 and #149 runs to completion; inspect and repair any remaining test failures, especially the end-to-end campaign CLI case; update this handoff with exact results before integration/merge decisions.
+
+
+### 2026-12-10 — latest CI continuation
+- PR #147 at head `a2503c958da0adcab1ad030711d23dfbc25c0b50`: main CI/CD Build Pipeline passed; SQLite baseline, Security, Coverage, Docker and Temporal profile passed. Separate Lint workflow failed only at Ruff format check for `tests/test_discovery_resolve_host.py:25`. Ruff lint itself passed; other language lint jobs (Rust, Go, C) passed.
+- Exact Ruff output requires collapsing the three-line `assert calls == [...]` into the single-line form:
+  `assert calls == [("dual.example.test", None, socket.AF_UNSPEC, socket.SOCK_STREAM)]`.
+- Corrected that test formatting on master in commit `8d1690eed6fa9b19b9888c7338d5f54daaf8aa9f`. This file was absent from PR #147's branch and is supplied by its base, which is why the correction belongs on master.
+- Synchronized PR #147 with documentation-only commit `92a4f9678230f68a1c50a6ac9aff3cf228cee0fc` to request fresh validation against the corrected base. At last poll no workflow run had yet appeared for this new head; recheck before treating as validated.
+- PR #149 at head `b9882d61cab922d4712960a818866f48dbfdb180`: SQLite Persistence Baseline and SQLite Alert Index A-B Benchmark passed. Full CI/CD pipeline `48449933772` remained in progress; both Linux and Windows build-and-test jobs were still running, while both native wheel jobs passed. Do not mark #149 green until those jobs complete.
+- PR #148 remains open with its recorded full CI pipeline successful at head `222f2840fd1710414d708c1c6049cbe71a7444d8`.
+- No PR merged. No algorithm changes.
+- Next action: poll PR #147 fresh head `92a4f967...` for a new Lint run and confirm Ruff passes; poll PR #149 run `48449933772` to completion and inspect any failures. Only after all checks are green, review the stacked PR diffs and dependency order before merge.
