@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "benchmark": "temporal-complete-snapshot-reconciliation",
+  "date": "2026-12-09",
+  "synthetic": true,
+  "network_access": false,
+  "environment": {
+    "runner": "GitHub Actions Ubuntu 24.04",
+    "python": "3.12",
+    "repeats": 5
+  },
+  "baseline": {
+    "pull_request": 146,
+    "workflow_run_id": 48070200396,
+    "reconciliation_cumulative_ms": {
+      "growing": [2.008478, 22.581636, 78.480284],
+      "stable": [0.063898, 0.280570, 0.566632]
+    },
+    "ingest_median_ms": {
+      "growing": [0.2237445, 0.286492, 0.373008],
+      "stable": [0.1125185, 0.1277035, 0.147288]
+    },
+    "ingest_p95_ms": {
+      "growing": [0.247672, 0.371433, 0.557014],
+      "stable": [0.135197, 0.148583, 0.190921]
+    }
+  },
+  "optimized": {
+    "pull_request": 147,
+    "workflow_run_id": 48327119947,
+    "reconciliation_cumulative_ms": {
+      "growing": [1.580844, 8.084424, 15.962693],
+      "stable": [0.082772, 0.417852, 0.867085]
+    },
+    "ingest_median_ms": {
+      "growing": [0.2078875, 0.2271235, 0.250611],
+      "stable": [0.1125815, 0.1255525, 0.143614]
+    },
+    "ingest_p95_ms": {
+      "growing": [0.233945, 0.258161, 0.30324],
+      "stable": [0.12935, 0.14686, 0.185202]
+    }
+  },
+  "cycle_counts": [50, 250, 500],
+  "growing_reconciliation_reduction_percent": [21.2914, 64.1991, 79.6603],
+  "stable_reconciliation_overhead_increase_percent": [29.5377, 48.9297, 53.0244],
+  "correctness": {
+    "partial_snapshots_do_not_mark_disappearance": true,
+    "complete_snapshots_mark_missing_active_subjects": true,
+    "reappearing_subjects_restore_active_membership": true,
+    "historical_subject_records_retained": true,
+    "deterministic_event_ordering_preserved": true,
+    "evidence_references_preserved": true,
+    "serialized_projection_shape_unchanged": true
+  },
+  "limitations": [
+    "Synthetic offline workloads are not production performance guarantees.",
+    "cProfile cumulative timings include profiler overhead.",
+    "Before and after measurements are separate CI runs.",
+    "The stable workload has a small absolute reconciliation overhead increase."
+  ]
+}
