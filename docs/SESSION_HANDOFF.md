@@ -192,3 +192,12 @@ Append a dated section recording:
 - The PR #147 Ruff correction was made on master in commit `8d1690eed6fa9b19b9888c7338d5f54daaf8aa9f`; PR #147 was synchronized with `2bdfface68f9bf2a7d43ba1a288fdc828d7cfb8e`.
 - No PR merged. No algorithm changes.
 - Next action: inspect why no PR event run was created for #147 after the new head (verify Actions enabled, workflow file recognized, and PR base/head refs); wait for PR #149 Ubuntu job to finish, then retry the cancelled Windows job only after the containing run is complete. Do not proceed to merge until full matrices are green.
+
+
+### 2026-12-10 — continuation at 16:45 UTC
+- Rechecked PR #147–#149 and their head commits.
+- PR #148: still open, non-draft, mergeable; full CI pipeline run `48440604679` succeeded across Ubuntu and Windows build/test plus native wheel jobs. SQLite Persistence Baseline `48440604736` also succeeded.
+- PR #147: still open, non-draft, base `master`, head `2bdffface68f9bf2a7d43ba1a288fdc828d7cfb8e`. The workflow query returns **zero runs** for this exact SHA for both `pull_request` and `push`; therefore there is no fresh CI evidence after the Ruff correction. Do not assume the check is green. Workflow on master currently declares `pull_request.branches: ['**']`. Further investigation/retrigger is required; avoid closing/reopening or retargeting the PR without a deliberate decision.
+- PR #149: still open and draft, head `b9882d61cab922d4712960a818866f48dbfdb180`. SQLite Persistence Baseline `48449933724` and SQLite Alert Index A-B Benchmark `48449933685` passed. Full pipeline `48449933772` was retriggered; latest attempt is now in progress. Current jobs: Ubuntu build-and-test running; Windows build-and-test cancelled; both native wheel jobs passed. Attempt to rerun Windows while the containing run is in progress returns HTTP 403; wait until run completes, then retry only the cancelled Windows job.
+- No PR merged. No changes to RiskScorer, TemporalAssetGraph, anomaly, or correlation algorithms.
+- Next: poll #149 run `48449933772`; when completed, rerun the cancelled Windows job if needed. Investigate #147's absent workflow event (check workflow enablement/event delivery and PR state) without changing PR base/state casually. Then review PR dependency order and full diffs before any merge.
