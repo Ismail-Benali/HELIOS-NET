@@ -457,10 +457,10 @@ class EliteDNSResolver:
                 ]
                 if addresses:
                     ttls = [
-                        int(record["ttl"])
+                        ttl
                         for record in records
                         if record["type"] == record_type
-                        and isinstance(record.get("ttl"), int)
+                        and isinstance((ttl := record.get("ttl")), int)
                     ]
                     return (
                         result_type(
