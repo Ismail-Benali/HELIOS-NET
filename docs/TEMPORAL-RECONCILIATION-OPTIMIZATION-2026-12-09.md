@@ -108,3 +108,15 @@ PYTHONPATH=. python tools/bench_temporal_reconciliation.py --cycles 50,250,500 -
 \`\`\`
 
 Machine-readable comparison: [temporal-reconciliation-optimization-2026-12-09.json](data/temporal-reconciliation-optimization-2026-12-09.json).
+
+
+## CI follow-up — 2026-12-10
+
+The full PR pipeline exposed two unrelated discovery regression failures inherited
+from the updated base branch: seed resolution still used IPv4-only lookup and
+whitespace-only hostnames were not rejected. The shared implementation has now
+been corrected on `master` (commit
+`18288edcd67132865dd3cdb311c80937ac097cd8`). This documentation update
+synchronizes this stacked PR head so the full CI pipeline can validate against
+the corrected base. No Temporal Graph algorithm or benchmark workload was
+changed by this follow-up.
