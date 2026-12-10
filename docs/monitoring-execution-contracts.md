@@ -298,3 +298,10 @@ The compatibility resolver migration remains open: `EliteDNSResolver.resolve()` 
 ## CI concurrency safeguard — 2026-12-10
 
 The base workflow used `cancel-in-progress: true` for the shared workflow/ref concurrency group. Because this PR is stacked on a feature branch, the full Linux/Windows matrix has repeatedly ended as `cancelled` before pytest completed, without a test failure. The base workflow now sets `cancel-in-progress: false` (commit `9d758cfaeb84c8f2bdb096208416ebacce4021c4`) so an in-flight validation matrix is not discarded by a newer run. A fresh full matrix is still required; this change is a CI reliability safeguard, not proof that tests pass.
+
+
+## Legacy resolver migration implementation
+
+The legacy `EliteDNSResolver.resolve(domain, qtype)` list-returning API now delegates to the same bounded asynchronous nameserver transport used by `resolve_typed()`. It no longer offloads blocking `_query_sync()` calls with `asyncio.to_thread`. It preserves positive-result list compatibility, validates A/AAAA query types, applies the configured absolute per-query deadline, and caches only validated positive answers using the DNS TTL (capped at five minutes). Negative/timeout/error outcomes continue to map to an empty list for legacy callers; callers that need outcome distinctions must use `resolve_typed()`.
+
+Regression tests cover the bounded transport delegation, list API compatibility, negative outcome behavior, and unsupported query types. Full CI remains the authority for validation; do not mark this migration verified until the PR matrix passes.
