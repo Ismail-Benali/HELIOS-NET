@@ -78,14 +78,6 @@ def build_typed_response(
     return header + question + answer
 
 
-def _question_type(query: bytes) -> int:
-    offset = 12
-    while query[offset] != 0:
-        offset += query[offset] + 1
-    offset += 1
-    return struct.unpack("!H", query[offset : offset + 2])[0]
-
-
 # --------------------------------------------------------------------------- #
 # query construction
 # --------------------------------------------------------------------------- #
@@ -145,13 +137,10 @@ def test_edns_opt_record_advertises_a_4096_byte_buffer():
     assert ttl == 0, "extended rcode, version and flags are all zero"
 
 
-def test_an_empty_label_does_not_produce_a_zero_length_prefix():
-    """A trailing or doubled dot must not encode as a length-0 label."""
-    packet = EliteDNSResolver()._build_edns_query("a..b")
-    assert packet[12] == 1 and packet[13:14] == b"a"
-    # the skipped empty label means "b" follows immediately as a 1-byte label
-    assert packet[14] == 1 and packet[15:16] == b"b"
-    assert packet[16] == 0
+def test_empty_dns_labels_are_rejected():
+    """Doubled dots are invalid DNS labels and must not be silently collapsed."""
+    with pytest.raises(ValueError, match="DNS name must be valid IDNA|invalid label"):
+        EliteDNSResolver()._build_edns_query("a..b")
 
 
 # --------------------------------------------------------------------------- #
@@ -327,18 +316,35 @@ def test_parsing_is_deterministic_for_the_same_packet():
 
 
 def _with_fake_transport(monkeypatch, answers: dict[str, list[str]], calls: list[str]):
-    """Replaces the thread offload so _query_sync never touches a socket.
+    """Replace the bounded async transport with deterministic DNS responses."""
 
-    Keyed by nameserver, so a nameserver absent from `answers` behaves like an
-    unreachable one and returns nothing.
-    """
-
-    async def fake_to_thread(func, *args):
-        nameserver = args[0]
+    async def fake_exchange(resolver, nameserver, query, *, timeout):
         calls.append(nameserver)
-        return answers.get(nameserver, [])
+        addresses = answers.get(nameserver, [])
+        if not addresses:
+            raise OSError("simulated nameserver failure")
 
-    monkeypatch.setattr(asyncio, "to_thread", fake_to_thread)
+        tx_id = struct.unpack("!H", query[:2])[0]
+        _, question_offset = resolver._decode_name(query, 12)
+        qtype = struct.unpack("!H", query[question_offset : question_offset + 2])[0]
+        if qtype == 1:
+            return build_response(
+                "example.test", [addresses[0]], tx_id=tx_id
+            )
+
+        # The legacy cache test also issues AAAA. Return a valid IPv6 answer
+        # rather than reusing an IPv4 fixture for the wrong record family.
+        question = encode_name("example.test") + struct.pack("!HH", 28, 1)
+        packed = bytes.fromhex("20010db8000000000000000000000001")
+        answer = (
+            b"\\xc0\\x0c"
+            + struct.pack("!HHIH", 28, 1, 120, len(packed))
+            + packed
+        )
+        header = struct.pack("!HHHHHH", tx_id, 0x8180, 1, 1, 0, 0)
+        return header + question + answer
+
+    monkeypatch.setattr(EliteDNSResolver, "_exchange_bounded", fake_exchange)
 
 
 def test_the_first_nameserver_is_tried_first(monkeypatch):
@@ -570,7 +576,7 @@ def test_typed_resolution_preserves_a_aaaa_ttl_and_provenance(monkeypatch):
     )
 
     async def fake_exchange(nameserver, query, *, timeout):
-        qtype = _question_type(query)
+        qtype = _question_type(resolver, query)
         address = (
             ipaddress.ip_address("192.0.2.10").packed
             if qtype == 1
