@@ -951,3 +951,53 @@ def test_typed_resolution_preserves_completed_a_when_aaaa_is_cancelled(monkeypat
     assert result.a.addresses == ("192.0.2.23",)
     assert result.aaaa.outcome is DNSOutcome.CANCELLED
     assert not result.is_complete
+
+
+@pytest.mark.asyncio
+async def test_legacy_resolve_uses_bounded_transport_and_keeps_list_api(monkeypatch):
+    from engine.dns_resolution import AResult, DNSOutcome
+
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"], timeout=2.0)
+    calls = []
+
+    async def bounded(domain, qtype, *, deadline, clock):
+        calls.append((domain, qtype, deadline, clock))
+        return AResult(DNSOutcome.RESOLVED, ("192.0.2.44",), ttl_seconds=45), 0
+
+    async def forbidden_sync(*args, **kwargs):
+        raise AssertionError("legacy resolver must not use the blocking transport")
+
+    monkeypatch.setattr(resolver, "_resolve_family_bounded", bounded)
+    monkeypatch.setattr(resolver, "_query_sync", forbidden_sync)
+
+    result = await resolver.resolve("Example.Test.", qtype=1)
+
+    assert result == ["192.0.2.44"]
+    assert len(calls) == 1
+    assert calls[0][0:2] == ("example.test", 1)
+    assert callable(calls[0][3])
+    assert calls[0][2] > calls[0][3]()
+    assert resolver._cache["example.test:1"][1] == ["192.0.2.44"]
+
+
+@pytest.mark.asyncio
+async def test_legacy_resolve_returns_empty_for_typed_negative_outcome(monkeypatch):
+    from engine.dns_resolution import AResult, DNSOutcome
+
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"])
+
+    async def bounded(domain, qtype, *, deadline, clock):
+        return AResult(DNSOutcome.NXDOMAIN), 0
+
+    monkeypatch.setattr(resolver, "_resolve_family_bounded", bounded)
+
+    assert await resolver.resolve("missing.example.test") == []
+    assert "missing.example.test:1" not in resolver._cache
+
+
+@pytest.mark.asyncio
+async def test_legacy_resolve_rejects_unsupported_record_type():
+    resolver = EliteDNSResolver()
+
+    with pytest.raises(ValueError, match="qtype must be A"):
+        await resolver.resolve("example.test", qtype=15)
