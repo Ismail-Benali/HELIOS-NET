@@ -760,6 +760,17 @@ class MonitoringRunQueue:
                 raise ValueError("monotonic clock moved backwards")
             return float(now_epoch) + elapsed
 
+        # Validate the run lifecycle before loading the staged candidate.
+        # load_candidate advances the lease clock watermark; a rejected
+        # pre-commit call must not mutate that watermark as a side effect.
+        run = self.get_run(run_id)
+        if run["monitoring_id"] != monitoring_id or run["state"] != "running":
+            raise ValueError("candidate run is not active for this monitoring identity")
+        completed_steps = run["completed_steps"]
+        if completed_steps not in (list(_STEPS[:-1]), list(_STEPS)):
+            raise ValueError(
+                "pre-commit lifecycle steps must be completed before cycle commit"
+            )
         candidate = self.load_candidate(
             run_id,
             monitoring_id,
@@ -769,14 +780,6 @@ class MonitoringRunQueue:
         )
         if candidate is None:
             raise ValueError("run has no staged candidate to commit")
-        run = self.get_run(run_id)
-        if run["monitoring_id"] != monitoring_id or run["state"] != "running":
-            raise ValueError("candidate run is not active for this monitoring identity")
-        completed_steps = run["completed_steps"]
-        if completed_steps not in (list(_STEPS[:-1]), list(_STEPS)):
-            raise ValueError(
-                "pre-commit lifecycle steps must be completed before cycle commit"
-            )
         cycle = self.store.commit_cycle(
             candidate["snapshot"],
             candidate["diff"],
