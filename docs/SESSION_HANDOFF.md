@@ -213,3 +213,14 @@ Append a dated section recording:
 - #149 full pipeline `48449933772` latest attempt remains in progress at last poll: Ubuntu build-and-test running, Windows build-and-test cancelled, both native wheel jobs successful. Retry the cancelled Windows job only after the parent run reaches completed; previous API attempt returned 403 while parent run was active.
 - #147 head `2bdffface68f9bf2a7d43ba1a288fdc828d7cfb8e` still has no Actions runs and no commit status entries. This is a real validation gap, not a pass. Investigate event delivery/workflow eligibility; do not merge based on stale earlier runs.
 - No PR merged and no analysis algorithms changed.
+
+
+### 2026-12-10 — PR #149 CI cancellation mitigation
+- Inspected full PR #149 run `48449933772` and job logs. The Ubuntu and Windows jobs passed their earlier setup/static/native stages and were cancelled at the pytest stage; this is a cancelled run, not a pytest failure result. Native wheel jobs passed.
+- A rerun attempt produced another immediate cancellation during tool setup/cache restore. Job logs ended with GitHub Actions `The operation was canceled`; no test assertion or Python traceback was emitted.
+- Found the base workflow on `feat/monitoring-collector-runner` used `concurrency.cancel-in-progress: true`. Changed it to `false` in commit `9d758cfaeb84c8f2bdb096208416ebacce4021c4` to prevent an in-flight full matrix being discarded by a newer run.
+- Added a follow-up documentation commit to PR #149 head: `b3e642fb5fd389574318dcb639fbbfe211211d49`.
+- Re-requested the failed/cancelled jobs on workflow run `48614948560`; GitHub accepted the rerun and the full pipeline is now queued/pending. The SQLite persistence and alert-index benchmark workflows succeeded. Await the full matrix; do not mark #149 green until Ubuntu and Windows pytest complete successfully.
+- Posted a status comment on PR #149 (comment ID `7596063098`) explaining the mitigation and outstanding validation/features.
+- Still open by design: migrate legacy `EliteDNSResolver.resolve()` from `asyncio.to_thread(_query_sync)` to bounded/cancellable transport while preserving its list API; implement conditional child scheduling/evidence comparison/parent aggregation; define resource budgets. No analysis algorithms changed and no PR merged.
+- Next: poll run `48614948560` to completion, inspect pytest failures if any, then implement/test the legacy resolver migration separately. Keep PR #149 draft until the full matrix is green and remaining PR scope is reviewed.
