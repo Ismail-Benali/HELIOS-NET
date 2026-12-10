@@ -265,3 +265,12 @@ Append a dated section recording:
 - SQLite Persistence Baseline run `48670156711` and SQLite Alert Index A-B Benchmark run `48670156675` for the new head both completed successfully. These do not substitute for the full Linux/Windows test matrix.
 - No merge, rebase, or algorithm change was performed. RiskScorer, TemporalAssetGraph, Anomaly Engine, and Evidence Correlation remain untouched.
 - Next: poll run #694 until it completes, then inspect run #696 jobs and steps. Require successful Linux and Windows pytest, benchmark/report preservation, smoke test, CMD launcher, and native-wheel verification on the new head before calling PR #149 validated. Keep it draft and unmerged until then.
+
+
+### 2026-12-10 — PR #149 CI queue follow-up (still pending)
+- Re-polled old run #694 (`48646700502`) and new run #696 (`48670156703`). Old run #694 remains `in_progress` on the pre-fix SHA `8e55907816777fee2aa5d33124618a7a133a912a`; its Ubuntu `Pytest Test Suite` step is still in progress and Windows build-and-test remains cancelled. New run #696 is still `pending` with no jobs created, on the exact DNS-fix SHA `5df9eb595286549b2cd24d13cea7df0057b41936`.
+- The old Ubuntu job started at `2026-12-10T22:59:32Z`. Workflow job timeout is 40 minutes; if it remains stuck, the expected timeout window is approximately `23:39Z`. Do not assume timeout or cancellation until GitHub reports a completed state.
+- The workflow definition active on the PR base uses concurrency group `${{ github.workflow }}-${{ github.ref }}` and `cancel-in-progress: false`, explaining why the fresh PR run is queued behind the older run on the same PR ref. The PR-head workflow file has a different concurrency setting, but PR validation uses the base workflow definition; do not assume editing the head copy will release this queue.
+- Fetching the old Ubuntu job logs again returned GitHub `BlobNotFound`; step metadata still confirms pytest is the only active step, with all earlier checks successful. No pytest pass/fail conclusion can be drawn from that run.
+- PR states rechecked: #147 open/non-draft/mergeable=false; #148 open/non-draft/mergeable=true; #149 open/draft/mergeable=true. No PR merged.
+- Next: poll #694 after its 40-minute job timeout window; then verify it reaches completed and #696 starts. If #696 remains pending after #694 completes, retry only a cancelled job if applicable or use an available supported GitHub Actions control; do not claim validation without fresh Linux and Windows results.
