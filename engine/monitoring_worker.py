@@ -6,7 +6,9 @@ schedule, loops over pending work, or starts recurring collection.
 
 from __future__ import annotations  # noqa: I001
 
+import math
 from collections.abc import Callable
+from time import monotonic, sleep
 from typing import Any
 
 import core.scope as core_scope
@@ -14,6 +16,7 @@ import engine.monitoring as monitoring
 import engine.monitoring_collector as monitoring_collector
 import engine.monitoring_runs as monitoring_runs
 import engine.monitoring_store as monitoring_store
+from engine.dns_resolution import DNSResolution
 
 
 Collector = Callable[..., dict[str, Any]]
@@ -27,8 +30,9 @@ def run_next_monitoring_cycle(
     lease_token: str,
     scope: core_scope.ScopeEnforcer,
     now_epoch: int | float,
+    clock: Callable[[], float] = monotonic,
     collector: Collector = monitoring_collector.collect_authorized_assets,
-    resolve: Callable[[str], list[str]] | None = None,
+    resolve: Callable[[str], list[str] | DNSResolution] | None = None,
     probe: Callable[..., dict[str, Any]] | None = None,
     pace: Callable[[], None] | None = None,
     observed_at: str | None = None,
@@ -50,8 +54,49 @@ def run_next_monitoring_cycle(
         raise TypeError("scope must be an explicit ScopeEnforcer")
     if not callable(collector):
         raise TypeError("collector must be callable")
+    if not callable(clock):
+        raise TypeError("clock must be callable")
+    if (
+        isinstance(now_epoch, bool)
+        or not isinstance(now_epoch, (int, float))
+        or not math.isfinite(now_epoch)
+    ):
+        raise ValueError("now_epoch must be a finite Unix timestamp")
 
-    run = queue.claim_next(monitoring_id, owner_id, lease_token, now_epoch=now_epoch)
+    clock_started = clock()
+
+    def current_epoch() -> float:
+        elapsed = clock() - clock_started
+        if not math.isfinite(elapsed) or elapsed < 0:
+            raise ValueError("monotonic clock moved backwards")
+        return float(now_epoch) + elapsed
+
+    last_pace = [clock_started]
+
+    def guarded_pace() -> None:
+        queue.assert_lease(
+            monitoring_id,
+            owner_id,
+            lease_token,
+            now_epoch=current_epoch(),
+        )
+        if pace is not None:
+            pace()
+        else:
+            delay = 0.1 - (clock() - last_pace[0])
+            if delay > 0:
+                sleep(delay)
+        last_pace[0] = clock()
+        queue.assert_lease(
+            monitoring_id,
+            owner_id,
+            lease_token,
+            now_epoch=current_epoch(),
+        )
+
+    run = queue.claim_next(
+        monitoring_id, owner_id, lease_token, now_epoch=current_epoch()
+    )
     if run is None:
         return None
 
@@ -66,7 +111,7 @@ def run_next_monitoring_cycle(
         monitoring_id,
         owner_id,
         lease_token,
-        now_epoch=now_epoch,
+        now_epoch=current_epoch(),
     )
 
     if staged is None:
@@ -92,8 +137,33 @@ def run_next_monitoring_cycle(
                 lease_token,
                 ["preflight"],
                 {"baseline_sequence": checkpoint["last_sequence"]},
-                now_epoch=now_epoch,
+                now_epoch=current_epoch(),
             )
+
+            lease_expires_at = queue.assert_lease(
+                monitoring_id,
+                owner_id,
+                lease_token,
+                now_epoch=current_epoch(),
+            )
+            requested_deadline = payload.get("deadline_seconds", 45.0)
+            if (
+                isinstance(requested_deadline, bool)
+                or not isinstance(requested_deadline, (int, float))
+                or not math.isfinite(requested_deadline)
+                or not 0.1 <= requested_deadline <= 3600
+            ):
+                raise ValueError(
+                    "deadline_seconds must be between 0.1 and 3600 seconds"
+                )
+            lease_remaining = lease_expires_at - current_epoch()
+            collection_budget = min(
+                float(requested_deadline), lease_remaining - 5.0
+            )
+            if collection_budget < 0.1:
+                raise ValueError(
+                    "lease does not leave enough time for collection and commit reserve"
+                )
 
             collection = collector(
                 scope=scope,
@@ -103,9 +173,11 @@ def run_next_monitoring_cycle(
                 max_requests=payload.get("max_requests", 200),
                 web_ports=payload.get("web_ports"),
                 timeout=payload.get("timeout", 3.0),
+                deadline_seconds=collection_budget,
+                clock=clock,
                 resolve=resolve,
                 probe=probe,
-                pace=pace,
+                pace=guarded_pace,
                 observed_at=observed_at,
                 reference=f"monitoring:{monitoring_id}:{run_id}",
             )
@@ -119,7 +191,7 @@ def run_next_monitoring_cycle(
                     "collection_completeness": collection.get("completeness"),
                     "termination_reasons": collection.get("termination_reasons", []),
                 },
-                now_epoch=now_epoch,
+                now_epoch=current_epoch(),
             )
 
             if collection.get("complete") is not True:
@@ -131,7 +203,7 @@ def run_next_monitoring_cycle(
                     lease_token,
                     ["preflight", "discovery", "normalization"],
                     {"snapshot_committed": False},
-                    now_epoch=now_epoch,
+                    now_epoch=current_epoch(),
                 )
                 return queue.finish(
                     run_id,
@@ -149,7 +221,7 @@ def run_next_monitoring_cycle(
                         if partial_graph is not None
                         else 0,
                     },
-                    now_epoch=now_epoch,
+                    now_epoch=current_epoch(),
                 )
 
             graph = collection.get("graph")
@@ -179,7 +251,7 @@ def run_next_monitoring_cycle(
                     "graph_relationship_count": len(snapshot["graph"]["relationships"]),
                     "diff_event_count": len(diff["events"]),
                 },
-                now_epoch=now_epoch,
+                now_epoch=current_epoch(),
             )
             queue.stage_candidate(
                 run_id,
@@ -187,14 +259,14 @@ def run_next_monitoring_cycle(
                 owner_id,
                 lease_token,
                 {"complete": True, "snapshot": snapshot, "diff": diff},
-                now_epoch=now_epoch,
+                now_epoch=current_epoch(),
             )
             staged = queue.load_candidate(
                 run_id,
                 monitoring_id,
                 owner_id,
                 lease_token,
-                now_epoch=now_epoch,
+                now_epoch=current_epoch(),
             )
             if staged is None:
                 raise RuntimeError("staged candidate could not be reloaded")
@@ -207,7 +279,7 @@ def run_next_monitoring_cycle(
                     monitoring_id,
                     owner_id,
                     lease_token,
-                    now_epoch=now_epoch,
+                    now_epoch=current_epoch(),
                 )
             except Exception:
                 raise exc
@@ -221,7 +293,7 @@ def run_next_monitoring_cycle(
                 "failed",
                 "none",
                 {"error_type": type(exc).__name__, "stage": "collection_or_analysis"},
-                now_epoch=now_epoch,
+                now_epoch=current_epoch(),
             )
 
     # Candidate presence proves that discovery, normalization, and analysis
@@ -242,7 +314,7 @@ def run_next_monitoring_cycle(
                 "candidate_digest": staged["candidate_digest"],
                 "recovered_staged_candidate": bool(run.get("resumed")),
             },
-            now_epoch=now_epoch,
+            now_epoch=current_epoch(),
         )
 
     return queue.commit_staged_candidate(
@@ -251,7 +323,8 @@ def run_next_monitoring_cycle(
         owner_id,
         lease_token,
         scope=scope,
-        now_epoch=now_epoch,
+        now_epoch=current_epoch(),
+        clock=clock,
         result={
             "target": staged["snapshot"]["target"],
             "snapshot_sequence": staged["snapshot"]["sequence"],

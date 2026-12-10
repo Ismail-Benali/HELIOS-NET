@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import math
 import http.client
+import ipaddress
 import os
 import re
 import socket
@@ -51,6 +53,11 @@ MAX_TITLE_CHARS = 120
 MAX_REDIRECTS = 2
 MAX_DOCUMENT_CHARS = 400
 USER_AGENT = "HELIOS-NET/1.0 (+authorized reconnaissance)"
+
+
+class CollectionDeadlineExceeded(RuntimeError):
+    """Internal control signal used to stop discovery at its absolute deadline."""
+
 
 _SECURITY_HEADERS = (
     "Strict-Transport-Security",
@@ -91,17 +98,28 @@ class _Target:
 
 
 def resolve_host(name: str, timeout: float = 3.0) -> list[str]:
-    """Returns unique A records for `name`, or an empty list on failure."""
+    """Return unique IPv4 and IPv6 addresses for `name`.
+
+    The timeout argument is retained for API compatibility. The platform
+    getaddrinfo API does not expose a portable per-call cancellation/timeout,
+    so callers requiring a hard DNS deadline must use a bounded resolver
+    backend rather than treating this helper's timeout as enforceable.
+    """
+    if not isinstance(name, str) or not name.strip():
+        return []
     try:
         infos = socket.getaddrinfo(
-            name, None, family=socket.AF_INET, type=socket.SOCK_STREAM
+            name, None, family=socket.AF_UNSPEC, type=socket.SOCK_STREAM
         )
     except OSError:
         return []
     seen: set[str] = set()
     addresses: list[str] = []
     for info in infos:
-        address = str(info[4][0])
+        try:
+            address = str(ipaddress.ip_address(str(info[4][0]).split("%", 1)[0]))
+        except ValueError:
+            continue
         if address not in seen:
             seen.add(address)
             addresses.append(address)
@@ -386,6 +404,7 @@ def _follow_redirects(
     timeout: float,
     pace: Callable[[], None] | None,
     budget: Callable[[], bool],
+    deadline_state: list[bool] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
     """Follows at most MAX_REDIRECTS in-scope hops from an open response.
 
@@ -425,7 +444,14 @@ def _follow_redirects(
                 }
             )
             break
-        addresses = resolve(next_host) if next_host != current_host else [current_ip]
+        try:
+            addresses = (
+                resolve(next_host) if next_host != current_host else [current_ip]
+            )
+        except CollectionDeadlineExceeded:
+            if deadline_state is not None:
+                deadline_state[0] = True
+            break
         allowed = [address for address in addresses if scope.is_target_allowed(address)]
         if not addresses or not allowed or not scope.is_target_allowed(next_host):
             blocked.append(
@@ -437,16 +463,21 @@ def _follow_redirects(
                 }
             )
             break
-        if pace is not None:
-            pace()
-        current = probe(
-            next_host,
-            allowed[0],
-            next_port,
-            scheme=next_scheme,
-            path=path,
-            timeout=timeout,
-        )
+        try:
+            if pace is not None:
+                pace()
+            current = probe(
+                next_host,
+                allowed[0],
+                next_port,
+                scheme=next_scheme,
+                path=path,
+                timeout=timeout,
+            )
+        except CollectionDeadlineExceeded:
+            if deadline_state is not None:
+                deadline_state[0] = True
+            break
         used += 1
         chain.append(
             {
@@ -472,6 +503,7 @@ def _probe_documents(
     timeout: float,
     pace: Callable[[], None] | None,
     budget: Callable[[], bool],
+    deadline_state: list[bool] | None = None,
 ) -> tuple[dict[str, Any], int]:
     """Fetches the two well-known documents that carry ownership signals."""
     documents: dict[str, Any] = {}
@@ -479,17 +511,22 @@ def _probe_documents(
     for path in ("/.well-known/security.txt", "/robots.txt"):
         if not budget():
             break
-        if pace is not None:
-            pace()
-        document = probe(
-            host,
-            ip,
-            port,
-            scheme=scheme,
-            path=path,
-            timeout=timeout,
-            capture_body=True,
-        )
+        try:
+            if pace is not None:
+                pace()
+            document = probe(
+                host,
+                ip,
+                port,
+                scheme=scheme,
+                path=path,
+                timeout=timeout,
+                capture_body=True,
+            )
+        except CollectionDeadlineExceeded:
+            if deadline_state is not None:
+                deadline_state[0] = True
+            break
         used += 1
         if not document.get("open"):
             continue
@@ -519,6 +556,9 @@ def discover_assets(
     probe: Probe | None = None,
     pace: Callable[[], None] | None = None,
     deep: bool = False,
+    deadline: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    terminal_empty_resolution: Callable[[str], str | None] | None = None,
 ) -> dict[str, Any]:
     """Walks the authorized surface starting from `seeds`.
 
@@ -528,7 +568,6 @@ def discover_assets(
     while every hop stays in scope, and `deep` adds the well-known documents
     that carry ownership signals.
     """
-    resolve = resolve or resolve_host
     probe = probe or probe_http
     depth = max(0, int(depth))
     max_hosts = max(1, int(max_hosts))
@@ -539,6 +578,57 @@ def discover_assets(
     # Enforce the allowlist here as well as at the CLI boundary: discovery is
     # also a public in-process API and must not trust every caller to preflight.
     scope.check_ports(web_ports)
+
+    if not callable(clock):
+        raise TypeError("clock must be callable")
+    if deadline is not None and (
+        isinstance(deadline, bool)
+        or not isinstance(deadline, (int, float))
+        or not math.isfinite(deadline)
+    ):
+        raise ValueError("deadline must be a finite monotonic timestamp")
+    deadline_state = [False]
+    raw_resolve = resolve if resolve is not None else resolve_host
+    raw_probe = probe or probe_http
+    raw_pace = pace
+
+    def deadline_expired() -> bool:
+        return deadline is not None and clock() >= deadline
+
+    def checked_resolve(name: str) -> list[str]:
+        if deadline_expired():
+            deadline_state[0] = True
+            raise CollectionDeadlineExceeded("collection deadline exceeded")
+        addresses = raw_resolve(name)
+        if deadline_expired():
+            deadline_state[0] = True
+        return addresses
+
+    def checked_probe(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        remaining = float("inf") if deadline is None else deadline - clock()
+        if remaining <= 0:
+            deadline_state[0] = True
+            raise CollectionDeadlineExceeded("collection deadline exceeded")
+        requested_timeout = float(kwargs.get("timeout", timeout))
+        kwargs["timeout"] = min(requested_timeout, remaining)
+        result = raw_probe(*args, **kwargs)
+        if deadline_expired():
+            deadline_state[0] = True
+        return result
+
+    def checked_pace() -> None:
+        if deadline_expired():
+            deadline_state[0] = True
+            raise CollectionDeadlineExceeded("collection deadline exceeded")
+        if raw_pace is not None:
+            raw_pace()
+        if deadline_expired():
+            deadline_state[0] = True
+            raise CollectionDeadlineExceeded("collection deadline exceeded")
+
+    resolve = checked_resolve
+    probe = checked_probe
+    pace = checked_pace
 
     queue: deque[tuple[str, int]] = deque()
     seen: set[str] = set()
@@ -558,6 +648,9 @@ def discover_assets(
         return requests < max_requests
 
     while queue and len(seen) < max_hosts and requests < max_requests:
+        if deadline_expired():
+            deadline_state[0] = True
+            break
         name, level = queue.popleft()
         if name in seen:
             continue
@@ -567,7 +660,11 @@ def discover_assets(
             blocked.append({"host": name, "reason": "name-outside-scope"})
             continue
 
-        addresses = resolve(name)
+        try:
+            addresses = resolve(name)
+        except CollectionDeadlineExceeded:
+            deadline_state[0] = True
+            break
         allowed = [ip for ip in addresses if scope.is_target_allowed(ip)]
         if addresses and not allowed:
             blocked.append(
@@ -579,7 +676,21 @@ def discover_assets(
             )
             continue
         if not allowed:
-            blocked.append({"host": name, "reason": "unresolved"})
+            terminal_status = (
+                terminal_empty_resolution(name)
+                if terminal_empty_resolution is not None
+                else None
+            )
+            if terminal_status in {"nxdomain", "nodata"}:
+                blocked.append(
+                    {
+                        "host": name,
+                        "reason": "dns-no-address",
+                        "outcome": terminal_status,
+                    }
+                )
+            else:
+                blocked.append({"host": name, "reason": "unresolved"})
         else:
             hosts.append({"host": name, "addresses": allowed, "depth": level})
 
@@ -587,55 +698,77 @@ def discover_assets(
                 for port in plan:
                     if requests >= max_requests:
                         break
-                    if pace is not None:
-                        pace()
-                    candidate = probe(name, ip, port, timeout=timeout)
-                    requests += 1
-                    if not candidate.get("open"):
-                        continue
-
-                    if requests < max_requests:
+                    if deadline_state[0]:
+                        break
+                    try:
                         if pace is not None:
                             pace()
-                        baseline = probe(
-                            name, ip, port, timeout=timeout, host_header=ip
-                        )
-                        requests += 1
-                        if _is_vhost(candidate, baseline):
-                            candidate["vhost"] = True
+                        candidate = probe(name, ip, port, timeout=timeout)
+                    except CollectionDeadlineExceeded:
+                        deadline_state[0] = True
+                        break
+                    requests += 1
+                    if not candidate.get("open"):
+                        if deadline_state[0]:
+                            break
+                        continue
 
-                    chain, redirect_blocked, used = _follow_redirects(
-                        scope,
-                        candidate,
-                        name=name,
-                        ip=ip,
-                        port=port,
-                        scheme=str(candidate["scheme"]),
-                        probe=probe,
-                        resolve=resolve,
-                        timeout=timeout,
-                        pace=pace,
-                        budget=_budget,
-                    )
-                    requests += used
+                    if requests < max_requests and not deadline_state[0]:
+                        try:
+                            if pace is not None:
+                                pace()
+                            baseline = probe(
+                                name, ip, port, timeout=timeout, host_header=ip
+                            )
+                            requests += 1
+                            if _is_vhost(candidate, baseline):
+                                candidate["vhost"] = True
+                        except CollectionDeadlineExceeded:
+                            deadline_state[0] = True
+
+                    chain: list[dict[str, Any]] = []
+                    redirect_blocked: list[dict[str, Any]] = []
+                    if not deadline_state[0]:
+                        try:
+                            chain, redirect_blocked, used = _follow_redirects(
+                                scope,
+                                candidate,
+                                name=name,
+                                ip=ip,
+                                port=port,
+                                scheme=str(candidate["scheme"]),
+                                probe=probe,
+                                resolve=resolve,
+                                timeout=timeout,
+                                pace=pace,
+                                budget=_budget,
+                                deadline_state=deadline_state,
+                            )
+                            requests += used
+                        except CollectionDeadlineExceeded:
+                            deadline_state[0] = True
                     blocked.extend(redirect_blocked)
                     if chain:
                         candidate["redirects"] = chain
 
-                    if deep and requests < max_requests:
-                        documents, used = _probe_documents(
-                            probe,
-                            host=name,
-                            ip=ip,
-                            port=port,
-                            scheme=str(candidate["scheme"]),
-                            timeout=timeout,
-                            pace=pace,
-                            budget=_budget,
-                        )
-                        requests += used
-                        if documents:
-                            candidate["documents"] = documents
+                    if deep and requests < max_requests and not deadline_state[0]:
+                        try:
+                            documents, used = _probe_documents(
+                                probe,
+                                host=name,
+                                ip=ip,
+                                port=port,
+                                scheme=str(candidate["scheme"]),
+                                timeout=timeout,
+                                pace=pace,
+                                budget=_budget,
+                                deadline_state=deadline_state,
+                            )
+                            requests += used
+                            if documents:
+                                candidate["documents"] = documents
+                        except CollectionDeadlineExceeded:
+                            deadline_state[0] = True
 
                     finding = {
                         "module": "asset",
@@ -666,8 +799,12 @@ def discover_assets(
                         if candidate.get(key) not in (None, "", []):
                             finding[key] = candidate[key]
                     findings.append(finding)
+                    if deadline_state[0]:
+                        break
+                if deadline_state[0]:
+                    break
 
-        if ct and level < depth:
+        if ct and level < depth and not deadline_state[0]:
             if len(seen) + len(queue) >= max_hosts:
                 # CT expansion was intentionally skipped at the host ceiling;
                 # report partial rather than implying the surface was exhausted.
@@ -687,6 +824,8 @@ def discover_assets(
     # collector cannot prove that no additional work was skipped.
     if requests >= max_requests:
         termination_reasons.append("http_request_budget_exhausted")
+    if deadline_state[0] or deadline_expired():
+        termination_reasons.append("collection_deadline_exceeded")
     if host_budget_prevented_expansion or (queue and len(seen) >= max_hosts):
         termination_reasons.append("host_budget_exhausted")
     if any(entry.get("reason") == "unresolved" for entry in blocked):
