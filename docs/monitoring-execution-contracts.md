@@ -271,3 +271,12 @@ timeout/cancellation. It must not be presented as a bounded resolver. This
 helper fixes family coverage only and remains unbounded. The monitoring
 collector uses the separate typed `EliteDNSResolver.resolve_typed()` path,
 which enforces per-host and collection-wide deadlines.
+
+
+## CI coverage for stacked pull requests
+
+The repository build workflow now listens for pull requests targeting feature
+branches as well as `master`. This is required because this branch targets
+`feat/monitoring-collector-runner` (PR #148), not the default branch. The
+full build matrix must be observed on this PR head before it is considered
+validated; benchmark-only success is not a substitute.
