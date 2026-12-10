@@ -255,3 +255,13 @@ Append a dated section recording:
 - This is a targeted transport/deadline correctness fix; it does not alter RiskScorer, TemporalAssetGraph, anomaly scoring, or evidence-correlation algorithms.
 - Validation status at this checkpoint: the previous workflow run #694 attempt 2 is still in progress on the **older** head `8e55907816777fee2aa5d33124618a7a133a912a`; it does not validate the new fix. No workflow run for the new fix commit was visible at the time of this update. Keep PR #149 unmerged and do not mark the fix validated until a fresh CI run on `5df9eb595286549b2cd24d13cea7df0057b41936` passes, especially the deadline test and the complete Linux/Windows pytest suites.
 - Next action: allow the older run to finish; then poll for a new run on the fix commit. If no run is created, explicitly retrigger CI after the prior run is complete. Confirm both platform pytest suites and the remaining benchmark/smoke stages before changing this checkpoint to a final validation record.
+
+
+### 2026-12-10 — PR #149 bounded DNS attempt deadline CI checkpoint (PENDING)
+- Confirmed PR #149 remains open, draft, unmerged, and currently reports mergeable. Its head is `5df9eb595286549b2cd24d13cea7df0057b41936`; base remains `feat/monitoring-collector-runner`.
+- The new full CI/CD workflow run for the fix commit is run #696 (`48670156703`), currently `pending`. Its jobs have not started yet.
+- The preceding run #694 (`48646700502`) remains `in_progress` on the older commit `8e55907816777fee2aa5d33124618a7a133a912a`. In attempt 2, Ubuntu is still in the pytest step; Windows build-and-test was cancelled. This older run does not validate the deadline fix. The old Ubuntu job log endpoint returned BlobNotFound, so no further log conclusion is available.
+- The base workflow concurrency policy is confirmed as `cancel-in-progress: false`; therefore the queued run #696 may be waiting for the prior run in the same workflow/ref concurrency group. Do not claim the new CI has started until jobs appear.
+- SQLite Persistence Baseline run `48670156711` and SQLite Alert Index A-B Benchmark run `48670156675` for the new head both completed successfully. These do not substitute for the full Linux/Windows test matrix.
+- No merge, rebase, or algorithm change was performed. RiskScorer, TemporalAssetGraph, Anomaly Engine, and Evidence Correlation remain untouched.
+- Next: poll run #694 until it completes, then inspect run #696 jobs and steps. Require successful Linux and Windows pytest, benchmark/report preservation, smoke test, CMD launcher, and native-wheel verification on the new head before calling PR #149 validated. Keep it draft and unmerged until then.
