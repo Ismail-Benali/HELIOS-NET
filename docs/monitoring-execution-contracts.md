@@ -280,3 +280,6 @@ branches as well as `master`. This is required because this branch targets
 `feat/monitoring-collector-runner` (PR #148), not the default branch. The
 full build matrix must be observed on this PR head before it is considered
 validated; benchmark-only success is not a substitute.
+
+
+CI revalidation: rerun the complete Python, native build, Linux and Windows checks after the resolver and strict-typing corrections. Do not treat the earlier cancelled pipeline as a pass.
