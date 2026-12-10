@@ -22,9 +22,7 @@ def test_resolve_host_requests_both_families_and_deduplicates(monkeypatch):
         "192.0.2.10",
         "2001:db8::10",
     ]
-    assert calls == [
-        ("dual.example.test", None, socket.AF_UNSPEC, socket.SOCK_STREAM)
-    ]
+    assert calls == [("dual.example.test", None, socket.AF_UNSPEC, socket.SOCK_STREAM)]
 
 
 def test_resolve_host_returns_empty_on_system_resolver_error(monkeypatch):
