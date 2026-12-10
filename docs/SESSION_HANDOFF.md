@@ -234,3 +234,14 @@ Append a dated section recording:
 - Latest PR head at handoff: `9b7c50d2e37414d7bba67f3e1128919cba3a74c2`. Fresh CI is now being scheduled: full CI/CD Build Pipeline `48617960329` pending; SQLite baseline `48617960287` and alert-index A-B `48617960686` in progress. No job failures reported at last poll. Await full Linux/Windows pytest results before declaring the PR fixed/green.
 - The base workflow concurrency safeguard `cancel-in-progress: false` is present on `feat/monitoring-collector-runner` at `9d758cfaeb84c8f2bdb096208416ebacce4021c4`.
 - PR #149 remains draft and unmerged. Conditional verification is still contract-only; a real child-task scheduler/independent verifier and parent adjudication are not yet implemented. No RiskScorer or TemporalAssetGraph algorithm changes.
+
+
+### 2026-12-10 — PR #149 CI rerun checkpoint (PENDING; not a final validation)
+- Rechecked PR #149 head `8e55907816777fee2aa5d33124618a7a133a912a` and workflow run #694 (`48646700502`).
+- Attempt 1 completed with conclusion `cancelled`, not `failure`. Both Ubuntu and Windows `build-and-test` jobs reached `Pytest Test Suite` and were cancelled there; no pytest pass/fail result was produced. Subsequent benchmark and smoke steps were skipped. Both native-wheel jobs succeeded (Windows job `149537120711`, Ubuntu job `149537121065`). Before pytest, Bandit, strict Mypy, Go checks, Rust Clippy, polyglot/core tests, C core contract and FFI checks passed where applicable; Linux ASan/UBSan passed.
+- A retry was initiated. Attempt 2 is currently `in_progress`; Ubuntu build-and-test job `149586057484` is running. Windows build-and-test job `149586059427` is still `cancelled`. Both native-wheel jobs in attempt 2 succeeded (Windows `149586060559`, Ubuntu `149586123679`).
+- Attempting to rerun the Windows job while the containing workflow is active returned GitHub HTTP 403 (`The workflow run containing this job is already running`). Do not retry until attempt 2 reaches `completed`; then rerun the cancelled Windows job if GitHub permits.
+- Run metadata confirms attempt 2 is attached to the same head SHA and PR #149. The cancellation cause is not established by the available job summaries; do not label it a test failure or claim that the workflow is green.
+- Current PR states: #147 open, non-draft, `mergeable=false`; #148 open, non-draft, `mergeable=true` but stacked on #147; #149 open, draft, `mergeable=true`, stacked on #148. No PR merged.
+- No changes to RiskScorer, TemporalAssetGraph, Anomaly Engine, or Evidence Correlation algorithms.
+- Next action: poll run #694 attempt 2. When the run completes, inspect all jobs and step conclusions; rerun Windows build-and-test if it remains cancelled. Only after both platform test suites and required benchmark/smoke stages finish successfully should this checkpoint be replaced/extended with final CI results and the PR dependency review.
