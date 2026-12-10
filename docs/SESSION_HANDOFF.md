@@ -154,3 +154,18 @@ Append a dated section recording:
 - PR #149 head remains `24ab6480c282dcf6979fb0172b2ad92622a195aa`; its full CI pipeline was still in progress, while SQLite Persistence Baseline and SQLite Alert Index A-B Benchmark had completed successfully.
 - PR #148's full pipeline remains green at its recorded head `222f2840fd1710414d708c1c6049cbe71a7444d8`.
 - Current blocker: do not advance to merge until fresh #147 full CI and #149 full CI are complete and green. If Mypy or tests still fail, fix only typing/integration defects and update this handoff.
+
+
+### 2026-12-10 — latest continuation: CI trigger root cause and resolver repair
+- Diagnosed why PR #147 had no new Actions runs after head synchronization: GitHub evaluates `pull_request` workflow filters from the PR base branch, and **master still had `branches: [ master ]`**. Earlier edits on feature branches were insufficient for PR #147.
+- Corrected the authoritative workflow on master: `.github/workflows/build.yml` now uses `pull_request.branches: [ '**' ]`, while push remains scoped to master. Commit: `ce85ef59650cc0372850611d7643fa743c6fe55e`.
+- Corrected the shared resolver on master in `modules/discovery/assets.py`, commit `cd6dc7822d4563dcab55ffec161e7f5630fdd483`: reject blank hostnames, use AF_UNSPEC, normalize/deduplicate IPv4/IPv6 with ipaddress, and use a non-optional local resolver adapter throughout discovery and redirect handling. This also resolves the Ruff unused-import issue and the Mypy optional-resolver errors seen in the previous PR #147 run.
+- Synchronized PR #147 head with documentation-only commits `c270b41fd995262ef0d893f8987eddd7bbc8df52` and `a2503c958da0adcab1ad030711d23dfbc25c0b50`; PR #149 with `b9882d61cab922d4712960a818866f48dbfdb180`. No algorithm changes.
+- **Fresh CI is now running**:
+  - PR #147 head `a2503c958da0adcab1ad030711d23dfbc25c0b50`: full pipeline queued/in progress; Temporal profile and SQLite baseline running; lint/coverage/security/docker queued.
+  - PR #149 head `b9882d61cab922d4712960a818866f48dbfdb180`: full pipeline and both SQLite checks running.
+  - PR #148 head `222f2840fd1710414d708c1c6049cbe71a7444d8`: previous full pipeline green.
+- Previous PR #147 run at head `ea3efd4487187fbb95b1c2e17bd80c391e8a2db3` had Ruff F401 for the then-unused ipaddress import, strict Mypy errors from calling/passing optional `resolve`, and four end-to-end coverage failures (1342 passed). Those results are superseded by the new run but remain a regression signal; inspect any repeat failures from the fresh logs.
+- PR #149's earlier full run was cancelled, not passed. Its current head has been updated to retrigger the full matrix.
+- No PR merged. RiskScorer, TemporalAssetGraph, anomaly and correlation algorithms remain untouched.
+- Next action: poll fresh PR #147 and #149 runs to completion; inspect and repair any remaining test failures, especially the end-to-end campaign CLI case; update this handoff with exact results before integration/merge decisions.
