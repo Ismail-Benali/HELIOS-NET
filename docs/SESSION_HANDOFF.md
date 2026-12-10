@@ -147,3 +147,10 @@ Append a dated section recording:
 - PR #147's earlier run remains failed because it predates the master fix. Re-poll for a new run or push a no-op/documentation synchronization to its head only if GitHub does not reevaluate after base update.
 - No PR merged. No RiskScorer, TemporalAssetGraph, anomaly or correlation algorithm changed.
 - Next action: wait for PR #149 CI and SQLite baseline; then trigger/confirm fresh PR #147 full CI against updated master, inspect any remaining errors, and only then proceed to integration review of #147 → #148 → #149.
+
+
+### 2026-12-10 — follow-up validation checkpoint
+- Synchronized PR #147 head with a documentation-only commit `ea3efd4487187fbb95b1c2e17bd80c391e8a2db3` so GitHub can re-evaluate the PR against the corrected master discovery resolver. At the immediate poll no run had appeared yet; check again next session/poll.
+- PR #149 head remains `24ab6480c282dcf6979fb0172b2ad92622a195aa`; its full CI pipeline was still in progress, while SQLite Persistence Baseline and SQLite Alert Index A-B Benchmark had completed successfully.
+- PR #148's full pipeline remains green at its recorded head `222f2840fd1710414d708c1c6049cbe71a7444d8`.
+- Current blocker: do not advance to merge until fresh #147 full CI and #149 full CI are complete and green. If Mypy or tests still fail, fix only typing/integration defects and update this handoff.
