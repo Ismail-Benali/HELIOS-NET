@@ -120,3 +120,12 @@ Append a dated section recording:
 - remaining risks or blockers;
 - next single action;
 - whether Ismail approval is required before any algorithm change.
+
+
+### 2026-12-10 — first implementation pass (continued)
+- The PR trigger change is active: after pushes, #147 and #148 each show the full HELIOS-NET CI/CD Build Pipeline queued/in progress; #149 also shows the full pipeline queued after a documentation-only head synchronization commit.
+- Current observed PR state: #147 open, #148 open, #149 open draft. Do not infer merge readiness from mergeable flags while GitHub recalculates.
+- A Lint run associated with the queried #147 head reported Ruff formatting failure at `tests/test_discovery_resolve_host.py:25`. The path is not in the changed-file lists for #147, #148 or #149, and a direct fetch on the known PR branches did not resolve it. Treat this as an unresolved checkout/ref association; inspect the exact run's checked-out SHA/PR merge ref before editing. Do not create a guessed replacement file.
+- The PR #147 full pipeline, #148 full pipeline, and #149 full pipeline are not yet confirmed green. Latest observed statuses include jobs queued/in progress and the above Lint failure.
+- No algorithm was changed. No PR was merged.
+- Next action: identify the exact commit/ref checked out by the failing Ruff job, resolve the formatting issue only if it belongs to the active PR diff, then wait for all three full CI pipelines and review their results.
