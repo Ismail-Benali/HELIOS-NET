@@ -297,3 +297,11 @@ Append a dated section recording:
 - PR #149 remains draft and unmerged. Do not infer success from the wheel jobs or SQLite checks. Require the full Linux/Windows pytest suites, benchmark/report, smoke, CMD launcher, and native-wheel checks to pass on the latest head.
 - No RiskScorer, TemporalAssetGraph, Anomaly Engine, or Evidence Correlation algorithm changes. No PR merged.
 - Next action: poll full run #700 and inspect pytest results; then poll #701 on latest head `0414d77...` to confirm the monitoring lifecycle fix and complete full validation. Keep #149 draft until the latest full matrix is green.
+
+
+### 2026-12-10 — PR #149 validation poll after corrective commits
+- Full run #700 (`48673263354`) is still `in_progress` on `bb7381b1aa58c81cbea725bd4dba9aae0883e8a7`. Ubuntu has passed dependency installation, Bandit, strict Mypy, Go vet/tests/race/format and Rust Clippy; it is in the polyglot build/core-test stage. Windows has passed dependency installation, Bandit, strict Mypy, Go vet/tests/format; Rust Clippy is in progress. Both native-wheel jobs succeeded. Pytest has not started at this poll.
+- Full run #701 (`48673276021`) remains `pending` on latest head `0414d77d0a98e9b69e99b214dbd21607e396f419`, queued behind run #700 on the same PR concurrency group.
+- SQLite Persistence Baseline #187 (`48673276046`) has now completed successfully on latest head `0414d77...`; SQLite Alert Index A-B #75 (`48673276032`) also succeeded.
+- Added a PR #149 validation-poll comment (latest comment ID `7604125353`) with these statuses.
+- No full-matrix success is claimed. Next: inspect pytest and remaining stages in #700, then require the complete matrix on #701 (latest head) before marking PR #149 validated.
