@@ -588,7 +588,7 @@ def discover_assets(
     ):
         raise ValueError("deadline must be a finite monotonic timestamp")
     deadline_state = [False]
-    raw_resolve = resolve or resolve_host
+    raw_resolve = resolve if resolve is not None else resolve_host
     raw_probe = probe or probe_http
     raw_pace = pace
 
