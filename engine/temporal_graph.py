@@ -211,23 +211,9 @@ class TemporalAssetGraph:
             record["history"] = record["history"][-self.max_history_per_subject :]
 
         if complete:
-            for key in sorted(self.subjects):
-                record = self.subjects[key]
-                if key not in current and record["status"] == "present":
-                    record["status"] = "disappeared"
-                    record["disappeared_at"] = stamp
-                    record["disappeared_sequence"] = sequence
-                    cycle_events.append(
-                        _event(
-                            "subject_disappeared",
-                            key,
-                            sequence,
-                            stamp,
-                            "present",
-                            "disappeared",
-                            record["evidence_ids"],
-                        )
-                    )
+            cycle_events.extend(
+                self._reconcile_disappearances(current, sequence=sequence, stamp=stamp)
+            )
 
         cycle_events.sort(
             key=lambda item: (item["kind"], item["subject_key"], item["event_id"])
@@ -256,6 +242,34 @@ class TemporalAssetGraph:
         }
         self._last_result = copy.deepcopy(result)
         return result
+
+    def _reconcile_disappearances(
+        self,
+        current: dict[str, dict[str, Any]],
+        *,
+        sequence: int,
+        stamp: str,
+    ) -> list[dict[str, Any]]:
+        """Mark previously present subjects absent from a complete snapshot."""
+        cycle_events: list[dict[str, Any]] = []
+        for key in sorted(self.subjects):
+            record = self.subjects[key]
+            if key not in current and record["status"] == "present":
+                record["status"] = "disappeared"
+                record["disappeared_at"] = stamp
+                record["disappeared_sequence"] = sequence
+                cycle_events.append(
+                    _event(
+                        "subject_disappeared",
+                        key,
+                        sequence,
+                        stamp,
+                        "present",
+                        "disappeared",
+                        record["evidence_ids"],
+                    )
+                )
+        return cycle_events
 
     def to_dict(self) -> dict[str, Any]:
         """Export a deterministic view of the current temporal projection."""
