@@ -133,3 +133,6 @@ IP normalization/deduplication, empty-host rejection, and a non-optional
 resolver adapter passed through redirect handling. This documentation-only
 commit synchronizes the stacked PR head; no Temporal Graph algorithm or
 benchmark workload was changed.
+
+
+CI revalidation trigger: the shared resolver correction is now on master; rerun the complete matrix against the updated base before merge.
