@@ -27,6 +27,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import http.client
+import ipaddress
 import os
 import re
 import socket
@@ -528,7 +529,6 @@ def discover_assets(
     while every hop stays in scope, and `deep` adds the well-known documents
     that carry ownership signals.
     """
-    resolve = resolve or resolve_host
     probe = probe or probe_http
     depth = max(0, int(depth))
     max_hosts = max(1, int(max_hosts))
