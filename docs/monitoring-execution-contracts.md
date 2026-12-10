@@ -283,3 +283,13 @@ validated; benchmark-only success is not a substitute.
 
 
 CI revalidation: rerun the complete Python, native build, Linux and Windows checks after the resolver and strict-typing corrections. Do not treat the earlier cancelled pipeline as a pass.
+
+
+## CI cancellation follow-up — 2026-12-10
+
+The full CI run `48449933772` completed with conclusion `cancelled`, not `success`.
+Both Ubuntu and Windows jobs passed toolchain setup, Bandit, strict Mypy, Go vet/tests/format, Rust Clippy, polyglot core build, C contract checks, and FFI checks; each was cancelled at the `Pytest Test Suite` step. Both native wheel jobs completed successfully. This does not establish that the PR's Python tests pass.
+
+A job-level retry was attempted after the run appeared completed, but GitHub returned HTTP 403 claiming the containing workflow run was still running. A new PR synchronize event is therefore required to obtain a clean full validation run. Do not downgrade or skip pytest to make the check green.
+
+The compatibility resolver migration remains open: `EliteDNSResolver.resolve()` must be moved to the same bounded/cancellable transport as `resolve_typed()`, while preserving its existing list-returning API and tests. Do not make the monitoring collector depend on the legacy method.
