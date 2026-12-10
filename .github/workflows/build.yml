@@ -4,7 +4,8 @@ on:
   push:
     branches: [ master ]
   pull_request:
-    branches: [ master ]
+    # Include stacked PRs whose base is another active feature branch.
+    branches: [ '**' ]
 
 permissions:
   contents: read
