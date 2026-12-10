@@ -129,3 +129,21 @@ Append a dated section recording:
 - The PR #147 full pipeline, #148 full pipeline, and #149 full pipeline are not yet confirmed green. Latest observed statuses include jobs queued/in progress and the above Lint failure.
 - No algorithm was changed. No PR was merged.
 - Next action: identify the exact commit/ref checked out by the failing Ruff job, resolve the formatting issue only if it belongs to the active PR diff, then wait for all three full CI pipelines and review their results.
+
+
+### 2026-12-10 — CI failure diagnosis and fixes
+- Polled full PR CI after enabling stacked-branch pull_request triggers.
+- **PR #148:** full HELIOS-NET CI/CD Build Pipeline completed successfully; Linux and Windows build/test jobs and native wheel jobs passed.
+- **PR #147:** full pipeline failed in Python tests on Linux and Windows (2 failures, 1344 passed): the dual-stack resolver regression expected AF_UNSPEC but the checked-out base implementation still used AF_INET; blank hostnames were not rejected. Ruff format also failed for the test assertion formatting. Coverage failed as a consequence of test failures. Security, SQLite persistence baseline, Docker and temporal reconciliation profile passed.
+- Root cause: regression tests were already on master while `modules/discovery/assets.py` still had the old IPv4-only implementation. Fixed the shared master implementation in commit `18288edcd67132865dd3cdb311c80937ac097cd8`: imported `ipaddress`, removed the redundant resolver assignment that shadowed the intended default, and made optional resolver selection explicit. This addresses both AF_UNSPEC and whitespace-only hostnames using the existing validation in the helper.
+- **PR #149 Mypy failures diagnosed:** missing `ipaddress` import; truthy-function warning from optional resolver selection; TTL `object` narrowing; and an inferred callback type too narrow for the legacy list-or-typed DNS result.
+- Applied fixes on PR #149 branch:
+  - `1c1e634bb54189c483f16533faaad3deb004df8c` — import ipaddress and remove shadowed resolver default.
+  - `89839f8f68da18fab820891774d985e5ede8176a` — narrow TTL values before use.
+  - `06291aeed1ddc0a75a641a6e7c7c41307cebe16f` — explicitly type the resolver adapter union.
+  - `24ab6480c282dcf6979fb0172b2ad92622a195aa` — explicit None check for optional resolver.
+- The earlier Ruff formatting correction was committed on PR #149 before the latest run.
+- **PR #149 latest full pipeline** at head `24ab6480c282dcf6979fb0172b2ad92622a195aa` was still in progress at last poll; SQLite persistence baseline was also in progress; SQLite A-B benchmark passed. Do not report full CI green until completion.
+- PR #147's earlier run remains failed because it predates the master fix. Re-poll for a new run or push a no-op/documentation synchronization to its head only if GitHub does not reevaluate after base update.
+- No PR merged. No RiskScorer, TemporalAssetGraph, anomaly or correlation algorithm changed.
+- Next action: wait for PR #149 CI and SQLite baseline; then trigger/confirm fresh PR #147 full CI against updated master, inspect any remaining errors, and only then proceed to integration review of #147 → #148 → #149.
