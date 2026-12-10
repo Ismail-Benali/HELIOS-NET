@@ -12,7 +12,9 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Do not cancel a full cross-platform validation run when another run for
+  # the same PR/ref is queued; partial cancelled matrices are not validation.
+  cancel-in-progress: false
 
 jobs:
   build-and-test:
