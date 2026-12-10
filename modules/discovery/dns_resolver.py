@@ -734,24 +734,44 @@ class EliteDNSResolver:
         return []
 
     async def resolve(self, domain: str, qtype: int = 1) -> list[str]:
-        cache_key = f"{domain.lower().rstrip('.')}:{qtype}"
-        now = time.time()
-        if cache_key in self._cache:
-            exp, cached_ips = self._cache[cache_key]
-            if now < exp:
-                return cached_ips
+        """Resolve one record family using the bounded, cancellable DNS transport.
 
-        query = self._build_edns_query(domain, qtype)
+        The list-returning API is retained for legacy callers. New monitoring
+        code should use :meth:`resolve_typed` to preserve negative and partial
+        outcomes, TTL, provenance, and per-family status.
+        """
+        if qtype not in (1, 28):
+            raise ValueError("qtype must be A (1) or AAAA (28)")
+        normalized = domain.strip().lower().rstrip(".") if isinstance(domain, str) else ""
+        try:
+            normalized = normalized.encode("idna").decode("ascii")
+        except UnicodeError:
+            return []
+        labels = normalized.split(".") if normalized else []
+        if (
+            not normalized
+            or len(normalized) > 253
+            or any(not label or len(label) > 63 for label in labels)
+        ):
+            return []
 
-        # Try rotating through nameservers when the first one fails. Only a
-        # validated positive answer enters the cache; malformed or unsolicited
-        # responses are treated as failed attempts, not successful lookups.
-        ips: list[str] = []
-        for ns in self.nameservers:
-            ips = await asyncio.to_thread(self._query_sync, ns, query, domain, qtype)
-            if ips:
-                break
+        cache_key = f"{normalized}:{qtype}"
+        wall_now = time.time()
+        cached = self._cache.get(cache_key)
+        if cached is not None:
+            expires_at, cached_addresses = cached
+            if wall_now < expires_at:
+                return list(cached_addresses)
 
-        if ips:
-            self._cache[cache_key] = (now + 120, ips)
-        return ips
+        started = time.monotonic()
+        deadline = started + self.timeout
+        family_result, _retries = await self._resolve_family_bounded(
+            normalized, qtype, deadline=deadline, clock=time.monotonic
+        )
+        addresses = list(family_result.addresses)
+        if family_result.outcome is DNSOutcome.RESOLVED and addresses:
+            ttl = family_result.ttl_seconds
+            cache_ttl = min(300, max(1, ttl if ttl is not None else 120))
+            self._cache[cache_key] = (wall_now + cache_ttl, addresses)
+            return addresses
+        return []
