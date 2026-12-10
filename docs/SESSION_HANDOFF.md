@@ -104,7 +104,14 @@ For the integrated system, collect at least:
 - Audited the live repository, README, build workflow and PR dependency chain #147 → #148 → #149.
 - Recorded collaboration constraints, especially no autonomous algorithm changes.
 - Identified that `.github/workflows/build.yml` limits pull_request events to base branch `master`, so stacked PRs need workflow coverage on their actual base branches.
-- Next action: update the workflow on #147's and #148's head branches to run pull_request checks for all base branches; then verify the resulting Actions runs. Do not merge any PR.
+- Completed persistent handoff: commit `a57fe673ec6bdd381f804aa0708ccffc2e8442fc`.
+- Added README entry point: commit `ba3963d630263a6a987eade659c46edc84e778a4`.
+- Expanded pull_request trigger to all base branches on #147's base branch (`perf/temporal-active-subject-index`): commit `968566b734ffc2b9bc3aba2b240e2fd16626d917`.
+- Expanded pull_request trigger to all base branches on #148's base branch (`feat/monitoring-collector-runner`): commit `222f2840fd1710414d708c1c6049cbe71a7444d8`.
+- Added a documentation-only synchronization commit to #149 so GitHub reevaluates its PR checks: `c4a73663292242e9e0080b1edcbe516864a2212f`.
+- Verification immediately after the workflow changes: #147 had 7 runs queued/in progress; #148 had 2 runs queued; #149 still showed only its older benchmark and SQLite runs, so a new full run on #149 remains to be confirmed.
+- No PR was merged, no algorithm was changed, and no new algorithm proposal was implemented.
+- Next action: poll CI for #147/#148/#149, inspect failures, and fix only integration/CI defects without changing scoring, graph, anomaly, or correlation algorithms.
 
 ### Update template for future sessions
 Append a dated section recording:
