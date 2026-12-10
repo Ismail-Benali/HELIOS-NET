@@ -181,3 +181,14 @@ Append a dated section recording:
 - PR #148 remains open with its recorded full CI pipeline successful at head `222f2840fd1710414d708c1c6049cbe71a7444d8`.
 - No PR merged. No algorithm changes.
 - Next action: poll PR #147 fresh head `92a4f967...` for a new Lint run and confirm Ruff passes; poll PR #149 run `48449933772` to completion and inspect any failures. Only after all checks are green, review the stacked PR diffs and dependency order before merge.
+
+
+### 2026-12-10 — continuation checkpoint (14:23 UTC)
+- Re-polled PRs #147–#149.
+- PR #148 remains open and non-draft; its recorded full CI pipeline and SQLite persistence baseline both succeeded at head `222f2840fd1710414d708c1c6049cbe71a7444d8`.
+- PR #147 remains open and non-draft. Its latest head is now `2bdfface68f9bf2a7d43ba1a288fdc828d7cfb8e` after a documentation-only synchronization commit intended to trigger fresh CI following the Ruff correction on master. The commit has **no workflow run associated with it yet**. Do not infer success. The master workflow currently has `pull_request.branches: [ '**' ]`.
+- PR #149 remains open draft. Its full pipeline run `48449933772` is still in progress: Ubuntu build-and-test is running; Windows build-and-test is cancelled; both native wheel jobs succeeded. SQLite persistence baseline and alert-index A-B benchmark succeeded.
+- Attempted to re-run the cancelled Windows job `148823251804` from the earlier run; GitHub returned 403 saying the containing workflow run is already running. Do not retry until that run completes or GitHub reports it finished.
+- The PR #147 Ruff correction was made on master in commit `8d1690eed6fa9b19b9888c7338d5f54daaf8aa9f`; PR #147 was synchronized with `2bdfface68f9bf2a7d43ba1a288fdc828d7cfb8e`.
+- No PR merged. No algorithm changes.
+- Next action: inspect why no PR event run was created for #147 after the new head (verify Actions enabled, workflow file recognized, and PR base/head refs); wait for PR #149 Ubuntu job to finish, then retry the cancelled Windows job only after the containing run is complete. Do not proceed to merge until full matrices are green.
