@@ -427,6 +427,12 @@ no longer in the tree; [CHANGELOG.md](CHANGELOG.md) records what changed.
 
 ---
 
+## Development Continuity
+
+The current engineering status, PR dependency order, safety constraints, open risks, and next-session instructions are maintained in [docs/SESSION_HANDOFF.md](docs/SESSION_HANDOFF.md). Read this handoff before continuing development in a new session.
+
+---
+
 ## License
 
 HELIOS-NET is licensed under the **GNU Affero General Public License v3.0
