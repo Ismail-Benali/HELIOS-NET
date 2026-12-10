@@ -1,0 +1,229 @@
+"""Offline integration tests for the explicit monitoring worker."""
+
+from __future__ import annotations
+
+import pytest
+
+from core.scope import ScopeEnforcer
+from engine.graph.model import Evidence, TypedAssetGraph
+from engine.monitoring import build_snapshot, compare_snapshots
+from engine.monitoring_runs import MonitoringRunQueue
+from engine.monitoring_store import MonitoringStore
+from engine.monitoring_worker import run_next_monitoring_cycle
+
+
+def _scope() -> ScopeEnforcer:
+    return ScopeEnforcer(
+        allowed_cidrs=["10.0.0.0/8"],
+        allowed_domains=["example.test"],
+        ports=[80, 443],
+    )
+
+
+def _baseline(store: MonitoringStore) -> dict:
+    graph = TypedAssetGraph()
+    host_id = graph.add_asset("host", "app.example.test")
+    service_id = graph.add_asset(
+        "service",
+        "tcp/443/https",
+        evidence=Evidence(
+            source="fixture",
+            observed_at="2026-01-01T00:00:00Z",
+            reference="fixture:baseline-service",
+            attributes={"open": True},
+        ),
+    )
+    graph.add_relationship(host_id, service_id, "hosts_service")
+    snapshot = build_snapshot(
+        monitoring_id="lab-monitor-01",
+        sequence=1,
+        observed_at="2026-01-01T00:00:00Z",
+        target="app.example.test",
+        graph=graph,
+        scope=_scope(),
+    )
+    store.create_baseline(snapshot, scope=_scope())
+    return snapshot
+
+
+def _enqueue_and_lease(
+    store: MonitoringStore, *, seconds: int = 30, max_requests: int = 10
+):
+    queue = MonitoringRunQueue(store)
+    queued = queue.enqueue(
+        "lab-monitor-01",
+        "operator:one-shot:1",
+        {
+            "target": "app.example.test",
+            "max_hosts": 10,
+            "max_requests": max_requests,
+            "web_ports": [80],
+        },
+        now_epoch=1767225600,
+    )
+    lease = store.acquire_lease(
+        "lab-monitor-01",
+        "operator-a",
+        now_epoch=1767225601,
+        lease_seconds=seconds,
+    )
+    assert lease["acquired"] is True
+    return queue, queued, lease
+
+
+def test_complete_one_shot_run_commits_snapshot_and_finishes(tmp_path):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue, queued, lease = _enqueue_and_lease(store)
+
+    result = run_next_monitoring_cycle(
+        queue=queue,
+        monitoring_id="lab-monitor-01",
+        owner_id="operator-a",
+        lease_token=lease["lease_token"],
+        scope=_scope(),
+        now_epoch=1767225602,
+        resolve=lambda name: ["10.0.0.5"],
+        probe=lambda *args, **kwargs: {"open": False},
+        pace=lambda: None,
+        observed_at="2026-01-01T00:00:03Z",
+    )
+
+    assert result is not None
+    assert result["run"]["run_id"] == queued["run_id"]
+    assert result["run"]["state"] == "succeeded"
+    assert result["run"]["outcome"]["removals_actionable"] is True
+    assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 2
+    assert store.load_snapshot("lab-monitor-01", 2)["target"] == "app.example.test"
+
+
+def test_partial_collection_finishes_without_committing_or_removing_assets(tmp_path):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue, queued, lease = _enqueue_and_lease(store, max_requests=1)
+
+    result = run_next_monitoring_cycle(
+        queue=queue,
+        monitoring_id="lab-monitor-01",
+        owner_id="operator-a",
+        lease_token=lease["lease_token"],
+        scope=_scope(),
+        now_epoch=1767225602,
+        resolve=lambda name: ["10.0.0.5"],
+        probe=lambda *args, **kwargs: {
+            "open": True,
+            "scheme": "http",
+            "status": 200,
+        },
+        pace=lambda: None,
+        observed_at="2026-01-01T00:00:03Z",
+    )
+
+    assert result is not None
+    assert result["run_id"] == queued["run_id"]
+    assert result["state"] == "partial"
+    assert result["outcome"]["completeness"] == "partial"
+    assert result["outcome"]["removals_actionable"] is False
+    assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 1
+
+
+def test_recovery_reuses_staged_candidate_without_recollecting(tmp_path):
+    store = MonitoringStore(tmp_path)
+    previous = _baseline(store)
+    queue, queued, first_lease = _enqueue_and_lease(store, seconds=3)
+    graph = TypedAssetGraph()
+    graph.add_asset("host", "app.example.test")
+    graph.add_asset("ip", "10.0.0.5")
+    snapshot = build_snapshot(
+        monitoring_id="lab-monitor-01",
+        sequence=2,
+        observed_at="2026-01-01T00:00:03Z",
+        target="app.example.test",
+        graph=graph,
+        scope=_scope(),
+    )
+    diff = compare_snapshots(previous, snapshot, scope=_scope())
+    claimed = queue.claim_next(
+        "lab-monitor-01",
+        "operator-a",
+        first_lease["lease_token"],
+        now_epoch=1767225602,
+    )
+    assert claimed is not None
+    queue.stage_candidate(
+        queued["run_id"],
+        "lab-monitor-01",
+        "operator-a",
+        first_lease["lease_token"],
+        {"complete": True, "snapshot": snapshot, "diff": diff},
+        now_epoch=1767225602,
+    )
+    queue.update_progress(
+        queued["run_id"],
+        "lab-monitor-01",
+        "operator-a",
+        first_lease["lease_token"],
+        ["preflight", "discovery", "normalization", "analysis"],
+        {"analysis_complete": True},
+        now_epoch=1767225602,
+    )
+
+    second_lease = store.acquire_lease(
+        "lab-monitor-01",
+        "operator-b",
+        now_epoch=1767225605,
+        lease_seconds=30,
+    )
+    assert second_lease["acquired"] is True
+
+    def unexpected_collection(**kwargs):
+        pytest.fail("a staged candidate must be reused instead of recollected")
+
+    result = run_next_monitoring_cycle(
+        queue=queue,
+        monitoring_id="lab-monitor-01",
+        owner_id="operator-b",
+        lease_token=second_lease["lease_token"],
+        scope=_scope(),
+        now_epoch=1767225606,
+        collector=unexpected_collection,
+    )
+
+    assert result is not None
+    assert result["run"]["state"] == "succeeded"
+    assert result["run"]["run_id"] == queued["run_id"]
+    assert result["cycle"]["already_committed"] is False
+    assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 2
+
+
+def test_scope_mismatch_fails_before_invoking_collector(tmp_path):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue, queued, lease = _enqueue_and_lease(store)
+    calls: list[str] = []
+
+    def collector(**kwargs):
+        calls.append("called")
+        raise AssertionError("collector must not run under a mismatched scope")
+
+    mismatched_scope = ScopeEnforcer(
+        allowed_cidrs=["10.0.0.0/8"],
+        allowed_domains=["other.example"],
+        ports=[80, 443],
+    )
+    result = run_next_monitoring_cycle(
+        queue=queue,
+        monitoring_id="lab-monitor-01",
+        owner_id="operator-a",
+        lease_token=lease["lease_token"],
+        scope=mismatched_scope,
+        now_epoch=1767225602,
+        collector=collector,
+    )
+
+    assert calls == []
+    assert result is not None
+    assert result["run_id"] == queued["run_id"]
+    assert result["state"] == "failed"
+    assert result["outcome"]["removals_actionable"] is False
+    assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 1
