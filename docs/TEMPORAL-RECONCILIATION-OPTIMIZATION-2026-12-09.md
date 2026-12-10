@@ -136,3 +136,6 @@ benchmark workload was changed.
 
 
 CI revalidation trigger: the shared resolver correction is now on master; rerun the complete matrix against the updated base before merge.
+
+
+CI follow-up: Ruff formatting on the shared dual-stack resolver regression test was corrected on master in commit `8d1690eed6fa9b19b9888c7338d5f54daaf8aa9f`. Re-run the full PR matrix against the updated base.
