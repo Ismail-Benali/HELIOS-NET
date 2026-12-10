@@ -92,17 +92,23 @@ class _Target:
 
 
 def resolve_host(name: str, timeout: float = 3.0) -> list[str]:
-    """Returns unique A records for `name`, or an empty list on failure."""
+    """Returns unique IPv4 and IPv6 addresses for `name`, or [] on failure."""
+    normalized = name.strip()
+    if not normalized:
+        return []
     try:
         infos = socket.getaddrinfo(
-            name, None, family=socket.AF_INET, type=socket.SOCK_STREAM
+            normalized, None, family=socket.AF_UNSPEC, type=socket.SOCK_STREAM
         )
     except OSError:
         return []
-    seen: set[str] = set()
     addresses: list[str] = []
+    seen: set[str] = set()
     for info in infos:
-        address = str(info[4][0])
+        try:
+            address = str(ipaddress.ip_address(info[4][0]))
+        except ValueError:
+            continue
         if address not in seen:
             seen.add(address)
             addresses.append(address)
@@ -529,6 +535,7 @@ def discover_assets(
     while every hop stays in scope, and `deep` adds the well-known documents
     that carry ownership signals.
     """
+    resolver: Resolver = resolve if resolve is not None else resolve_host
     probe = probe or probe_http
     depth = max(0, int(depth))
     max_hosts = max(1, int(max_hosts))
@@ -567,7 +574,7 @@ def discover_assets(
             blocked.append({"host": name, "reason": "name-outside-scope"})
             continue
 
-        addresses = resolve(name)
+        addresses = resolver(name)
         allowed = [ip for ip in addresses if scope.is_target_allowed(ip)]
         if addresses and not allowed:
             blocked.append(
@@ -612,7 +619,7 @@ def discover_assets(
                         port=port,
                         scheme=str(candidate["scheme"]),
                         probe=probe,
-                        resolve=resolve,
+                        resolve=resolver,
                         timeout=timeout,
                         pace=pace,
                         budget=_budget,
