@@ -293,3 +293,8 @@ Both Ubuntu and Windows jobs passed toolchain setup, Bandit, strict Mypy, Go vet
 A job-level retry was attempted after the run appeared completed, but GitHub returned HTTP 403 claiming the containing workflow run was still running. A new PR synchronize event is therefore required to obtain a clean full validation run. Do not downgrade or skip pytest to make the check green.
 
 The compatibility resolver migration remains open: `EliteDNSResolver.resolve()` must be moved to the same bounded/cancellable transport as `resolve_typed()`, while preserving its existing list-returning API and tests. Do not make the monitoring collector depend on the legacy method.
+
+
+## CI concurrency safeguard — 2026-12-10
+
+The base workflow used `cancel-in-progress: true` for the shared workflow/ref concurrency group. Because this PR is stacked on a feature branch, the full Linux/Windows matrix has repeatedly ended as `cancelled` before pytest completed, without a test failure. The base workflow now sets `cancel-in-progress: false` (commit `9d758cfaeb84c8f2bdb096208416ebacce4021c4`) so an in-flight validation matrix is not discarded by a newer run. A fresh full matrix is still required; this change is a CI reliability safeguard, not proof that tests pass.
