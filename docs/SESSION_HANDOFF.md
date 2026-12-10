@@ -224,3 +224,13 @@ Append a dated section recording:
 - Posted a status comment on PR #149 (comment ID `7596063098`) explaining the mitigation and outstanding validation/features.
 - Still open by design: migrate legacy `EliteDNSResolver.resolve()` from `asyncio.to_thread(_query_sync)` to bounded/cancellable transport while preserving its list API; implement conditional child scheduling/evidence comparison/parent aggregation; define resource budgets. No analysis algorithms changed and no PR merged.
 - Next: poll run `48614948560` to completion, inspect pytest failures if any, then implement/test the legacy resolver migration separately. Keep PR #149 draft until the full matrix is green and remaining PR scope is reviewed.
+
+
+### 2026-12-10 — PR #149 legacy DNS resolver implementation
+- Implemented the missing compatibility migration in `modules/discovery/dns_resolver.py`: legacy async `EliteDNSResolver.resolve(domain, qtype)` now delegates to `_resolve_family_bounded()` instead of `asyncio.to_thread(_query_sync, ...)`. The existing list-returning API is preserved; only A/AAAA types are accepted; hostname normalization is applied; only positive validated answers are cached, with TTL capped at 300 seconds.
+- Added offline regression coverage in `tests/test_dns_resolver.py` for bounded-transport delegation, list API compatibility, negative NXDOMAIN behavior (not cached), and unsupported query types.
+- Updated `docs/monitoring-execution-contracts.md` to document the migration and compatibility boundary.
+- Implementation commit: `ce3e7036573aa417e67f1a497ea2ce8de740e310`; tests commit: `b870c41afbca0765c47858c4dec35b09dbb71379`; docs commit: `9b7c50d2e37414d7bba67f3e1128919cba3a74c2`.
+- Latest PR head at handoff: `9b7c50d2e37414d7bba67f3e1128919cba3a74c2`. Fresh CI is now being scheduled: full CI/CD Build Pipeline `48617960329` pending; SQLite baseline `48617960287` and alert-index A-B `48617960686` in progress. No job failures reported at last poll. Await full Linux/Windows pytest results before declaring the PR fixed/green.
+- The base workflow concurrency safeguard `cancel-in-progress: false` is present on `feat/monitoring-collector-runner` at `9d758cfaeb84c8f2bdb096208416ebacce4021c4`.
+- PR #149 remains draft and unmerged. Conditional verification is still contract-only; a real child-task scheduler/independent verifier and parent adjudication are not yet implemented. No RiskScorer or TemporalAssetGraph algorithm changes.
