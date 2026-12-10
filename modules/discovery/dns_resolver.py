@@ -361,8 +361,15 @@ class EliteDNSResolver:
                 attempt_budget = min(per_server_budget, remaining)
                 attempts += 1
                 try:
-                    response = await self._exchange_bounded(
-                        nameserver, query, timeout=attempt_budget
+                    # Enforce the per-attempt budget at this boundary as well as
+                    # inside the socket transport. Injected transports may not
+                    # implement their own timeout, so a stalled exchange must
+                    # never hold the resolver beyond its deadline.
+                    response = await asyncio.wait_for(
+                        self._exchange_bounded(
+                            nameserver, query, timeout=attempt_budget
+                        ),
+                        timeout=attempt_budget,
                     )
                 except asyncio.CancelledError:
                     return (
