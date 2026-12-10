@@ -4,7 +4,8 @@ on:
   push:
     branches: [ master ]
   pull_request:
-    branches: [ master ]
+    # Stacked PRs target feature branches; validate every PR base branch.
+    branches: [ '**' ]
 
 permissions:
   contents: read
