@@ -185,6 +185,7 @@ def collect_authorized_assets(
 
         pace = default_pace
 
+    resolver: Callable[[str], list[str] | DNSResolution]
     if resolve is None:
         def resolver(name: str) -> DNSResolution:
             return _resolve_dual_stack(
