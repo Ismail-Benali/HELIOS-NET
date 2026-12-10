@@ -1,0 +1,115 @@
+# HELIOS-NET — Persistent Engineering Handoff
+
+> **Purpose:** This file is the durable source of truth for resuming HELIOS-NET work in any new ChatGPT session. Read it before making repository changes, then verify live GitHub state because PRs, commits, and CI results can change.
+
+**Repository:** https://github.com/Ismail-Benali/HELIOS-NET  
+**Last checkpoint:** 2026-12-10  
+**Default branch:** `master`
+
+## 1. Mandatory collaboration rules
+
+1. Continue from the actual repository state; do not restart the project or assume old descriptions still match the tree.
+2. **Do not modify algorithms autonomously.** In particular, do not change RiskScorer, TemporalAssetGraph, anomaly algorithms, ranking/scoring logic, or correlation algorithms unless Ismail explicitly asks or approves a concrete proposal first.
+3. Preserve existing performance baselines and benchmark artifacts. Any proposed optimization must use the same reference workload and report before/after measurements.
+4. Prefer completing and integrating existing components over adding parallel implementations or unnecessary dependencies.
+5. Never claim tests passed unless a workflow or test execution provides evidence. Distinguish implemented, tested, CI-pending, and unverified.
+6. Do not merge PRs, close PRs, change their base, or alter release status without explicit approval.
+7. Keep scope enforcement, authorization boundaries, evidence provenance, immutable staged candidates, lease validation, and fencing intact.
+8. All network collection and verification must remain explicitly authorized and scope-bound. A timeout or partial result must never be interpreted as proof that an asset disappeared.
+9. At the end of each work session, update this file with completed commits, test evidence, open risks, and the exact next action.
+
+## 2. Project direction and language responsibilities
+
+HELIOS-NET is a research-grade, pre-release Attack Surface Management and scanning framework. It is not a stable production release.
+
+Keep the current polyglot division unless measured evidence justifies a reviewed proposal:
+- **Python:** control plane, orchestration, scope enforcement, persistence integration, analysis and reporting.
+- **Go:** concurrent TCP discovery and worker transport.
+- **C:** bounded low-level matching, hashing and batch primitives where native efficiency is justified.
+- **Rust:** memory-safe graph and matching primitives exposed through stable interfaces.
+
+Do not move work into C/Rust/Go merely for language variety. Measure CPU, peak RSS, throughput, queue latency, context switching and cancellation latency first.
+
+## 3. Current PR dependency chain (verify live before acting)
+
+- **PR #147** — `perf(temporal): index active subjects for reconciliation`; head `perf/temporal-active-subject-index`; base `master`. Contains a Temporal reconciliation optimization with recorded before/after benchmarks. This is an existing proposed algorithm change; do not extend or alter its algorithm without explicit approval. Review semantic equivalence and CI evidence.
+- **PR #148** — `feat(monitoring): connect authorized collector to one-shot run queue`; head `feat/monitoring-collector-runner`; base `perf/temporal-active-subject-index`. Implements a scope-bound one-shot collector worker using durable run queue, staged immutable candidates, lease-fenced commit and partial-result safety. It intentionally does not add a scheduler, lease acquisition/renewal or recurring collection.
+- **PR #149** — `Define DNS, dual-stack, and conditional verification contracts`; head `feat/dual-stack-verification-contracts`; base `feat/monitoring-collector-runner`; draft. Extends the existing DNS resolver, typed A/AAAA outcomes, independent family results, bounded deadlines/retries, stale-history separation, and verification contracts.
+
+The intended dependency order is **#147 → #148 → #149**. Validate each branch against its actual base and full CI before considering merge. Do not assume a PR's current state from this checkpoint.
+
+## 4. Engineering findings and required follow-through
+
+### DNS / dual stack
+- Extend the existing `EliteDNSResolver`; do not introduce a parallel resolver stack or redundant DNS dependency.
+- Preserve independent A and AAAA outcomes, normalized current addresses, TTL, response code/error class, elapsed time, resolver provenance and retry metadata.
+- Keep stale historical answers separate from current addresses; never use stale answers as current discovery evidence.
+- A failure or timeout in one family must not erase a successful result in the other.
+- Verify that the typed resolver is the path actually used by discovery and monitoring, not merely an optional side API.
+- Define safe behavior for invocation from an already-running asyncio event loop. Avoid synchronous wrappers that unexpectedly call `asyncio.run()` in a running loop.
+- Test deadline propagation across seeds, DNS retries, pacing, probes and graph ingestion. Cancellation must stop or bound underlying socket I/O, not just cancel an awaiting coroutine.
+- Review resolver privacy: configurable trusted/internal resolvers must be usable, and internal hostnames should not be sent to public resolvers by surprise.
+- The general seed helper was changed to use `AF_UNSPEC` and normalize/deduplicate IPv4/IPv6. Keep its limitation explicit: portable `getaddrinfo()` has no hard per-call cancellation guarantee.
+
+### Monitoring worker / persistence
+- Preserve durable queue semantics, idempotency, immutable staged candidates, crash recovery, and transaction-time lease/fencing validation.
+- Exercise two workers claiming/attempting the same logical task with different observations. A stale worker must not overwrite a newer fenced result.
+- Review lease renewal/expiry behavior, resource budgets, bounded concurrency, credentials lifecycle and retention policies before recurring scheduling is introduced.
+- Partial/incomplete collection must not commit actionable disappearance/removal events.
+
+### Conditional verification / evidence
+- Contracts alone are not a complete execution engine. Implement a bounded, scope-aware verification path only after reviewing its contract and test plan.
+- Distinguish independent sources from repeated observations by the same source.
+- Preserve all original evidence references and timestamps. Conflicting observations must remain visible; do not resolve conflicts by simple majority.
+- Consider GeoDNS, resolver differences, vantage points, address-family differences and time changes before interpreting disagreement.
+- Verification must be bounded, authorized and auditable.
+
+### CI / integration
+- The workflow `.github/workflows/build.yml` currently has a pull_request branch filter limited to `master`. That means stacked PRs targeting PR branches may not run the full pipeline. Fix the workflow on the relevant base branches so PR events are not restricted to master, while keeping push triggers scoped to master.
+- Verify the workflow is present on the base branch used by each PR; GitHub evaluates PR workflows from the base branch.
+- Required checks include Python tests, mypy, Bandit, Go vet/tests/race/format, Rust Clippy, native C/Rust/Go build and health checks, sanitizers, wheel verification, smoke tests and Linux/Windows coverage as defined by the workflow.
+- Do not call a benchmark-only run a full CI pass.
+
+## 5. Agreed work sequence
+
+1. **P0 — persistent handoff and CI coverage:** maintain this file; make full CI trigger on stacked PRs (#148 and #149) by changing the workflow on their relevant base branches; verify workflow runs.
+2. **P0 — PR dependency and integration review:** verify #147, then #148, then #149, including conflicts, changed files, reviews and full CI.
+3. **P1 — DNS integration audit:** confirm typed resolver is the real default path end-to-end; close event-loop, timeout, cancellation, TTL/error propagation and resolver privacy gaps.
+4. **P1 — worker coordination tests:** same task / different data / concurrent workers / expired lease / stale fencing / crash recovery.
+5. **P1 — conditional verification execution:** implement and test the actual third-worker verification flow with provenance-preserving conflict handling.
+6. **P1 — end-to-end scenario:** authorized scope → discovery → evidence collection → anomaly/risk analysis (existing algorithms unchanged) → verification when needed → report.
+7. **P2 — resource governance and measurement:** bounded worker pools, queue backpressure, memory/CPU limits and reproducible benchmarks. Only then evaluate whether a C component is warranted.
+8. **P2 — algorithm review gate:** present measurement-backed proposals to Ismail; wait for explicit approval before changing algorithms.
+
+## 6. Performance and quality evidence to preserve
+
+PR #147 currently records reconciliation reductions for its tested growing workloads:
+- 50 cycles: 21.3%
+- 250 cycles: 64.2%
+- 500 cycles: 79.7%
+
+These are PR-reported measurements, not a universal performance claim. Preserve the exact benchmark workload and compare like-for-like. Keep the stable-workload overhead visible rather than hiding it.
+
+For the integrated system, collect at least:
+- precision, recall and false-positive rate on a reference dataset;
+- DNS family success/error/timeout distributions;
+- end-to-end and per-stage latency (median and p95);
+- throughput and queue wait time;
+- CPU utilization, peak RSS and cancellation latency;
+- partial-run, crash-recovery and stale-worker rejection rates.
+
+## 7. Session completion log
+
+### 2026-12-10 — checkpoint established
+- Audited the live repository, README, build workflow and PR dependency chain #147 → #148 → #149.
+- Recorded collaboration constraints, especially no autonomous algorithm changes.
+- Identified that `.github/workflows/build.yml` limits pull_request events to base branch `master`, so stacked PRs need workflow coverage on their actual base branches.
+- Next action: update the workflow on #147's and #148's head branches to run pull_request checks for all base branches; then verify the resulting Actions runs. Do not merge any PR.
+
+### Update template for future sessions
+Append a dated section recording:
+- commits and files changed;
+- exact tests/workflows and their status (pass/fail/pending/not run);
+- remaining risks or blockers;
+- next single action;
+- whether Ismail approval is required before any algorithm change.
