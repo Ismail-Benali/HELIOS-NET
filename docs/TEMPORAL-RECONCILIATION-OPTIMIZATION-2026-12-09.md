@@ -120,3 +120,16 @@ been corrected on `master` (commit
 synchronizes this stacked PR head so the full CI pipeline can validate against
 the corrected base. No Temporal Graph algorithm or benchmark workload was
 changed by this follow-up.
+
+
+## Discovery CI follow-up — 2026-12-10
+
+The full CI run identified a shared-base discovery defect: `resolve_host`
+queried only AF_INET and accepted whitespace-only hostnames, while the
+discovery caller passed an optional resolver directly and failed strict typing.
+The shared implementation was corrected on master in commit
+`cd6dc7822d4563dcab55ffec161e7f5630fdd483`: AF_UNSPEC dual-stack lookup,
+IP normalization/deduplication, empty-host rejection, and a non-optional
+resolver adapter passed through redirect handling. This documentation-only
+commit synchronizes the stacked PR head; no Temporal Graph algorithm or
+benchmark workload was changed.
