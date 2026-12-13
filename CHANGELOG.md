@@ -92,6 +92,8 @@ actually contains; `helios version` reports the revision with
 
 ### Fixed
 
+- Removed dead `pytest-asyncio` configuration from `pytest.ini`; the plugin is not a dependency and the option only produced an "Unknown config option" warning on every test run.
+- `lint.yml` now runs on pull requests targeting any branch (matching `build.yml`) so stacked PRs are lint-gated before they land on feature branches.
 - `judge` and `report` accept UTF-8 JSON with a byte-order mark, which Windows
   tools commonly write.
 - SARIF exports no longer report a hard-coded tool version; it comes from the
