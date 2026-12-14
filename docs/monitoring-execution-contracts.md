@@ -314,9 +314,9 @@ The legacy `EliteDNSResolver.resolve(domain, qtype)` list-returning API now dele
 Regression tests cover the bounded transport delegation, list API compatibility, negative outcome behavior, and unsupported query types. The migration passed the full Linux/Windows and native-wheel matrix on the final merged head in workflow run [49336546100](https://github.com/Ismail-Benali/HELIOS-NET/actions/runs/49336546100).
 
 
-## Known transport limitation — DNS truncation
+## DNS truncation fallback — merged 2026-12-14
 
-The bounded resolver now retries a UDP response with the DNS TC (truncated) flag over TCP against the same nameserver. The fallback uses DNS two-byte length framing, exact-length reads, strict response validation, explicit socket cleanup, and the remaining portion of the same per-attempt deadline. Offline tests cover fallback selection, fragmented TCP reads, no-fallback behavior, timeout budgeting, and timeout handling. This implementation is proposed in PR #156 and is not part of `master` until that PR passes CI and is merged.
+The bounded resolver now retries a UDP response with the DNS TC (truncated) flag over TCP against the same nameserver. The fallback uses DNS two-byte length framing, exact-length reads, strict response validation, explicit socket cleanup, and the remaining portion of the same per-attempt deadline. Offline tests cover fallback selection, fragmented TCP reads, no-fallback behavior, timeout budgeting, and timeout handling. This implementation is merged in PR #156 (merge commit `84a1a7680d21a686d680f9b8ae5256618cb6d624`).
 
 
 ## DNS transport behavior
