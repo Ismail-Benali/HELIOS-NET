@@ -49,6 +49,8 @@ class VerificationQueue:
         ):
             raise ValueError("max_pending_per_monitoring must be between 1 and 10000")
         self.store = store
+        # Ensure the parent run table exists before creating its foreign key.
+        MonitoringRunQueue(store)
         self.max_pending_per_monitoring = max_pending_per_monitoring
         with self.store._session() as connection:
             connection.execute(
