@@ -26,9 +26,9 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import math
 import http.client
 import ipaddress
+import math
 import os
 import re
 import socket
