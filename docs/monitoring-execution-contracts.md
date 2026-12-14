@@ -1,6 +1,6 @@
 # Monitoring Execution Contracts: DNS, Dual Stack, and Conditional Verification
 
-**Status:** implementation design in progress  
+**Status:** DNS/dual-stack transport and verification contracts implemented; the executable conditional-verification workflow remains follow-up work.  
 **Parent work:** Issue #111  
 **Branch:** `feat/dual-stack-verification-contracts`  
 **Base:** `feat/monitoring-collector-runner`
@@ -54,7 +54,7 @@ with their original observation timestamp and TTL; they are never represented
 as current answers or passed to discovery/probing. The in-memory history is
 bounded to 10,000 hostname/family entries and a 24-hour retention window.
 
-The resolver must have enforceable timeout/cancellation semantics. Do not wrap an indefinitely blocking `getaddrinfo` call in an unbounded thread and claim cancellation. The implementation choice must be evaluated against supported platforms and dependencies before adoption.
+The monitoring resolver must have enforceable timeout/cancellation semantics. The implemented bounded async transport uses non-blocking UDP sockets and absolute deadlines; it does not wrap blocking `getaddrinfo()` in an unbounded thread. The separate general-discovery helper still uses the platform `getaddrinfo()` API and therefore has no portable per-call hard cancellation guarantee.
 
 ## Contract B — dual-stack inventory
 
@@ -123,7 +123,7 @@ operation to receive the same mid-collection stop guarantee.
 
 1. **Done:** add typed DNS outcome and address-family contracts while preserving compatibility with list-based resolver callbacks.
 2. **Done for offline coverage:** test A-only, AAAA-only, dual-stack, partial-family failure, NXDOMAIN, SERVFAIL, REFUSED, timeout, cancellation, malformed answers, and per-host deadline exhaustion.
-3. **Done for the monitoring path:** extend the existing resolver with a cancellable async transport, per-host deadline, and one collection-wide deadline spanning all seeds, DNS/retries, pacing, and HTTP probes. The worker clamps the budget to the remaining lease minus a five-second commit reserve. The legacy string-returning resolver API remains on its compatibility transport.
+3. **Done for the monitoring path:** extend the existing resolver with a cancellable async transport, per-host deadline, and one collection-wide deadline spanning all seeds, DNS/retries, pacing, and HTTP probes. The worker clamps the budget to the remaining lease minus a five-second commit reserve. The legacy list-returning `resolve()` API also delegates to this bounded transport; use `resolve_typed()` when outcome distinctions and provenance are required.
 4. **Done as contracts only:** add conditional verification parent/child execution contracts and immutable evidence linkage. Scheduling, evidence comparison, and parent aggregation remain open.
 5. **Done for the one-shot worker:** derive fresh lease time from an injected monotonic clock, check it at collector pacing boundaries, and revalidate at every durable queue/commit boundary. No automatic lease renewal is enabled.
 6. **Open:** add bounded concurrency/resource limits and benchmark the existing C engine boundary before moving any responsibility into C.
@@ -178,8 +178,9 @@ its original timestamp and TTL. Current `addresses` never includes stale
 history.
 
 The legacy list-returning `EliteDNSResolver.resolve()` API remains for
-backwards compatibility and has not yet been migrated to this cancellation
-boundary. The monitoring collector uses only `resolve_typed()`.
+backwards compatibility and has been migrated to the same bounded, cancellable
+transport. The monitoring collector uses `resolve_typed()` so it retains
+per-family outcomes, TTL, provenance, and stale-history distinctions.
 
 **Resolver privacy constraint:** the existing default nameserver list is
 `8.8.8.8`, `1.1.1.1`, and `8.8.4.4`. Monitoring therefore sends DNS queries
