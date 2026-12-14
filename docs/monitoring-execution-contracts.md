@@ -1,0 +1,310 @@
+# Monitoring Execution Contracts: DNS, Dual Stack, and Conditional Verification
+
+**Status:** implementation design in progress  
+**Parent work:** Issue #111  
+**Branch:** `feat/dual-stack-verification-contracts`  
+**Base:** `feat/monitoring-collector-runner`
+
+This document defines the first implementation boundary for the agreed monitoring architecture. It does not authorize recurring collection or change RiskScorer, TemporalAssetGraph, or other analysis algorithms.
+
+## Current code audit
+
+The monitoring collector now uses the typed `EliteDNSResolver.resolve_typed()`
+path by default. It queries A and AAAA independently, preserves each family's
+outcome and TTL, and records resolver provenance and elapsed time. Successful
+addresses are still passed through the existing ScopeEnforcer-aware discovery
+path; a transient or malformed family result marks the collection partial.
+
+The remaining DNS boundaries are:
+
+1. The collection-wide deadline is now enforced across DNS, retry/failover,
+   pacing, and HTTP probes; the worker reserves five seconds of lease time for
+   commit/finalization.
+2. The legacy string-returning `EliteDNSResolver.resolve()` API now delegates
+   to the bounded cancellable transport while preserving its list-returning
+   compatibility contract. Typed callers should use `resolve_typed()`.
+3. The default resolver uses public nameservers. Internal/private zones require
+   an injected resolver callback configured with authorized internal DNS.
+4. `modules/discovery/assets.py::resolve_host()` now asks the operating system
+   resolver for `AF_UNSPEC`, so it can return IPv4 and IPv6, but the platform
+   `getaddrinfo()` call still has no portable hard timeout/cancellation.
+5. The discovery engine consumes address lists for compatibility. The
+   monitoring adapter separately retains typed per-family outcomes so an empty
+   list cannot collapse timeout, SERVFAIL, NXDOMAIN, and NODATA into one state.
+6. Injected custom resolver/probe callbacks must honor the deadline and timeout
+   they receive; the built-in DNS and HTTP paths enforce them.
+
+These boundaries keep the current monitoring path safe against treating
+transient DNS failures as evidence that an asset disappeared. Conditional
+verification scheduling and evidence adjudication remain incomplete.
+
+## Contract A — DNS resolution
+
+Introduce a typed resolution result at the discovery boundary. The result must preserve, at minimum:
+
+- queried hostname and observation timestamp;
+- A and AAAA outcomes independently;
+- normalized addresses grouped by family;
+- outcome classification: `RESOLVED`, `NXDOMAIN`, `NODATA`, `SERVFAIL`, `REFUSED`, `TIMEOUT`, `CANCELLED`, `DEADLINE_EXCEEDED`, or `RESOLVER_ERROR`;
+- resolver identity/source and TTL when available;
+- retry count and elapsed duration.
+
+Do not infer NXDOMAIN from an empty answer or a generic `OSError`. A timeout is not evidence of asset disappearance. Historical successful answers are retained only as explicitly stale context
+with their original observation timestamp and TTL; they are never represented
+as current answers or passed to discovery/probing. The in-memory history is
+bounded to 10,000 hostname/family entries and a 24-hour retention window.
+
+The resolver must have enforceable timeout/cancellation semantics. Do not wrap an indefinitely blocking `getaddrinfo` call in an unbounded thread and claim cancellation. The implementation choice must be evaluated against supported platforms and dependencies before adoption.
+
+## Contract B — dual-stack inventory
+
+- Query A and AAAA independently or use a resolver API that exposes both outcomes independently.
+- Preserve IPv4-only, IPv6-only, and dual-stack results.
+- Keep each address as an observation linked to the same logical host.
+- Failure of one family must not erase a successful result from the other.
+- Normalize and deduplicate addresses without merging distinct address families incorrectly.
+- Preserve source, timestamp, TTL, and scope context.
+- Only probe addresses explicitly authorized by ScopeEnforcer.
+- Handle scoped IPv6 addresses only when the interface/scope identifier is valid; do not treat link-local addresses as globally routable.
+- Incomplete DNS must make the collection partial when it prevents a complete inventory. It must never make removals actionable.
+
+## Contract C — conditional multi-agent verification
+
+Default execution uses one collector. A verification child execution is created only when a material evidence conflict, insufficient confidence, or explicit high-risk policy requires it.
+
+Each child execution has a distinct attempt ID, worker identity, lease, and fencing generation. All children remain under the same parent run and exact authorization scope.
+
+Verification workers:
+- create new, independently attributable observations;
+- never mutate or overwrite the original evidence;
+- compare timestamp, vantage point, resolver/source, address family, method, and scope;
+- distinguish real conflicts from GeoDNS, multiple valid answers, dual-stack differences, and time-varying service state;
+- do not use majority vote without source-independence analysis;
+- may return `UNRESOLVED`.
+
+The parent coordinator owns aggregation and finalization. Lease fencing and atomic commit protect durable state; stale workers cannot advance the checkpoint or overwrite a newer result.
+
+## Contract D — resource governance and C
+
+C may be evaluated for bounded worker scheduling and resource governance: concurrency caps, queue pressure, CPU/memory budgets, backpressure, and cancellation signaling.
+
+C must not become a second authorization authority or a competing scheduler. Scope enforcement, evidence interpretation, correlation, and final decision semantics remain in their authoritative layers. Do not rewrite existing components in C without benchmark evidence that the boundary benefits from it.
+
+## Lease freshness and durable worker boundaries
+
+The one-shot worker now treats its supplied `now_epoch` as the invocation's
+wall-clock anchor and advances it with an injected monotonic clock. It does not
+reuse the invocation-start timestamp for later queue mutations.
+
+The worker checks the current lease before and after each collector pacing
+boundary. The default collector calls that boundary before DNS and HTTP
+operations, so an expired or replaced lease stops subsequent collection work.
+Before collection, the worker clamps the requested deadline to the current
+lease remainder minus a five-second commit/finalization reserve.
+Every progress, candidate load/stage, terminal update, and commit call receives
+a freshly derived timestamp; the queue revalidates owner, token, expiry, and
+the monotonic lease watermark inside its SQLite transaction.
+
+`commit_staged_candidate()` independently derives fresh timestamps for
+candidate loading, cycle commit, progress advancement, and terminal completion.
+The SQLite store also rechecks lease owner, token, expiry, run ownership, and
+the monotonic watermark immediately before committing the transaction. If the
+lease expires during the transaction, the transaction rolls back. If it expires
+after the cycle commit but before progress/finalization, the worker cannot mark
+the run successful; the immutable candidate and committed cycle remain
+available for recovery under a newly acquired lease.
+
+The clock is injectable for deterministic tests. Lease checks do not renew the
+lease; renewal policy remains an explicit scheduler responsibility. Custom
+collectors must invoke the supplied `pace` callback before each network
+operation to receive the same mid-collection stop guarantee.
+
+## Implementation sequence
+
+1. **Done:** add typed DNS outcome and address-family contracts while preserving compatibility with list-based resolver callbacks.
+2. **Done for offline coverage:** test A-only, AAAA-only, dual-stack, partial-family failure, NXDOMAIN, SERVFAIL, REFUSED, timeout, cancellation, malformed answers, and per-host deadline exhaustion.
+3. **Done for the monitoring path:** extend the existing resolver with a cancellable async transport, per-host deadline, and one collection-wide deadline spanning all seeds, DNS/retries, pacing, and HTTP probes. The worker clamps the budget to the remaining lease minus a five-second commit reserve. The legacy string-returning resolver API remains on its compatibility transport.
+4. **Done as contracts only:** add conditional verification parent/child execution contracts and immutable evidence linkage. Scheduling, evidence comparison, and parent aggregation remain open.
+5. **Done for the one-shot worker:** derive fresh lease time from an injected monotonic clock, check it at collector pacing boundaries, and revalidate at every durable queue/commit boundary. No automatic lease renewal is enabled.
+6. **Open:** add bounded concurrency/resource limits and benchmark the existing C engine boundary before moving any responsibility into C.
+7. **Open:** run the full CI matrix and compare resource/performance measurements against the same baseline.
+
+## Required safety invariants
+
+- Scope authorization occurs before DNS or socket activity.
+- Transient DNS failure is not proof of asset absence. Complete NXDOMAIN/NODATA
+  outcomes are distinct terminal no-address observations.
+- A partial observation cannot advance a complete baseline or make removals actionable.
+- Each worker has a unique child execution identity and fencing generation.
+- A stale worker cannot commit.
+- Verification does not widen the parent's authorized scope.
+- Original observations remain immutable and auditable.
+- No scheduler or recurring network collection is enabled by this work.
+
+## Explicitly out of scope
+
+No RiskScorer or TemporalAssetGraph algorithm changes; no autonomous scheduler activation; no unbounded worker pool; no majority-only conflict resolution; no unbounded DNS threads; no live network tests in CI.
+
+
+## Implemented contract modules
+
+The current branch contains two explicit contract modules:
+
+- `engine/dns_resolution.py` and `tests/test_dns_resolution.py`: typed A/AAAA outcomes and offline validation tests. The typed contract is now consumed by the monitoring collector through the bounded path in `EliteDNSResolver.resolve_typed()`.
+- `engine/verification_contracts.py` and `tests/test_verification_contracts.py`: immutable observation provenance, distinct child verification execution identity, parent-task linkage, lease/fencing metadata, scope fingerprint, trigger classification, and result linkage.
+
+The typed DNS transport and collection-wide deadline are integrated for monitoring. Verification remains contract-only: no child workers are scheduled, no evidence conflict is adjudicated, and no parent aggregation or finalization path is implemented. An `UNRESOLVED` verification may retain a new evidence reference; it makes no confirmation claim.
+
+## Resolver backend decision
+
+No additional DNS dependency was introduced. The existing `EliteDNSResolver` now
+exposes a typed `resolve_typed()` path for monitoring. It reuses the existing
+wire-format query builder and parser, but sends queries through connected,
+non-blocking UDP sockets using the active asyncio event loop. Each query is
+bounded with `asyncio.wait_for`; the socket is closed on timeout or
+cancellation, so the typed path does not leave a blocking resolver thread
+running in the background.
+
+A and AAAA are queried concurrently under one absolute **per-host** monotonic
+deadline, clamped by the caller's absolute **collection** deadline. Nameserver
+failover, retry count, and exponential backoff are bounded.
+The response transaction ID, question name, record type, and class are checked
+before trusting the response code. NXDOMAIN, NODATA, SERVFAIL, REFUSED, timeout,
+cancellation, deadline exhaustion, and malformed responses remain distinct.
+Successful answers preserve normalized addresses and TTL. The resolver retains
+a bounded in-memory last-success record per hostname/family; when a later query
+is inconclusive or fails, that record is attached only to the stale fields with
+its original timestamp and TTL. Current `addresses` never includes stale
+history.
+
+The legacy list-returning `EliteDNSResolver.resolve()` API remains for
+backwards compatibility and has not yet been migrated to this cancellation
+boundary. The monitoring collector uses only `resolve_typed()`.
+
+**Resolver privacy constraint:** the existing default nameserver list is
+`8.8.8.8`, `1.1.1.1`, and `8.8.4.4`. Monitoring therefore sends DNS queries
+to public resolvers unless the caller injects a resolver callback configured
+with its authorized DNS infrastructure. Internal/private zones should use an
+explicit internal resolver; do not send their names to public DNS.
+
+The monitoring collector now enforces one absolute deadline across all seeds,
+DNS lookups/retries, pacing delays, and HTTP probes. The default is 45 seconds.
+The worker clamps a requested deadline to the remaining lease time minus a
+5-second commit/finalization reserve. The per-host resolver deadline is always
+bounded by that same collection deadline.
+
+
+## Collector compatibility integration
+
+`engine/monitoring_collector.py` accepts either the legacy `list[str]` resolver
+callback or a typed `DNSResolution` result. Its default callback now invokes
+`EliteDNSResolver.resolve_typed()`; it no longer uses the monitoring adapter's
+blocking `socket.getaddrinfo(AF_UNSPEC)` path.
+
+For typed results the collector:
+
+- validates that the returned hostname matches the queried seed;
+- preserves independent A and AAAA outcomes, current and stale addresses,
+  original stale timestamps/TTLs, error codes, elapsed times, resolver identity,
+  observation timestamp, and retry count in `dns_observations`;
+- passes only validated, normalized **current** successful addresses into the
+  existing scope-enforcing discovery path; stale addresses remain historical
+  metadata and are never probed or added to the current asset graph;
+- marks the collection partial when either address-family result is
+  transient/incomplete, even if the other family returned usable addresses;
+- treats a complete A/AAAA NXDOMAIN/NODATA pair as a terminal no-address
+  observation, not as a transient unresolved failure;
+- keeps stale historical answers out of the current asset graph and probe list;
+- consequently keeps `removals_actionable` false for incomplete typed DNS.
+
+Legacy list-returning callbacks remain supported for compatibility. The
+collector starts one absolute deadline before preflight and applies it across
+all seeds, DNS/retry/failover, pacing, and HTTP probes. Per-probe timeouts are
+clamped to the remaining budget. The worker further clamps the requested
+collection budget to the current lease remainder minus a five-second reserve.
+A custom callback can supply an `EliteDNSResolver` configured with the
+organization's internal nameservers; custom resolver/probe callbacks must
+honor the deadline and timeout they receive.
+
+
+## Existing DNS engine audit and qtype correction
+
+The existing asynchronous wire-format resolver at
+`modules/discovery/dns_resolver.py` (`EliteDNSResolver`) already provides
+EDNS0, nameserver failover, A/AAAA parsing, TTL extraction, and response
+identity validation. The qtype defect in its legacy transport was corrected:
+qtype 1 selects A records and qtype 28 selects AAAA records.
+
+The new typed monitoring path extends that same engine rather than introducing
+a second DNS implementation. It:
+
+- issues A and AAAA concurrently under one per-host absolute deadline;
+- uses non-blocking connected UDP sockets and closes them when a query times
+  out or is cancelled;
+- bounds nameserver failover and retry/backoff;
+- validates the response transaction ID and question before interpreting RCODE;
+- preserves TTL, resolver identity, per-family outcome, and elapsed time;
+- treats malformed answer records as resolver errors, never as NODATA.
+
+The list-returning `resolve()` compatibility API has also been migrated to the
+same bounded cancellable transport. It preserves positive-result list behavior
+and maps negative/incomplete outcomes to an empty list; use `resolve_typed()`
+when callers need per-family outcome, TTL, provenance, or stale-history data.
+The monitoring collector uses the typed path. The default nameservers are
+public resolvers; private DNS must be configured through an injected resolver callback.
+
+The general discovery helper `resolve_host()` still uses the operating
+system's `getaddrinfo(AF_UNSPEC)` interface. It retrieves both address
+families, but has no portable per-call hard timeout or cancellation. The
+monitoring collector no longer relies on that helper for its default DNS
+resolution.
+
+## General discovery dual-stack correction
+
+The general `modules/discovery/assets.py::resolve_host()` helper previously
+requested only `AF_INET`, silently excluding IPv6-only seed hosts. It now
+requests `AF_UNSPEC`, normalizes both address families with `ipaddress`,
+and deduplicates the resulting addresses. Offline regression tests cover
+dual-stack output, duplicate IPv6 answers, system resolver failure, and empty
+hostnames.
+
+The helper retains its historical `timeout` parameter for API compatibility,
+but documents that `socket.getaddrinfo()` has no portable per-call hard
+timeout/cancellation. It must not be presented as a bounded resolver. This
+helper fixes family coverage only and remains unbounded. The monitoring
+collector uses the separate typed `EliteDNSResolver.resolve_typed()` path,
+which enforces per-host and collection-wide deadlines.
+
+
+## CI coverage for stacked pull requests
+
+The repository build workflow now listens for pull requests targeting feature
+branches as well as `master`. This is required because this branch targets
+`feat/monitoring-collector-runner` (PR #148), not the default branch. The
+full build matrix must be observed on this PR head before it is considered
+validated; benchmark-only success is not a substitute.
+
+
+CI revalidation: rerun the complete Python, native build, Linux and Windows checks after the resolver and strict-typing corrections. Do not treat the earlier cancelled pipeline as a pass.
+
+
+## CI cancellation follow-up — 2026-12-10
+
+The full CI run `48449933772` completed with conclusion `cancelled`, not `success`.
+Both Ubuntu and Windows jobs passed toolchain setup, Bandit, strict Mypy, Go vet/tests/format, Rust Clippy, polyglot core build, C contract checks, and FFI checks; each was cancelled at the `Pytest Test Suite` step. Both native wheel jobs completed successfully. This does not establish that the PR's Python tests pass.
+
+A job-level retry was attempted after the run appeared completed, but GitHub returned HTTP 403 claiming the containing workflow run was still running. A new PR synchronize event is therefore required to obtain a clean full validation run. Do not downgrade or skip pytest to make the check green.
+
+The compatibility resolver migration described above is complete: `resolve()` now delegates to the same bounded/cancellable family transport and retains its legacy list API. Regression tests cover positive results, negative outcomes, and unsupported qtypes. Do not make the monitoring collector depend on the legacy method; it uses `resolve_typed()` to retain outcome semantics.
+
+
+## CI concurrency safeguard — 2026-12-10
+
+The base workflow used `cancel-in-progress: true` for the shared workflow/ref concurrency group. Because this PR is stacked on a feature branch, the full Linux/Windows matrix has repeatedly ended as `cancelled` before pytest completed, without a test failure. The base workflow now sets `cancel-in-progress: false` (commit `9d758cfaeb84c8f2bdb096208416ebacce4021c4`) so an in-flight validation matrix is not discarded by a newer run. A fresh full matrix is still required; this change is a CI reliability safeguard, not proof that tests pass.
+
+
+## Legacy resolver migration implementation
+
+The legacy `EliteDNSResolver.resolve(domain, qtype)` list-returning API now delegates to the same bounded asynchronous nameserver transport used by `resolve_typed()`. It no longer offloads blocking `_query_sync()` calls with `asyncio.to_thread`. It preserves positive-result list compatibility, validates A/AAAA query types, applies the configured absolute per-query deadline, and caches only validated positive answers using the DNS TTL (capped at five minutes). Negative/timeout/error outcomes continue to map to an empty list for legacy callers; callers that need outcome distinctions must use `resolve_typed()`.
+
+Regression tests cover the bounded transport delegation, list API compatibility, negative outcome behavior, and unsupported query types. Full CI remains the authority for validation; do not mark this migration verified until the PR matrix passes.
