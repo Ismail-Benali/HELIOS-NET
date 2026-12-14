@@ -11,7 +11,9 @@ import json
 import math
 import re
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
+from time import monotonic
 from typing import Any
 
 from core.scope import ScopeEnforcer
@@ -177,6 +179,35 @@ class MonitoringRunQueue:
         if state is None:
             raise KeyError(f"monitoring identity {monitoring_id!r} has no baseline")
         return now_text, _token_digest(lease_token), int(state["last_sequence"])
+
+    def assert_lease(
+        self,
+        monitoring_id: str,
+        owner_id: str,
+        lease_token: str,
+        *,
+        now_epoch: int | float,
+    ) -> float:
+        """Check the lease, advance its clock watermark, and return its expiry."""
+        monitoring_id = _validate_monitoring_id(monitoring_id)
+        with self.store._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                self._require_lease(
+                    connection, monitoring_id, owner_id, lease_token, now_epoch
+                )
+                lease = connection.execute(
+                    "SELECT expires_at FROM monitoring_leases WHERE monitoring_id = ?",
+                    (monitoring_id,),
+                ).fetchone()
+                if lease is None:
+                    raise ValueError("monitoring lease does not exist")
+                expires_at = float(lease["expires_at"])
+                connection.commit()
+                return expires_at
+            except Exception:
+                connection.rollback()
+                raise
 
     @staticmethod
     def _row_to_dict(row: Any) -> dict[str, Any]:
@@ -712,6 +743,7 @@ class MonitoringRunQueue:
         scope: ScopeEnforcer,
         now_epoch: int | float,
         result: dict[str, Any],
+        clock: Callable[[], float] = monotonic,
     ) -> dict[str, Any]:
         """Commit and finish a run using its immutable staged candidate.
 
@@ -720,15 +752,17 @@ class MonitoringRunQueue:
         the same candidate is loaded, the cycle commit is replayed idempotently,
         progress is advanced, and the terminal run write is retried.
         """
-        candidate = self.load_candidate(
-            run_id,
-            monitoring_id,
-            owner_id,
-            lease_token,
-            now_epoch=now_epoch,
-        )
-        if candidate is None:
-            raise ValueError("run has no staged candidate to commit")
+        clock_started = clock()
+
+        def current_epoch() -> float:
+            elapsed = clock() - clock_started
+            if not math.isfinite(elapsed) or elapsed < 0:
+                raise ValueError("monotonic clock moved backwards")
+            return float(now_epoch) + elapsed
+
+        # Validate the run lifecycle before loading the staged candidate.
+        # load_candidate advances the lease clock watermark; a rejected
+        # pre-commit call must not mutate that watermark as a side effect.
         run = self.get_run(run_id)
         if run["monitoring_id"] != monitoring_id or run["state"] != "running":
             raise ValueError("candidate run is not active for this monitoring identity")
@@ -737,6 +771,15 @@ class MonitoringRunQueue:
             raise ValueError(
                 "pre-commit lifecycle steps must be completed before cycle commit"
             )
+        candidate = self.load_candidate(
+            run_id,
+            monitoring_id,
+            owner_id,
+            lease_token,
+            now_epoch=current_epoch(),
+        )
+        if candidate is None:
+            raise ValueError("run has no staged candidate to commit")
         cycle = self.store.commit_cycle(
             candidate["snapshot"],
             candidate["diff"],
@@ -744,8 +787,9 @@ class MonitoringRunQueue:
             run_id=run_id,
             owner_id=owner_id,
             lease_token=lease_token,
-            now_epoch=now_epoch,
+            now_epoch=current_epoch(),
             candidate_digest=candidate["candidate_digest"],
+            clock=clock,
         )
         progress = self.update_progress(
             run_id,
@@ -757,7 +801,7 @@ class MonitoringRunQueue:
                 "checkpoint_committed": True,
                 "candidate_digest": candidate["candidate_digest"],
             },
-            now_epoch=now_epoch,
+            now_epoch=current_epoch(),
         )
         finished = self.finish(
             run_id,
@@ -767,7 +811,7 @@ class MonitoringRunQueue:
             "succeeded",
             "complete",
             result,
-            now_epoch=now_epoch,
+            now_epoch=current_epoch(),
         )
         return {
             "cycle": cycle,

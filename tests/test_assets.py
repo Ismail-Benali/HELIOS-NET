@@ -693,3 +693,75 @@ def test_tls_info_records_sha256_of_presented_certificate():
         == hashlib.sha256(b"test-certificate-der").hexdigest()
     )
     assert info["verified"] is False
+
+
+def test_collection_deadline_stops_before_next_probe():
+    clock_state = {"value": 0.0}
+    probe_calls: list[str] = []
+
+    def clock():
+        return clock_state["value"]
+
+    def resolve(name: str) -> list[str]:
+        return ["10.0.0.5"]
+
+    def pace() -> None:
+        clock_state["value"] += 2.0
+
+    def probe(*args, **kwargs):
+        probe_calls.append("probe")
+        return {"open": False}
+
+    summary = discover_assets(
+        ScopeEnforcer(
+            allowed_domains=["example.test"],
+            allowed_cidrs=["10.0.0.0/8"],
+            ports=[80],
+        ),
+        ["app.example.test"],
+        resolve=resolve,
+        probe=probe,
+        pace=pace,
+        web_ports=[80],
+        deadline=1.0,
+        clock=clock,
+    )
+
+    assert probe_calls == []
+    assert summary["requests"] == 0
+    assert summary["complete"] is False
+    assert "collection_deadline_exceeded" in summary["termination_reasons"]
+
+
+def test_collection_deadline_caps_each_probe_timeout():
+    clock_state = {"value": 0.0}
+    timeouts: list[float] = []
+
+    def clock():
+        return clock_state["value"]
+
+    def probe(*args, timeout, **kwargs):
+        timeouts.append(timeout)
+        clock_state["value"] += timeout
+        return {"open": False}
+
+    summary = discover_assets(
+        ScopeEnforcer(
+            allowed_domains=["example.test"],
+            allowed_cidrs=["10.0.0.0/8"],
+            ports=[80],
+        ),
+        ["app.example.test"],
+        resolve=lambda name: ["10.0.0.6"],
+        probe=probe,
+        pace=lambda: None,
+        web_ports=[80],
+        timeout=3.0,
+        deadline=0.5,
+        clock=clock,
+    )
+
+    assert timeouts == [0.5]
+    assert summary["requests"] == 1
+    assert summary["complete"] is False
+    assert "collection_deadline_exceeded" in summary["termination_reasons"]
