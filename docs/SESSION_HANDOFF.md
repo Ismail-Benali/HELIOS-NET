@@ -382,3 +382,37 @@ All required checks passed on the synchronized heads before their merges:
 - Updated `docs/monitoring-execution-contracts.md` to describe the new transport behavior.
 - **Validation status:** implementation and tests are committed to the feature branch; no local test execution is claimed. Initial CI run #658 found Ruff formatting-only failures in two files; Ruff lint, C analysis, Go lint, and Rust checks passed. The formatting output has been applied; rerun the full CI on the latest PR head before merge. Do not merge while any check is pending or failed.
 - PR: #156. Next: verify the rerun of lint and the full Linux/Windows matrix, then address any failures. The legacy `getaddrinfo()` hard-timeout limitation and remaining Verification/Resource Governance work are unchanged.
+
+
+## 2026-12-14 — DNS TCP fallback merged and next engineering gate
+
+This entry supersedes the earlier "PR pending" DNS fallback note and the earlier UDP-only limitation.
+
+### Verified merge
+- PR #156 (`fix(dns): add bounded TCP fallback for truncated UDP responses`) merged into `master`.
+- Merge commit: `84a1a7680d21a686d680f9b8ae5256618cb6d624`.
+- Final PR head validated: `cd0c4e02e1ce1cbe22129f46b82417e8fb5c2ed2`.
+- CI runs on that exact head all completed successfully:
+  - Build Pipeline #49417913508: Linux and Windows build-and-test plus both native wheel jobs passed.
+  - Lint #49417913606: Python Ruff/format, Go formatting/lint, Rust Clippy/format, C static analysis passed.
+  - Security #49417913460: Trivy, CodeQL Python/Go, Dependency Review passed; OSSF Scorecards was skipped by workflow conditions.
+  - Coverage #49417913618 passed.
+  - Docker #49417913746 build/smoke passed; publish was skipped by workflow conditions.
+- No review submissions or unresolved review threads were present at merge time.
+
+### DNS behavior now in master
+- Bounded UDP DNS exchange detects the DNS TC bit and retries the same query against the same nameserver over DNS-over-TCP.
+- TCP uses the two-byte DNS length prefix, exact-length reads, rejects invalid lengths and still-truncated replies, and closes the socket on completion/cancellation.
+- UDP and TCP share one per-attempt timeout budget; existing resolver-level deadlines and failover remain in force.
+- Offline regression tests cover fallback selection, complete-UDP no-fallback, TCP framing/fragmented reads, shared deadline, and UDP timeout behavior.
+- `docs/monitoring-execution-contracts.md` records this behavior.
+
+### Remaining P1 boundaries (do not claim complete)
+1. General discovery `resolve_host()` still uses OS `getaddrinfo(AF_UNSPEC)`; its `timeout` argument is compatibility-only and cannot guarantee portable per-call cancellation. Do not wrap it in unbounded threads or claim a hard timeout. A safe integration requires an explicit async discovery boundary or a bounded resolver injection with lifecycle semantics.
+2. `collect_authorized_assets()` uses the typed resolver by default through a synchronous adapter. Calling that adapter from an already-running event loop currently returns a typed resolver error instead of nesting `asyncio.run()`. Any async API change must preserve scope checks before DNS/probes and must be covered on Windows and Linux.
+3. Conditional Verification remains contracts-only: no child scheduling, independent evidence comparison, or parent-owned aggregation is implemented.
+4. Resource Governance remains open: global concurrency/request budgets, backpressure, CPU/RSS limits, cancellation propagation across stages, and retention/credential lifecycle need design and measurement.
+5. Public DNS nameservers are the default. Internal/private zones must use an explicitly injected authorized resolver.
+
+### Next action
+Audit the monitoring persistence/queue APIs and define the smallest parent-owned Verification execution boundary before implementing child scheduling. Do not change RiskScorer, Anomaly Engine, TemporalAssetGraph, or Evidence Correlation algorithms. Keep recurring scheduling disabled.
