@@ -263,9 +263,7 @@ class EliteDNSResolver:
             if record["type"] == "A"
         ]
 
-    async def _exchange_udp_bounded(
-        self, nameserver: str, query: bytes
-    ) -> bytes:
+    async def _exchange_udp_bounded(self, nameserver: str, query: bytes) -> bytes:
         """Send one connected UDP query; the caller owns the attempt deadline."""
         import ipaddress
         import socket
@@ -302,9 +300,7 @@ class EliteDNSResolver:
             chunks.extend(chunk)
         return bytes(chunks)
 
-    async def _exchange_tcp_bounded(
-        self, nameserver: str, query: bytes
-    ) -> bytes:
+    async def _exchange_tcp_bounded(self, nameserver: str, query: bytes) -> bytes:
         """Retry a truncated UDP DNS response over a length-prefixed TCP stream."""
         import ipaddress
         import socket
