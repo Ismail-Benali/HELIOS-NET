@@ -613,25 +613,30 @@ def test_complete_udp_response_does_not_open_tcp(monkeypatch):
 def test_truncated_udp_response_uses_only_remaining_attempt_budget(monkeypatch):
     resolver = EliteDNSResolver(nameservers=["192.0.2.53"], timeout=0.5)
     truncated = build_response("budget.example.test", [], ancount=0, flags=0x8380)
-    observed_timeout = []
 
     async def fake_udp(nameserver, query):
-        await asyncio.sleep(0.02)
+        await asyncio.sleep(0.03)
         return truncated
 
-    async def fake_tcp(nameserver, query):
-        observed_timeout.append(asyncio.get_running_loop().time())
+    async def stalled_tcp(nameserver, query):
+        await asyncio.sleep(0.2)
         return build_response("budget.example.test", ["192.0.2.46"])
 
     monkeypatch.setattr(resolver, "_exchange_udp_bounded", fake_udp)
-    monkeypatch.setattr(resolver, "_exchange_tcp_bounded", fake_tcp)
+    monkeypatch.setattr(resolver, "_exchange_tcp_bounded", stalled_tcp)
 
-    asyncio.run(
-        resolver._exchange_bounded(
-            "192.0.2.53", resolver._build_edns_query("budget.example.test"), timeout=0.2
-        )
-    )
-    assert len(observed_timeout) == 1
+    async def scenario():
+        started = asyncio.get_running_loop().time()
+        with pytest.raises(TimeoutError):
+            await resolver._exchange_bounded(
+                "192.0.2.53",
+                resolver._build_edns_query("budget.example.test"),
+                timeout=0.1,
+            )
+        return asyncio.get_running_loop().time() - started
+
+    elapsed = asyncio.run(scenario())
+    assert elapsed < 0.16
 
 
 def test_udp_timeout_prevents_tcp_fallback(monkeypatch):
