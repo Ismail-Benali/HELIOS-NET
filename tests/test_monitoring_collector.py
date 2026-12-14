@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from core.scope import ScopeEnforcer, ScopeError
-from engine.dns_resolution import AResult, AAAAResult, DNSOutcome, DNSResolution
+from engine.dns_resolution import AAAAResult, AResult, DNSOutcome, DNSResolution
 from engine.graph.model import AssetType
 from engine.monitoring_collector import collect_authorized_assets
 
