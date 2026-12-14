@@ -465,8 +465,7 @@ class MonitoringStore:
             ):
                 raise ValueError("monitoring run is owned by another lease")
             connection.execute(
-                "UPDATE monitoring_leases SET last_now = ? "
-                "WHERE monitoring_id = ?",
+                "UPDATE monitoring_leases SET last_now = ? WHERE monitoring_id = ?",
                 (commit_epoch, monitoring_id),
             )
 
