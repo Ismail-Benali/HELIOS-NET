@@ -600,9 +600,7 @@ def test_tcp_exchange_uses_length_prefix_and_reads_fragmented_response(monkeypat
 def test_truncated_udp_response_falls_back_to_tcp_with_same_query(monkeypatch):
     resolver = EliteDNSResolver(nameservers=["192.0.2.53"], timeout=0.5)
     query = resolver._build_edns_query("fallback.example.test")
-    truncated = build_response(
-        "fallback.example.test", [], ancount=0, flags=0x8380
-    )
+    truncated = build_response("fallback.example.test", [], ancount=0, flags=0x8380)
     complete = build_response("fallback.example.test", ["192.0.2.44"])
     calls = []
 
@@ -617,9 +615,7 @@ def test_truncated_udp_response_falls_back_to_tcp_with_same_query(monkeypatch):
     monkeypatch.setattr(resolver, "_exchange_udp_bounded", fake_udp)
     monkeypatch.setattr(resolver, "_exchange_tcp_bounded", fake_tcp)
 
-    response = asyncio.run(
-        resolver._exchange_bounded("192.0.2.53", query, timeout=0.5)
-    )
+    response = asyncio.run(resolver._exchange_bounded("192.0.2.53", query, timeout=0.5))
 
     assert response == complete
     assert calls == [
