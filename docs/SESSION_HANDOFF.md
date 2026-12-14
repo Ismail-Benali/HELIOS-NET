@@ -416,3 +416,9 @@ This entry supersedes the earlier "PR pending" DNS fallback note and the earlier
 
 ### Next action
 Audit the monitoring persistence/queue APIs and define the smallest parent-owned Verification execution boundary before implementing child scheduling. Do not change RiskScorer, Anomaly Engine, TemporalAssetGraph, or Evidence Correlation algorithms. Keep recurring scheduling disabled.
+
+### Documentation consistency follow-up — 2026-12-14
+- Corrected the stale "PR #156 pending" sentence in `docs/monitoring-execution-contracts.md`; the TCP fallback is merged and the historical pending note no longer contradicts the current state.
+- Latest documentation commit: `724aadcf445f9150c3122ec5ee0125161c10b386`.
+- Live repository check after merge: PR #156 is merged; open PR search returned zero open PRs.
+- Current master tip at this checkpoint: `724aadcf445f9150c3122ec5ee0125161c10b386`.
