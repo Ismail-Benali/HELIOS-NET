@@ -3,7 +3,7 @@
 > **Purpose:** This file is the durable source of truth for resuming HELIOS-NET work in any new ChatGPT session. Read it before making repository changes, then verify live GitHub state because PRs, commits, and CI results can change.
 
 **Repository:** https://github.com/Ismail-Benali/HELIOS-NET  
-**Last checkpoint:** 2026-12-10  
+**Last checkpoint:** 2026-12-14  
 **Default branch:** `master`
 
 ## 1. Mandatory collaboration rules
@@ -422,3 +422,25 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - Latest documentation commit: `724aadcf445f9150c3122ec5ee0125161c10b386`.
 - Live repository check after merge: PR #156 is merged; open PR search returned zero open PRs.
 - Current master tip at this checkpoint: `724aadcf445f9150c3122ec5ee0125161c10b386`.
+
+
+### 2026-12-14 — independent verification queue first slice
+
+- Verified live `master` HEAD before work: `317bf88425e3d274a7a57812e8ac9e57c4473e4f`. No open PRs were present at the start of this task.
+- Started the recommended third design: a bounded verification child queue sharing the monitoring SQLite database while retaining independent child leases/fencing. The existing parent `MonitoringRunQueue` claim/lease semantics were not changed.
+- Added `engine/verification_queue.py`:
+  - enqueue requires the parent run to be actively running under the supplied current parent lease;
+  - validates the exact persisted scope fingerprint;
+  - parent-scoped idempotency and bounded pending/running capacity;
+  - 64 KiB request/result limits and 1–5 bounded attempts;
+  - independent child lease token, expiry, owner, and monotonically increasing fencing generation;
+  - expired task reclaim with a new fencing generation;
+  - stale/wrong/expired child completion rejected;
+  - child completion only persists its result and cannot commit snapshots, advance checkpoints, or finalize the parent.
+- Added offline test coverage in `tests/test_verification_queue.py` for idempotency/capacity, parent lease and scope enforcement, independent task leases, stale-worker fencing after expiry, parent/child commit isolation, and lease-duration bounds.
+- Updated `docs/monitoring-execution-contracts.md` to describe the implementation boundary and remaining gates.
+- Branch: `feat/independent-verification-queue`. Initial implementation commits: `d68190ab9909bfac5face9804ed5381ff6ef57a3`, `d3d52c267a53c25671302f6c7281ec9df14153d2`, `96a5c5d3425995e40d6a3dba57481a88153ce4d8`.
+- **Validation status:** tests have been authored but have not been executed in this environment. Full CI is required; do not report the implementation as tested until the PR workflows complete.
+- **Not implemented yet:** network executor, immutable child evidence persistence, parent aggregation/conflict interpretation, lease renewal/cancellation policy, and resource governance. No scheduler or network execution was enabled.
+- No scoring, anomaly, graph, or correlation algorithm changed.
+- Next action: open a draft PR, inspect CI, and fix implementation/test defects only. Keep the executor and evidence-adjudication gates separate; ask for approval before choosing any conflict-resolution semantics.
