@@ -305,3 +305,69 @@ Append a dated section recording:
 - SQLite Persistence Baseline #187 (`48673276046`) has now completed successfully on latest head `0414d77...`; SQLite Alert Index A-B #75 (`48673276032`) also succeeded.
 - Added a PR #149 validation-poll comment (latest comment ID `7604125353`) with these statuses.
 - No full-matrix success is claimed. Next: inspect pytest and remaining stages in #700, then require the complete matrix on #701 (latest head) before marking PR #149 validated.
+
+
+## 2026-12-14 — Integration closeout and current repository state
+
+This section supersedes earlier status notes in this file that said the PR stack was still open, CI was pending, or no PRs had been merged.
+
+### Merged pull requests
+
+The integration sequence is complete. All merges below preserve the feature-branch ancestry with merge commits where the PRs were stacked:
+
+| PR | Scope | Merge commit |
+|---|---|---|
+| #119 | `jsonschema 4.26.0` | `dcceb02a813e2fe707a8c45da829abc4bc1b8177` |
+| #151 | `ruff 0.17.7` | `2ff381f598705a3597d8a4fdd9d99a77c1bced92` |
+| #152 | GitHub Actions updates | `ef4fb4a38f6622e75e01905ab0e0ceb68c8f6687` |
+| #147 | Temporal active-subject index and reconciliation profiling | `6a4b0cfe0ee062eacff31ede7795a70ee5424382` |
+| #148 | One-shot monitoring collector worker | `41f8cc5884c2705138b2b0d10aee2d795ef0ee1c` |
+| #149 | Bounded dual-stack DNS and verification contracts | `d918d8a751ffb2661467ebd53aff8678facef012` |
+
+- #146 was closed as superseded by #147; its profiling workflow, tests, benchmark tool, and evidence are included in the merged #147.
+- Temporary integration PR #154 was closed as a duplicate snapshot. PR #153 was marked merged because its head was the same commit as the #147 integration branch; it introduced no separate implementation beyond #147.
+- There are currently **no open pull requests** in this repository.
+
+### Final CI evidence
+
+All required checks passed on the synchronized heads before their merges:
+
+**PR #147 — head `57456a348da0c28a87bccccc8d1d3def0e4eca6b`**
+- Build pipeline run #49334238445: all four jobs passed (Linux/Windows build-and-test and both native-wheel jobs).
+- Temporal profile #49334238511, SQLite baseline #49334238664, Lint #49334238483, Security #49334238434, Coverage #49334238546, and Docker #49334238544: passed.
+
+**PR #148 — head `f7fbb1c52bae0e840ade08c77e2ee8ed319fd75f`**
+- Build pipeline run #49334923734: all four jobs passed.
+- Temporal profile #49334923703, SQLite baseline #49334923969, Lint #49334924396, Security #49334923717, Coverage #49334923904, and Docker #49334923686: passed.
+
+**PR #149 — final head `30c0f5d2fd148300d9233f9eee147e946d4f63e4`**
+- Build pipeline run #49336546100: all four jobs passed (Ubuntu and Windows build-and-test, plus both native-wheel jobs).
+- Lint #49336546080: Ruff check/format, C static analysis, Go lint, and Rust Clippy/format passed.
+- Security #49336546075, Coverage #49336546070, Docker #49336546173, SQLite baseline #49336546099, and SQLite alert-index A/B benchmark #49336546065: passed.
+- The old pre-fix CI run #694 (`48646700502`) is cancelled. It is not counted as validation.
+
+### Changes and decisions preserved
+
+- PR #147 adds the active-subject index to temporal reconciliation. Historical records remain retained; partial snapshots do not imply disappearance; reappearing subjects are restored to the active set. The offline benchmark recorded growing-population reconciliation reductions of 21.3%, 64.2%, and 79.7% at 50, 250, and 500 cycles. The stable workload has a small absolute reconciliation overhead (about 0.300 ms cumulative at 500 cycles), which remains documented.
+- PR #148 adds the one-shot monitoring worker and durable lifecycle/recovery behavior. It does not activate a recurring scheduler or an unbounded worker pool.
+- PR #149 adds typed A/AAAA outcomes, bounded async UDP transport, per-host and collection-wide deadlines, failover/retries, stale DNS history, monitoring lease/fencing corrections, and immutable verification contracts. The legacy list-returning `resolve()` API uses the same bounded transport; monitoring should prefer `resolve_typed()` for outcome distinctions.
+- `docs/monitoring-execution-contracts.md` now consistently describes the legacy resolver migration, current merge/CI status, and the remaining DNS transport limitation.
+- The build workflow uses `cancel-in-progress: false` so a newer queued validation does not cancel an in-flight cross-platform matrix.
+- No new RiskScorer, Anomaly Engine, Evidence Correlation, or TemporalAssetGraph algorithm redesign was performed in this integration pass. The active-subject optimization in #147 is the previously reviewed/approved change, not a new autonomous redesign.
+
+### Explicit remaining work — do not claim as implemented
+
+1. **Conditional verification execution:** contracts exist, but conditional child scheduling, independent evidence comparison, and parent-owned verification aggregation are not implemented.
+2. **Resource governance:** unified request/concurrency budgets, backpressure, credential-expiry behavior, and archive/retention policy remain open. Benchmark the existing C boundary before moving responsibilities into C.
+3. **DNS truncation:** the resolver currently uses bounded UDP and rejects responses with the DNS TC (truncated) flag. DNS-over-TCP fallback is not implemented. Any future fallback must share the absolute deadlines, cancellation, and socket-cleanup guarantees.
+4. **General discovery timeout:** `modules/discovery/assets.py::resolve_host()` uses OS `getaddrinfo(AF_UNSPEC)` and still has no portable per-call hard timeout/cancellation. Do not describe it as a bounded resolver.
+5. **DNS privacy:** default nameservers are public resolvers. Internal/private zones must use an injected resolver configured with authorized internal nameservers.
+
+### Continuation rules
+
+- No further algorithm changes without explicit review and measurement.
+- Keep terminal/CMD-first workflow; no dashboard work is in scope.
+- Keep C, Rust, and Go roles intact; do not move work into C without profiling evidence.
+- Do not enable recurring network collection or widen ScopeEnforcer authorization.
+- Preserve the invariant that incomplete DNS/collection results cannot make removals actionable.
+- Start the next session from this closeout section and the current `master` tree, not from the old PR heads or historical pending-CI notes.
