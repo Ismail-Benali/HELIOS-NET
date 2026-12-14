@@ -283,8 +283,8 @@ class EliteDNSResolver:
         sock = socket.socket(family, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
         sock.setblocking(False)
         try:
+            sock.connect(destination)
             loop = asyncio.get_running_loop()
-            await loop.sock_connect(sock, destination)
             await loop.sock_sendall(sock, query)
             return await loop.sock_recv(sock, 4096)
         finally:
