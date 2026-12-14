@@ -444,3 +444,13 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - **Not implemented yet:** network executor, immutable child evidence persistence, parent aggregation/conflict interpretation, lease renewal/cancellation policy, and resource governance. No scheduler or network execution was enabled.
 - No scoring, anomaly, graph, or correlation algorithm changed.
 - Next action: open a draft PR, inspect CI, and fix implementation/test defects only. Keep the executor and evidence-adjudication gates separate; ask for approval before choosing any conflict-resolution semantics.
+
+
+### 2026-12-14 — first CI feedback for PR #157
+
+- PR #157 opened as draft: https://github.com/Ismail-Benali/HELIOS-NET/pull/157
+- Initial full CI was triggered on head `931cb0b04a4214a001e46ae91acc15612673bd0d`.
+- Python Ruff identified only import hygiene in `engine/verification_queue.py`: unsorted import block and two unused datetime imports. Corrected on the PR branch in commit `ca34785bd1f2d5b56c7c2f78f978e573574b219e`.
+- The initial lint run is failed by that finding; its formatter step was skipped as a consequence. This is not a passing validation. A fresh full CI run on the updated head is required.
+- At the time of this note, Linux/Windows build-and-test, coverage, native wheels, security and remaining lint jobs were still in progress or queued on the previous head. No test result is claimed.
+- Next action: inspect the new-head full CI, address only concrete failures, and keep PR #157 draft until all required checks are green.
