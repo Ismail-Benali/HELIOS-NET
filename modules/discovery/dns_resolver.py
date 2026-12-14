@@ -330,7 +330,8 @@ class EliteDNSResolver:
             if response_length < 12:
                 raise OSError("invalid DNS-over-TCP message length")
             response = await self._recv_exact(sock, response_length)
-            if len(response) >= 4 and struct.unpack("!H", response[2:4])[0] & 0x0200:
+            response_flags = struct.unpack("!H", response[2:4])[0]
+            if response_flags & 0x0200:
                 raise OSError("DNS-over-TCP response remained truncated")
             return response
         finally:
