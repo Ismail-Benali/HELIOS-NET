@@ -329,7 +329,6 @@ def test_invalid_collector_limits_fail_before_collection(
     assert calls == []
 
 
-
 def test_typed_dns_partial_family_failure_is_preserved_and_not_actionable():
     typed_result = DNSResolution(
         hostname="app.example.test",
