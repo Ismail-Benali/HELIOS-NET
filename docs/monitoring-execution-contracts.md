@@ -316,7 +316,7 @@ Regression tests cover the bounded transport delegation, list API compatibility,
 
 ## Known transport limitation — DNS truncation
 
-The current bounded resolver transport uses UDP and rejects responses with the DNS TC (truncated) flag. It does not yet retry those queries over DNS-over-TCP. Large DNS responses that require TCP fallback can therefore remain unresolved or be classified as a resolver error. A future TCP fallback must share the same absolute per-host and collection deadlines, cancellation behavior, nameserver policy, and socket-cleanup guarantees, with offline tests for truncation and timeout. Do not describe the current resolver as implementing TCP fallback.
+The bounded resolver now retries a UDP response with the DNS TC (truncated) flag over TCP against the same nameserver. The fallback uses DNS two-byte length framing, exact-length reads, strict response validation, explicit socket cleanup, and the remaining portion of the same per-attempt deadline. Offline tests cover fallback selection, fragmented TCP reads, no-fallback behavior, timeout budgeting, and timeout handling. This implementation is proposed in PR #156 and is not part of `master` until that PR passes CI and is merged.
 
 
 ## DNS transport behavior
