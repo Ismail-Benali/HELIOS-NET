@@ -3,7 +3,10 @@ name: Lint
 
 on:
   pull_request:
-    branches: [master]
+    # Include stacked PRs whose base is another active feature branch,
+    # matching build.yml, so feature branches receive the same lint gate
+    # before they are stacked or merged.
+    branches: [ '**' ]
   push:
     branches: [master]
 
