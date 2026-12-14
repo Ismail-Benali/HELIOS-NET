@@ -263,10 +263,8 @@ class EliteDNSResolver:
             if record["type"] == "A"
         ]
 
-    async def _exchange_bounded(
-        self, nameserver: str, query: bytes, *, timeout: float
-    ) -> bytes:
-        """Send one connected UDP query; closing the socket cancels pending I/O."""
+    async def _exchange_udp_bounded(self, nameserver: str, query: bytes) -> bytes:
+        """Send one connected UDP query; the caller owns the attempt deadline."""
         import ipaddress
         import socket
 
@@ -286,11 +284,77 @@ class EliteDNSResolver:
             sock.connect(destination)
             loop = asyncio.get_running_loop()
             await loop.sock_sendall(sock, query)
-            return await asyncio.wait_for(loop.sock_recv(sock, 4096), timeout)
+            return await loop.sock_recv(sock, 4096)
         finally:
-            # Closing the connected socket aborts an outstanding receive on
-            # both selector and proactor event loops.
+            # Closing the connected socket aborts pending I/O on supported loops.
             sock.close()
+
+    async def _recv_exact(self, sock: Any, size: int) -> bytes:
+        """Read exactly size bytes from a nonblocking stream socket."""
+        loop = asyncio.get_running_loop()
+        chunks = bytearray()
+        while len(chunks) < size:
+            chunk = await loop.sock_recv(sock, size - len(chunks))
+            if not chunk:
+                raise OSError("truncated DNS-over-TCP stream")
+            chunks.extend(chunk)
+        return bytes(chunks)
+
+    async def _exchange_tcp_bounded(self, nameserver: str, query: bytes) -> bytes:
+        """Retry a truncated UDP DNS response over a length-prefixed TCP stream."""
+        import ipaddress
+        import socket
+
+        try:
+            server_ip = ipaddress.ip_address(nameserver.split("%", 1)[0])
+        except ValueError as exc:
+            raise OSError("bounded DNS requires literal-IP nameservers") from exc
+        family = socket.AF_INET6 if server_ip.version == 6 else socket.AF_INET
+        destination: tuple[Any, ...] = (
+            (str(server_ip), 53, 0, 0)
+            if server_ip.version == 6
+            else (str(server_ip), 53)
+        )
+        sock = socket.socket(family, socket.SOCK_STREAM, socket.IPPROTO_TCP)
+        sock.setblocking(False)
+        loop = asyncio.get_running_loop()
+        try:
+            await loop.sock_connect(sock, destination)
+            await loop.sock_sendall(sock, struct.pack("!H", len(query)) + query)
+            prefix = await self._recv_exact(sock, 2)
+            response_length = struct.unpack("!H", prefix)[0]
+            if response_length < 12:
+                raise OSError("invalid DNS-over-TCP message length")
+            response = await self._recv_exact(sock, response_length)
+            response_flags = struct.unpack("!H", response[2:4])[0]
+            if response_flags & 0x0200:
+                raise OSError("DNS-over-TCP response remained truncated")
+            return response
+        finally:
+            # Closing the stream socket aborts connect/read/write on cancellation.
+            sock.close()
+
+    async def _exchange_bounded(
+        self, nameserver: str, query: bytes, *, timeout: float
+    ) -> bytes:
+        """Use TCP fallback for UDP truncation within one shared attempt budget."""
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        response = await asyncio.wait_for(
+            self._exchange_udp_bounded(nameserver, query), timeout=timeout
+        )
+        if len(response) < 4:
+            return response
+        flags = struct.unpack("!H", response[2:4])[0]
+        if not flags & 0x0200:
+            return response
+
+        remaining = timeout - (loop.time() - started)
+        if remaining <= 0:
+            raise TimeoutError("DNS UDP attempt exhausted its deadline")
+        return await asyncio.wait_for(
+            self._exchange_tcp_bounded(nameserver, query), timeout=remaining
+        )
 
     def _validate_response_header(
         self, data: bytes, *, expected_id: int, domain: str, qtype: int

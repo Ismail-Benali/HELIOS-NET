@@ -371,3 +371,14 @@ All required checks passed on the synchronized heads before their merges:
 - Do not enable recurring network collection or widen ScopeEnforcer authorization.
 - Preserve the invariant that incomplete DNS/collection results cannot make removals actionable.
 - Start the next session from this closeout section and the current `master` tree, not from the old PR heads or historical pending-CI notes.
+
+
+## 2026-12-14 — DNS truncation fallback implementation (PR pending)
+
+- Created branch `fix/dns-tcp-fallback` from master commit `799e444042192e359bb9d8c7825392f704d35400`.
+- Implemented DNS-over-TCP fallback after a DNS UDP response sets the TC bit. The TCP exchange uses the DNS two-byte length prefix, exact-length reads, response-size validation, and explicit socket cleanup.
+- The UDP and TCP stages share one per-attempt timeout budget. The existing outer resolver deadline, cancellation handling, nameserver failover, and strict response identity checks remain authoritative.
+- Added offline tests for truncated-response fallback, no fallback for complete UDP responses, shared timeout budget, and UDP timeout preventing TCP fallback.
+- Updated `docs/monitoring-execution-contracts.md` to describe the new transport behavior.
+- **Validation status:** implementation and tests are committed to the feature branch; no local test execution is claimed. Initial CI run #658 found Ruff formatting-only failures in two files; Ruff lint, C analysis, Go lint, and Rust checks passed. The formatting output has been applied; rerun the full CI on the latest PR head before merge. Do not merge while any check is pending or failed.
+- PR: #156. Next: verify the rerun of lint and the full Linux/Windows matrix, then address any failures. The legacy `getaddrinfo()` hard-timeout limitation and remaining Verification/Resource Governance work are unchanged.
