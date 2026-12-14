@@ -323,3 +323,8 @@ The bounded resolver now retries a UDP response with the DNS TC (truncated) flag
 
 The bounded resolver first sends the query over connected UDP. If the response has the DNS TC (truncated) bit set, it retries the identical query against the same nameserver over TCP using the DNS two-byte message-length prefix. UDP and TCP share one per-attempt timeout budget; cancellation and timeout close the active socket. TCP responses that remain truncated or have an invalid message length are rejected. A failed TCP fallback remains an incomplete resolver outcome and is eligible for the existing nameserver failover policy.
 
+
+
+## DNS truncation fallback — merged 2026-12-14
+
+The bounded resolver now retries UDP responses with the DNS TC (truncated) flag over TCP against the same nameserver. TCP uses DNS two-byte length framing, exact-length reads, response-size validation, and explicit socket cleanup. UDP and TCP share one per-attempt timeout budget. Offline tests cover fallback selection, fragmented TCP reads, complete-UDP no-fallback, shared deadline, and timeout behavior. This implementation is merged in PR #156 (merge commit `84a1a7680d21a686d680f9b8ae5256618cb6d624`).
