@@ -5,7 +5,7 @@
 # turns an untouched commit red. Runtime code in core/ uses only the stdlib.
 pytest==9.2.0
 PyYAML==6.0.4
-ruff==0.17.6
+ruff==0.17.7
 bandit==1.9.4
 mypy==2.4.1
 jsonschema==4.26.0
