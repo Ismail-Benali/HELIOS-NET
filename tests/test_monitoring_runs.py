@@ -558,9 +558,7 @@ def test_commit_boundary_rechecks_lease_and_recovers_after_cycle_commit(
     store = MonitoringStore(tmp_path)
     _baseline(store)
     queue = MonitoringRunQueue(store)
-    queued = queue.enqueue(
-        "lab-monitor-01", "commit-clock", {}, now_epoch=1767225600
-    )
+    queued = queue.enqueue("lab-monitor-01", "commit-clock", {}, now_epoch=1767225600)
     first_lease = _lease(store, "worker-a", 1767225601, seconds=5)
     queue.claim_next(
         "lab-monitor-01",
@@ -651,9 +649,7 @@ def test_store_rolls_back_if_lease_expires_before_sqlite_commit(tmp_path, monkey
     store = MonitoringStore(tmp_path)
     _baseline(store)
     queue = MonitoringRunQueue(store)
-    queued = queue.enqueue(
-        "lab-monitor-01", "commit-expiry", {}, now_epoch=1767225600
-    )
+    queued = queue.enqueue("lab-monitor-01", "commit-expiry", {}, now_epoch=1767225600)
     first_lease = _lease(store, "worker-a", 1767225601, seconds=5)
     queue.claim_next(
         "lab-monitor-01",
@@ -699,9 +695,7 @@ def test_store_rolls_back_if_lease_expires_before_sqlite_commit(tmp_path, monkey
     def advancing_audit(
         connection, monitoring_id, sequence, action, payload, timestamp
     ):
-        original_audit(
-            connection, monitoring_id, sequence, action, payload, timestamp
-        )
+        original_audit(connection, monitoring_id, sequence, action, payload, timestamp)
         if action == "cycle_committed":
             clock_state["value"] += 6.0
 
