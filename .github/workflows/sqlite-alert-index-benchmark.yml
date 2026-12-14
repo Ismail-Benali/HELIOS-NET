@@ -17,15 +17,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Run alert index A/B benchmark
         run: |
           python tools/bench_sqlite_alert_index.py --rows 10000 --rounds 100 --limit 100 --output sqlite-alert-index-ab.json
       - name: Upload A/B results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: helios-sqlite-alert-index-ab
           path: sqlite-alert-index-ab.json
