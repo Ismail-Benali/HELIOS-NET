@@ -553,6 +553,47 @@ def _question_type(resolver: EliteDNSResolver, query: bytes) -> int:
     return struct.unpack("!H", query[offset : offset + 2])[0]
 
 
+def test_tcp_exchange_uses_length_prefix_and_reads_fragmented_response(monkeypatch):
+    import socket
+
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"], timeout=0.5)
+    query = resolver._build_edns_query("tcp.example.test")
+    response = build_response("tcp.example.test", ["192.0.2.47"])
+    framed = struct.pack("!H", len(response)) + response
+    chunks = [framed[:1], framed[1:2], framed[2:9], framed[9:]]
+    sent = []
+    fake_socket = type(
+        "FakeSocket",
+        (),
+        {
+            "setblocking": lambda self, value: None,
+            "close": lambda self: setattr(self, "closed", True),
+            "closed": False,
+        },
+    )()
+
+    async def fake_connect(sock, address):
+        assert address == ("192.0.2.53", 53)
+
+    async def fake_sendall(sock, payload):
+        sent.append(payload)
+
+    async def fake_recv(sock, size):
+        chunk = chunks.pop(0)
+        return chunk[:size]
+
+    monkeypatch.setattr(socket, "socket", lambda *args: fake_socket)
+    monkeypatch.setattr(asyncio.BaseEventLoop, "sock_connect", fake_connect)
+    monkeypatch.setattr(asyncio.BaseEventLoop, "sock_sendall", fake_sendall)
+    monkeypatch.setattr(asyncio.BaseEventLoop, "sock_recv", fake_recv)
+
+    result = asyncio.run(resolver._exchange_tcp_bounded("192.0.2.53", query))
+
+    assert sent == [struct.pack("!H", len(query)) + query]
+    assert result == response
+    assert fake_socket.closed
+
+
 def test_truncated_udp_response_falls_back_to_tcp_with_same_query(monkeypatch):
     resolver = EliteDNSResolver(nameservers=["192.0.2.53"], timeout=0.5)
     query = resolver._build_edns_query("fallback.example.test")
