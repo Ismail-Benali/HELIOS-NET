@@ -583,11 +583,13 @@ def test_tcp_exchange_uses_length_prefix_and_reads_fragmented_response(monkeypat
         return chunk[:size]
 
     async def scenario():
-        loop_type = type(asyncio.get_running_loop())
+        # Patch the loop *instance*: patching the class would pass the loop as
+        # an implicit first argument to the fakes.
+        loop = asyncio.get_running_loop()
         monkeypatch.setattr(socket, "socket", lambda *args: fake_socket)
-        monkeypatch.setattr(loop_type, "sock_connect", fake_connect)
-        monkeypatch.setattr(loop_type, "sock_sendall", fake_sendall)
-        monkeypatch.setattr(loop_type, "sock_recv", fake_recv)
+        monkeypatch.setattr(loop, "sock_connect", fake_connect)
+        monkeypatch.setattr(loop, "sock_sendall", fake_sendall)
+        monkeypatch.setattr(loop, "sock_recv", fake_recv)
         return await resolver._exchange_tcp_bounded("192.0.2.53", query)
 
     result = asyncio.run(scenario())
