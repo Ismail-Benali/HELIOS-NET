@@ -553,6 +553,113 @@ def _question_type(resolver: EliteDNSResolver, query: bytes) -> int:
     return struct.unpack("!H", query[offset : offset + 2])[0]
 
 
+def test_truncated_udp_response_falls_back_to_tcp_with_same_query(monkeypatch):
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"], timeout=0.5)
+    query = resolver._build_edns_query("fallback.example.test")
+    truncated = build_response(
+        "fallback.example.test", [], ancount=0, flags=0x8380
+    )
+    complete = build_response("fallback.example.test", ["192.0.2.44"])
+    calls = []
+
+    async def fake_udp(nameserver, sent_query):
+        calls.append(("udp", nameserver, sent_query))
+        return truncated
+
+    async def fake_tcp(nameserver, sent_query):
+        calls.append(("tcp", nameserver, sent_query))
+        return complete
+
+    monkeypatch.setattr(resolver, "_exchange_udp_bounded", fake_udp)
+    monkeypatch.setattr(resolver, "_exchange_tcp_bounded", fake_tcp)
+
+    response = asyncio.run(
+        resolver._exchange_bounded("192.0.2.53", query, timeout=0.5)
+    )
+
+    assert response == complete
+    assert calls == [
+        ("udp", "192.0.2.53", query),
+        ("tcp", "192.0.2.53", query),
+    ]
+
+
+def test_complete_udp_response_does_not_open_tcp(monkeypatch):
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"], timeout=0.5)
+    complete = build_response("direct.example.test", ["192.0.2.45"])
+    tcp_called = False
+
+    async def fake_udp(nameserver, query):
+        return complete
+
+    async def unexpected_tcp(nameserver, query):
+        nonlocal tcp_called
+        tcp_called = True
+        raise AssertionError("TCP must only be used for truncated UDP replies")
+
+    monkeypatch.setattr(resolver, "_exchange_udp_bounded", fake_udp)
+    monkeypatch.setattr(resolver, "_exchange_tcp_bounded", unexpected_tcp)
+
+    response = asyncio.run(
+        resolver._exchange_bounded(
+            "192.0.2.53", resolver._build_edns_query("direct.example.test"), timeout=0.5
+        )
+    )
+
+    assert response == complete
+    assert not tcp_called
+
+
+def test_truncated_udp_response_uses_only_remaining_attempt_budget(monkeypatch):
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"], timeout=0.5)
+    truncated = build_response("budget.example.test", [], ancount=0, flags=0x8380)
+    observed_timeout = []
+
+    async def fake_udp(nameserver, query):
+        await asyncio.sleep(0.02)
+        return truncated
+
+    async def fake_tcp(nameserver, query):
+        observed_timeout.append(asyncio.get_running_loop().time())
+        return build_response("budget.example.test", ["192.0.2.46"])
+
+    monkeypatch.setattr(resolver, "_exchange_udp_bounded", fake_udp)
+    monkeypatch.setattr(resolver, "_exchange_tcp_bounded", fake_tcp)
+
+    asyncio.run(
+        resolver._exchange_bounded(
+            "192.0.2.53", resolver._build_edns_query("budget.example.test"), timeout=0.2
+        )
+    )
+    assert len(observed_timeout) == 1
+
+
+def test_udp_timeout_prevents_tcp_fallback(monkeypatch):
+    resolver = EliteDNSResolver(nameservers=["192.0.2.53"], timeout=0.5)
+    tcp_called = False
+
+    async def stalled_udp(nameserver, query):
+        await asyncio.Event().wait()
+
+    async def unexpected_tcp(nameserver, query):
+        nonlocal tcp_called
+        tcp_called = True
+        return b""
+
+    monkeypatch.setattr(resolver, "_exchange_udp_bounded", stalled_udp)
+    monkeypatch.setattr(resolver, "_exchange_tcp_bounded", unexpected_tcp)
+
+    with pytest.raises(TimeoutError):
+        asyncio.run(
+            resolver._exchange_bounded(
+                "192.0.2.53",
+                resolver._build_edns_query("timeout.example.test"),
+                timeout=0.01,
+            )
+        )
+    assert not tcp_called
+
+
 def test_typed_resolution_preserves_a_aaaa_ttl_and_provenance(monkeypatch):
     import ipaddress
 
