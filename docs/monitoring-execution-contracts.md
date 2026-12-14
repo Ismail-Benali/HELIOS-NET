@@ -1,9 +1,9 @@
 # Monitoring Execution Contracts: DNS, Dual Stack, and Conditional Verification
 
-**Status:** DNS/dual-stack transport and verification contracts implemented; the executable conditional-verification workflow remains follow-up work.  
+**Status:** Merged into `master` through PR #149 on 2026-12-14. DNS/dual-stack transport and verification contracts are implemented; executable conditional-verification remains follow-up work.  
 **Parent work:** Issue #111  
 **Branch:** `feat/dual-stack-verification-contracts`  
-**Base:** `feat/monitoring-collector-runner`
+**Base:** `master`
 
 This document defines the first implementation boundary for the agreed monitoring architecture. It does not authorize recurring collection or change RiskScorer, TemporalAssetGraph, or other analysis algorithms.
 
@@ -279,11 +279,14 @@ which enforces per-host and collection-wide deadlines.
 
 ## CI coverage for stacked pull requests
 
-The repository build workflow now listens for pull requests targeting feature
-branches as well as `master`. This is required because this branch targets
-`feat/monitoring-collector-runner` (PR #148), not the default branch. The
-full build matrix must be observed on this PR head before it is considered
-validated; benchmark-only success is not a substitute.
+The repository build workflow listens for pull requests targeting feature
+branches as well as `master`, so each layer of the stacked PR sequence receives
+its own validation. PR #147, #148, and #149 were merged into `master` on
+2026-12-14 in dependency order. The final PR #149 head
+`30c0f5d2fd148300d9233f9eee147e946d4f63e4` passed the complete Linux/Windows
+build-and-test and native-wheel matrix in workflow run
+[49336546100](https://github.com/Ismail-Benali/HELIOS-NET/actions/runs/49336546100),
+along with lint, security, coverage, Docker, and SQLite checks.
 
 
 CI revalidation: rerun the complete Python, native build, Linux and Windows checks after the resolver and strict-typing corrections. Do not treat the earlier cancelled pipeline as a pass.
@@ -308,4 +311,9 @@ The base workflow used `cancel-in-progress: true` for the shared workflow/ref co
 
 The legacy `EliteDNSResolver.resolve(domain, qtype)` list-returning API now delegates to the same bounded asynchronous nameserver transport used by `resolve_typed()`. It no longer offloads blocking `_query_sync()` calls with `asyncio.to_thread`. It preserves positive-result list compatibility, validates A/AAAA query types, applies the configured absolute per-query deadline, and caches only validated positive answers using the DNS TTL (capped at five minutes). Negative/timeout/error outcomes continue to map to an empty list for legacy callers; callers that need outcome distinctions must use `resolve_typed()`.
 
-Regression tests cover the bounded transport delegation, list API compatibility, negative outcome behavior, and unsupported query types. Full CI remains the authority for validation; do not mark this migration verified until the PR matrix passes.
+Regression tests cover the bounded transport delegation, list API compatibility, negative outcome behavior, and unsupported query types. The migration passed the full Linux/Windows and native-wheel matrix on the final merged head in workflow run [49336546100](https://github.com/Ismail-Benali/HELIOS-NET/actions/runs/49336546100).
+
+
+## Known transport limitation — DNS truncation
+
+The current bounded resolver transport uses UDP and rejects responses with the DNS TC (truncated) flag. It does not yet retry those queries over DNS-over-TCP. Large DNS responses that require TCP fallback can therefore remain unresolved or be classified as a resolver error. A future TCP fallback must share the same absolute per-host and collection deadlines, cancellation behavior, nameserver policy, and socket-cleanup guarantees, with offline tests for truncation and timeout. Do not describe the current resolver as implementing TCP fallback.
