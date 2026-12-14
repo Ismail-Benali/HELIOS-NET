@@ -582,12 +582,15 @@ def test_tcp_exchange_uses_length_prefix_and_reads_fragmented_response(monkeypat
         chunk = chunks.pop(0)
         return chunk[:size]
 
-    monkeypatch.setattr(socket, "socket", lambda *args: fake_socket)
-    monkeypatch.setattr(asyncio.BaseEventLoop, "sock_connect", fake_connect)
-    monkeypatch.setattr(asyncio.BaseEventLoop, "sock_sendall", fake_sendall)
-    monkeypatch.setattr(asyncio.BaseEventLoop, "sock_recv", fake_recv)
+    async def scenario():
+        loop_type = type(asyncio.get_running_loop())
+        monkeypatch.setattr(socket, "socket", lambda *args: fake_socket)
+        monkeypatch.setattr(loop_type, "sock_connect", fake_connect)
+        monkeypatch.setattr(loop_type, "sock_sendall", fake_sendall)
+        monkeypatch.setattr(loop_type, "sock_recv", fake_recv)
+        return await resolver._exchange_tcp_bounded("192.0.2.53", query)
 
-    result = asyncio.run(resolver._exchange_tcp_bounded("192.0.2.53", query))
+    result = asyncio.run(scenario())
 
     assert sent == [struct.pack("!H", len(query)) + query]
     assert result == response
