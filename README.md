@@ -98,6 +98,7 @@
 - [Continuous monitoring snapshot and drift contracts](docs/CONTINUOUS-MONITORING.md)
 - [Reproducible benchmarks](docs/BENCHMARKS.md)
 - [Pipeline performance report — العربية / Français / English](docs/PERFORMANCE-REPORT-2026-12-07.md)
+- [Temporal reconciliation optimization — العربية / Français / English](docs/TEMPORAL-RECONCILIATION-OPTIMIZATION-2026-12-09.md)
 - [Engineering roadmap](ROADMAP.md)
 - [Changelog](CHANGELOG.md)
 
