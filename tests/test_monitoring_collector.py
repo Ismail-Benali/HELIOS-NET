@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import socket
-
 import pytest
 
 from core.scope import ScopeEnforcer, ScopeError
+from engine.dns_resolution import AResult, AAAAResult, DNSOutcome, DNSResolution
 from engine.graph.model import AssetType
 from engine.monitoring_collector import collect_authorized_assets
 
@@ -146,24 +145,19 @@ def test_default_resolver_preserves_ipv4_and_ipv6_inventory(monkeypatch):
         ports=[80],
     )
 
-    def fake_getaddrinfo(name, port, *, family, type):
+    def fake_resolve(name: str, *, deadline=None, clock=None):
         assert name == "app.example.test"
-        assert family == socket.AF_UNSPEC
-        assert type == socket.SOCK_STREAM
-        return [
-            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", 80)),
-            (
-                socket.AF_INET6,
-                socket.SOCK_STREAM,
-                6,
-                "",
-                ("2001:db8::5", 80, 0, 0),
-            ),
-        ]
+        assert deadline == 45.0
+        assert callable(clock)
+        return DNSResolution(
+            hostname=name,
+            observed_at="2026-12-07T12:00:00Z",
+            resolver_id="test-resolver",
+            a=AResult(DNSOutcome.RESOLVED, ("10.0.0.5",), ttl_seconds=60),
+            aaaa=AAAAResult(DNSOutcome.RESOLVED, ("2001:db8::5",), ttl_seconds=60),
+        )
 
-    monkeypatch.setattr(
-        "engine.monitoring_collector.socket.getaddrinfo", fake_getaddrinfo
-    )
+    monkeypatch.setattr("engine.monitoring_collector._resolve_dual_stack", fake_resolve)
     result = collect_authorized_assets(
         scope=scope,
         target="app.example.test",
@@ -171,6 +165,7 @@ def test_default_resolver_preserves_ipv4_and_ipv6_inventory(monkeypatch):
         web_ports=[80],
         probe=lambda *args, **kwargs: {"open": False},
         pace=lambda: None,
+        clock=lambda: 0.0,
         observed_at="2026-12-07T12:00:00Z",
     )
 
@@ -332,3 +327,191 @@ def test_invalid_collector_limits_fail_before_collection(
         )
 
     assert calls == []
+
+
+
+def test_typed_dns_partial_family_failure_is_preserved_and_not_actionable():
+    typed_result = DNSResolution(
+        hostname="app.example.test",
+        observed_at="2026-12-09T16:30:00Z",
+        resolver_id="unit-test-resolver",
+        a=AResult(
+            DNSOutcome.RESOLVED,
+            ("10.0.0.5",),
+            ttl_seconds=120,
+            elapsed_seconds=0.01,
+        ),
+        aaaa=AAAAResult(
+            DNSOutcome.TIMEOUT,
+            error_code="timeout",
+            elapsed_seconds=3.0,
+        ),
+    )
+
+    result = collect_authorized_assets(
+        scope=_scope(),
+        target="app.example.test",
+        max_requests=4,
+        web_ports=[80],
+        resolve=lambda name: typed_result,
+        probe=lambda *args, **kwargs: {"open": False},
+        observed_at="2026-12-09T16:30:00Z",
+        pace=lambda: None,
+    )
+
+    assert result["dns_observations"]["app.example.test"]["a"]["outcome"] == "resolved"
+    assert (
+        result["dns_observations"]["app.example.test"]["aaaa"]["outcome"]
+        == "timeout"
+    )
+    assert result["dns_observations"]["app.example.test"]["a"]["ttl_seconds"] == 120
+    assert "10.0.0.5" in {
+        asset.canonical_value for asset in result["graph"].assets.values()
+    }
+    assert result["completeness"] == "partial"
+    assert result["removals_actionable"] is False
+    assert "dns_resolution_incomplete" in result["termination_reasons"]
+
+
+def test_typed_dns_complete_dual_stack_result_remains_actionable():
+    scope = ScopeEnforcer(
+        allowed_domains=["example.test"],
+        allowed_cidrs=["10.0.0.0/8", "2001:db8::/32"],
+        ports=[80],
+    )
+    typed_result = DNSResolution(
+        hostname="app.example.test",
+        observed_at="2026-12-09T16:30:00Z",
+        resolver_id="unit-test-resolver",
+        a=AResult(DNSOutcome.RESOLVED, ("10.0.0.5",)),
+        aaaa=AAAAResult(DNSOutcome.RESOLVED, ("2001:db8::5",)),
+    )
+
+    result = collect_authorized_assets(
+        scope=scope,
+        target="app.example.test",
+        max_requests=4,
+        web_ports=[80],
+        resolve=lambda name: typed_result,
+        probe=lambda *args, **kwargs: {"open": False},
+        observed_at="2026-12-09T16:30:00Z",
+        pace=lambda: None,
+    )
+
+    values = {asset.canonical_value for asset in result["graph"].assets.values()}
+    assert {"10.0.0.5", "2001:db8::5"} <= values
+    assert result["completeness"] == "complete"
+    assert result["removals_actionable"] is True
+
+
+def test_typed_dns_result_for_different_hostname_is_rejected():
+    typed_result = DNSResolution(
+        hostname="other.example.test",
+        observed_at="2026-12-09T16:30:00Z",
+        resolver_id="unit-test-resolver",
+        a=AResult(DNSOutcome.NODATA),
+        aaaa=AAAAResult(DNSOutcome.NODATA),
+    )
+
+    with pytest.raises(ValueError, match="hostname does not match"):
+        collect_authorized_assets(
+            scope=_scope(),
+            target="app.example.test",
+            resolve=lambda name: typed_result,
+            probe=lambda *args, **kwargs: {"open": False},
+            observed_at="2026-12-09T16:30:00Z",
+            pace=lambda: None,
+        )
+
+
+def test_collector_records_stale_dns_context_but_never_uses_it_as_current():
+    stale_result = DNSResolution(
+        hostname="app.example.test",
+        observed_at="2026-12-09T12:02:00Z",
+        resolver_id="test-resolver",
+        a=AResult(
+            DNSOutcome.TIMEOUT,
+            stale_addresses=("10.0.0.77",),
+            stale_observed_at="2026-12-09T12:00:00Z",
+            stale_ttl_seconds=120,
+        ),
+        aaaa=AAAAResult(DNSOutcome.NODATA),
+    )
+
+    def unexpected_probe(*args, **kwargs):
+        pytest.fail("stale DNS addresses must never be probed as current")
+
+    result = collect_authorized_assets(
+        scope=_scope(),
+        target="app.example.test",
+        resolve=lambda name: stale_result,
+        probe=unexpected_probe,
+        pace=lambda: None,
+        observed_at="2026-12-09T12:02:00Z",
+    )
+
+    observation = result["dns_observations"]["app.example.test"]["a"]
+    assert observation["stale_addresses"] == ["10.0.0.77"]
+    assert observation["stale_observed_at"] == "2026-12-09T12:00:00Z"
+    assert observation["stale_ttl_seconds"] == 120
+    assert "10.0.0.77" not in {
+        asset.canonical_value for asset in result["graph"].assets.values()
+    }
+    assert result["complete"] is False
+    assert result["removals_actionable"] is False
+
+
+def test_terminal_nxdomain_is_complete_absence_not_unresolved_failure():
+    terminal_result = DNSResolution(
+        hostname="app.example.test",
+        observed_at="2026-12-09T12:03:00Z",
+        resolver_id="test-resolver",
+        a=AResult(DNSOutcome.NXDOMAIN),
+        aaaa=AAAAResult(DNSOutcome.NXDOMAIN),
+    )
+
+    def unexpected_probe(*args, **kwargs):
+        pytest.fail("NXDOMAIN must not trigger an address probe")
+
+    result = collect_authorized_assets(
+        scope=_scope(),
+        target="app.example.test",
+        resolve=lambda name: terminal_result,
+        probe=unexpected_probe,
+        pace=lambda: None,
+        observed_at="2026-12-09T12:03:00Z",
+    )
+
+    assert result["complete"] is True
+    assert result["removals_actionable"] is True
+    assert result["termination_reasons"] == []
+    assert result["summary"]["blocked"] == [
+        {
+            "host": "app.example.test",
+            "reason": "dns-no-address",
+            "outcome": "nxdomain",
+        }
+    ]
+
+
+def test_terminal_nodata_is_complete_absence():
+    terminal_result = DNSResolution(
+        hostname="app.example.test",
+        observed_at="2026-12-09T12:04:00Z",
+        resolver_id="test-resolver",
+        a=AResult(DNSOutcome.NODATA),
+        aaaa=AAAAResult(DNSOutcome.NODATA),
+    )
+
+    result = collect_authorized_assets(
+        scope=_scope(),
+        target="app.example.test",
+        resolve=lambda name: terminal_result,
+        probe=lambda *args, **kwargs: pytest.fail("NODATA must not trigger a probe"),
+        pace=lambda: None,
+        observed_at="2026-12-09T12:04:00Z",
+    )
+
+    assert result["complete"] is True
+    assert result["removals_actionable"] is True
+    assert result["summary"]["blocked"][0]["outcome"] == "nodata"
