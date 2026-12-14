@@ -132,3 +132,22 @@ def test_history_and_event_storage_are_bounded():
 def test_invalid_retention_limits_are_rejected(kwargs):
     with pytest.raises(ValueError):
         TemporalAssetGraph(**kwargs)
+
+
+def test_active_subject_index_tracks_partial_disappearance_and_reappearance():
+    timeline = TemporalAssetGraph()
+    first = snapshot(1, 0)
+    timeline.ingest(first, complete=True, scope=scope())
+    all_keys = set(timeline.subjects)
+    assert timeline._present_subject_keys == all_keys
+
+    timeline.ingest(empty_snapshot(2, 1), complete=False, scope=scope())
+    assert timeline._present_subject_keys == all_keys
+
+    timeline.ingest(empty_snapshot(3, 2), complete=True, scope=scope())
+    assert timeline._present_subject_keys == set()
+    assert all(item["status"] == "disappeared" for item in timeline.subjects.values())
+
+    timeline.ingest(snapshot(4, 3), complete=True, scope=scope())
+    assert timeline._present_subject_keys == all_keys
+    assert all(item["status"] == "present" for item in timeline.subjects.values())
