@@ -1,6 +1,6 @@
 # Monitoring Execution Contracts: DNS, Dual Stack, and Conditional Verification
 
-**Status:** Merged into `master` through PR #149 on 2026-12-14. DNS/dual-stack transport and verification contracts are implemented; executable conditional-verification remains follow-up work.  
+**Status:** DNS/dual-stack transport and verification contracts were merged through PR #149 on 2026-12-14. A bounded independent child-task queue is now proposed in PR review; verification execution, evidence comparison, and parent aggregation remain follow-up work.  
 **Parent work:** Issue #111  
 **Branch:** `feat/dual-stack-verification-contracts`  
 **Base:** `master`
@@ -328,3 +328,49 @@ The bounded resolver first sends the query over connected UDP. If the response h
 ## DNS truncation fallback — merged 2026-12-14
 
 The bounded resolver now retries UDP responses with the DNS TC (truncated) flag over TCP against the same nameserver. TCP uses DNS two-byte length framing, exact-length reads, response-size validation, and explicit socket cleanup. UDP and TCP share one per-attempt timeout budget. Offline tests cover fallback selection, fragmented TCP reads, complete-UDP no-fallback, shared deadline, and timeout behavior. This implementation is merged in PR #156 (merge commit `84a1a7680d21a686d680f9b8ae5256618cb6d624`).
+
+
+## Independent verification queue — first implementation slice
+
+The first execution slice is implemented in `engine/verification_queue.py`.
+It adds a bounded SQLite-backed child queue in the existing monitoring
+database, without extending the parent `MonitoringRunQueue` claim semantics.
+
+The boundary is intentionally narrow:
+
+- Enqueue requires a currently owned, running parent run and validates the
+  supplied scope fingerprint against the parent's persisted monitoring scope.
+- Idempotency is scoped to the parent run. Reusing a key with different
+  request content or scope is rejected.
+- Pending/running child work is bounded per monitoring identity; request and
+  result payloads have explicit 64 KiB limits and attempts are capped at five.
+- Each child task has its own random lease token, expiry, owner, and monotonically
+  increasing fencing generation. It does not borrow the parent's lease.
+- An expired child lease can be reclaimed with a new generation. Completion
+  rejects stale tokens, stale generations, wrong owners, and expired leases.
+- Child completion stores a result only. It cannot advance the monitoring
+  checkpoint, commit a snapshot, or mark the parent run complete.
+- The queue performs no DNS, HTTP, socket, or other network operation. It is
+  not an executor, scheduler, conflict resolver, or parent aggregator.
+
+The queue currently requires the parent run to be in `running` state at
+enqueue time. A future coordinator must persist a staged parent candidate
+before creating child requests, and the parent must remain the sole authority
+that interprets child results and crosses the existing commit boundary.
+
+### Remaining implementation gates
+
+1. Add a scope-aware verification executor that consumes only the parent's
+   immutable staged candidate and rechecks authorization before every network
+   operation.
+2. Persist immutable child observations and provenance, not just a result
+   summary; retain original source references and timestamps.
+3. Add parent-side aggregation that preserves conflicts and returns
+   `UNRESOLVED` when source independence or context is insufficient. No
+   majority-only resolution.
+4. Add cancellation, lease renewal policy, queue shutdown behavior, and
+   resource governance before enabling multiple live workers.
+5. Exercise crash recovery, concurrent claims, lease expiry, scope mismatch,
+   stale fencing, and full CI on Linux and Windows.
+
+No recurring scheduler or live network execution is enabled by this change.
