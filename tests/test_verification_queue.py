@@ -1,1 +1,174 @@
-يحتوي هذا الملف على الاختبارات، وهو مطابق تمامًا للمحتوى المحلي المعروض سابقًا (بعد إصلاح الطابع الزمني).
+"""Offline tests for the independent conditional-verification queue."""
+
+from __future__ import annotations
+
+import pytest
+
+from core.scope import ScopeEnforcer
+from engine.graph.model import TypedAssetGraph
+from engine.monitoring import build_snapshot
+from engine.monitoring_runs import MonitoringRunQueue
+from engine.monitoring_store import MonitoringStore
+from engine.verification_queue import VerificationQueue
+
+
+def _scope():
+    return ScopeEnforcer(
+        allowed_cidrs=["10.0.0.0/8"],
+        allowed_domains=["example.test"],
+        ports=[443],
+    )
+
+
+def _parent(tmp_path):
+    store = MonitoringStore(tmp_path)
+    scope = _scope()
+    graph = TypedAssetGraph()
+    graph.add_asset("host", "app.example.test")
+    snapshot = build_snapshot(
+        monitoring_id="verify-lab",
+        sequence=1,
+        observed_at="2026-01-01T00:00:00Z",
+        target="app.example.test",
+        graph=graph,
+        scope=scope,
+    )
+    store.create_baseline(snapshot, scope=scope)
+    parent_queue = MonitoringRunQueue(store)
+    parent = parent_queue.enqueue(
+        "verify-lab",
+        "parent-once",
+        {"target": "app.example.test"},
+        now_epoch=1767225600,
+    )
+    lease = store.acquire_lease(
+        "verify-lab", "parent-worker", now_epoch=1767225601, lease_seconds=60
+    )
+    claimed = parent_queue.claim_next(
+        "verify-lab", "parent-worker", lease["lease_token"], now_epoch=1767225602
+    )
+    assert claimed is not None
+    with store._session() as connection:
+        fingerprint = connection.execute(
+            "SELECT scope_fingerprint FROM monitoring_state WHERE monitoring_id = ?",
+            ("verify-lab",),
+        ).fetchone()["scope_fingerprint"]
+    return store, parent_queue, parent, lease, fingerprint
+
+
+def _enqueue(queue, parent, lease, fingerprint, *, key="verify:1", now=1767225603):
+    return queue.enqueue(
+        parent_run_id=parent["run_id"],
+        monitoring_id="verify-lab",
+        idempotency_key=key,
+        scope_fingerprint=fingerprint,
+        request={
+            "source_observation_ids": ["obs-a", "obs-b"],
+            "trigger": "material_conflict",
+        },
+        parent_owner_id="parent-worker",
+        parent_lease_token=lease["lease_token"],
+        now_epoch=now,
+    )
+
+
+def test_verification_enqueue_is_idempotent_and_capacity_bounded(tmp_path):
+    store, _, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store, max_pending_per_monitoring=1)
+    first = _enqueue(queue, parent, lease, fingerprint)
+    replay = _enqueue(queue, parent, lease, fingerprint, now=1767225604)
+    assert replay["task_id"] == first["task_id"]
+    with pytest.raises(OverflowError, match="at capacity"):
+        # Use a timestamp at or after the replay call: every successful
+        # enqueue advances the lease watermark (last_now), and reusing the
+        # earlier default would trip the monotonic-clock guard instead.
+        _enqueue(queue, parent, lease, fingerprint, key="verify:2", now=1767225605)
+
+
+def test_verification_enqueue_requires_parent_lease_and_exact_scope(tmp_path):
+    store, _, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+    with pytest.raises(ValueError, match="scope does not match"):
+        _enqueue(queue, parent, lease, "different-scope")
+    with pytest.raises(ValueError, match="lease ownership changed"):
+        queue.enqueue(
+            parent_run_id=parent["run_id"],
+            monitoring_id="verify-lab",
+            idempotency_key="unauthorized",
+            scope_fingerprint=fingerprint,
+            request={},
+            parent_owner_id="other-worker",
+            parent_lease_token=lease["lease_token"],
+            now_epoch=1767225603,
+        )
+
+
+def test_two_child_tasks_receive_independent_leases(tmp_path):
+    store, _, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+    first = _enqueue(queue, parent, lease, fingerprint, key="verify:1")
+    second = _enqueue(queue, parent, lease, fingerprint, key="verify:2")
+    claim_a = queue.claim_next("verify-lab", "verifier-a", now_epoch=1767225604)
+    claim_b = queue.claim_next("verify-lab", "verifier-b", now_epoch=1767225605)
+    assert claim_a is not None and claim_b is not None
+    assert {claim_a["task_id"], claim_b["task_id"]} == {
+        first["task_id"],
+        second["task_id"],
+    }
+    assert claim_a["lease_token"] != claim_b["lease_token"]
+    assert claim_a["fencing_generation"] == claim_b["fencing_generation"] == 1
+
+
+def test_expired_child_lease_is_refenced_and_stale_worker_is_rejected(tmp_path):
+    store, _, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+    task = _enqueue(queue, parent, lease, fingerprint)
+    old = queue.claim_next(
+        "verify-lab", "verifier-a", now_epoch=1767225604, lease_seconds=2
+    )
+    assert old is not None
+    fresh = queue.claim_next(
+        "verify-lab", "verifier-b", now_epoch=1767225607, lease_seconds=10
+    )
+    assert fresh is not None
+    assert fresh["task_id"] == task["task_id"]
+    assert fresh["fencing_generation"] == old["fencing_generation"] + 1
+    with pytest.raises(ValueError, match="lease or fencing generation changed"):
+        queue.complete(
+            old["task_id"],
+            "verifier-a",
+            old["lease_token"],
+            old["fencing_generation"],
+            {"status": "confirmed"},
+            now_epoch=1767225608,
+        )
+
+
+def test_child_completion_does_not_finalize_parent_monitoring_run(tmp_path):
+    store, parent_queue, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+    task = _enqueue(queue, parent, lease, fingerprint)
+    claimed = queue.claim_next("verify-lab", "verifier-a", now_epoch=1767225604)
+    assert claimed is not None
+    completed = queue.complete(
+        task["task_id"],
+        "verifier-a",
+        claimed["lease_token"],
+        claimed["fencing_generation"],
+        {"status": "unresolved"},
+        now_epoch=1767225605,
+    )
+    assert completed["state"] == "completed"
+    assert completed["result"] == {"status": "unresolved"}
+    assert parent_queue.get_run(parent["run_id"])["state"] == "running"
+    assert store.get_checkpoint("verify-lab")["last_sequence"] == 1
+
+
+def test_claim_limits_lease_duration_and_attempts(tmp_path):
+    store, _, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+    _enqueue(queue, parent, lease, fingerprint)
+    with pytest.raises(ValueError, match="between 1 and 300"):
+        queue.claim_next(
+            "verify-lab", "verifier-a", now_epoch=1767225604, lease_seconds=301
+        )
