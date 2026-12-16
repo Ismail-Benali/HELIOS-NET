@@ -408,7 +408,7 @@ class VerificationQueue:
             or fencing_generation < 1
         ):
             raise ValueError("fencing_generation must be a positive integer")
-        now_text = _timestamp(now_epoch)
+        _timestamp(now_epoch)
         with self.store._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
@@ -432,9 +432,6 @@ class VerificationQueue:
                         "parent monitoring run is no longer active under its current lease"
                     )
                 expires_at = float(row["lease_expires_at"])
-                # Keep the timestamp parser/validation in the same transaction
-                # as the state check; no lease watermark is advanced here.
-                _ = now_text
                 connection.commit()
                 return expires_at
             except Exception:
