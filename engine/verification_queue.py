@@ -610,6 +610,49 @@ class VerificationQueue:
             ).fetchall()
         return [self._row_to_dict(row) for row in rows]
 
+    def list_observation_metadata(self, parent_run_id: str) -> list[dict[str, Any]]:
+        """Stream-verify child observations and return compact parent metadata."""
+        if not isinstance(parent_run_id, str) or not parent_run_id.strip():
+            raise ValueError("parent_run_id must be non-empty")
+        summaries: list[dict[str, Any]] = []
+        with self.store._session() as connection:
+            cursor = connection.execute(
+                """
+                SELECT observation_id, task_id, attempt_id, evidence_digest,
+                       observation_json, created_at
+                FROM verification_observations
+                WHERE parent_run_id = ?
+                ORDER BY created_at, observation_id
+                """,
+                (parent_run_id,),
+            )
+            for row in cursor:
+                payload = json.loads(row["observation_json"])
+                actual = hashlib.sha256(
+                    _canonical_json(payload).encode("utf-8")
+                ).hexdigest()
+                if actual != row["evidence_digest"]:
+                    raise ValueError("stored verification observation digest mismatch")
+                summaries.append(
+                    {
+                        "observation_id": row["observation_id"],
+                        "task_id": row["task_id"],
+                        "parent_run_id": parent_run_id,
+                        "attempt_id": row["attempt_id"],
+                        "evidence_digest": actual,
+                        "created_at": row["created_at"],
+                        "observation": {
+                            "candidate_digest": payload.get("candidate_digest"),
+                            "scope_fingerprint": payload.get("scope_fingerprint"),
+                            "context": payload.get("context"),
+                            "execution": payload.get("execution"),
+                            "collection": payload.get("collection"),
+                            "evidence": payload.get("evidence"),
+                        },
+                    }
+                )
+        return summaries
+
     def claim_next(
         self,
         monitoring_id: str,
