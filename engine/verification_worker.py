@@ -130,7 +130,9 @@ def run_next_verification_task(
     generation = int(task["fencing_generation"])
     attempt_id = f"{task_id}:{task['attempt_count']}"
 
-    def finish_unresolved(rationale: str, error_type: str | None = None) -> dict[str, Any]:
+    def finish_unresolved(
+        rationale: str, error_type: str | None = None
+    ) -> dict[str, Any]:
         queue.assert_active(
             task_id,
             worker_id,
@@ -186,14 +188,18 @@ def run_next_verification_task(
             now_epoch=current_epoch(),
         )
         if candidate["candidate_digest"] != candidate_digest:
-            raise ValueError("verification request references a different parent candidate")
+            raise ValueError(
+                "verification request references a different parent candidate"
+            )
         snapshot = candidate["snapshot"]
         monitoring.validate_snapshot(snapshot, scope=scope)
         if (
             snapshot["scope_fingerprint"] != task["scope_fingerprint"]
             or snapshot["target"] != target
         ):
-            raise ValueError("verification target or scope differs from parent candidate")
+            raise ValueError(
+                "verification target or scope differs from parent candidate"
+            )
         scope.check(target)
 
         expiry = queue.assert_active(
@@ -214,7 +220,9 @@ def run_next_verification_task(
         remaining = expiry - current_epoch()
         collection_budget = min(float(requested_deadline), remaining - 2.0)
         if collection_budget < 0.1:
-            raise ValueError("child and parent leases leave insufficient verification time")
+            raise ValueError(
+                "child and parent leases leave insufficient verification time"
+            )
 
         collection = collector(
             scope=scope,
@@ -238,7 +246,9 @@ def run_next_verification_task(
         graph = collection.get("graph")
         if graph is None:
             raise ValueError("verification collector returned no graph")
-        graph_document = graph.to_dict() if callable(getattr(graph, "to_dict", None)) else graph
+        graph_document = (
+            graph.to_dict() if callable(getattr(graph, "to_dict", None)) else graph
+        )
         if not isinstance(graph_document, dict):
             raise TypeError("verification graph must serialize to an object")
         observed_at = collection.get("observed_at")
@@ -337,7 +347,9 @@ def run_next_verification_task(
             now_epoch=current_epoch(),
         )
     except (KeyError, TypeError, ValueError, OverflowError) as exc:
-        return finish_unresolved("verification_request_or_collection_invalid", type(exc).__name__)
+        return finish_unresolved(
+            "verification_request_or_collection_invalid", type(exc).__name__
+        )
     except Exception as exc:
         # Preserve the lease fence: if the parent or child lease has gone stale,
         # finish_unresolved() will itself reject the write rather than masking it.
