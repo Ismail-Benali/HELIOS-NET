@@ -405,26 +405,27 @@ No recurring scheduler or live network execution is enabled by this change.
 - The lower-level `resolve_host()` helper remains a compatibility function
   over OS `getaddrinfo(AF_UNSPEC)` without a portable hard timeout. It is no
   longer the standard campaign asset-runner default.
-- PR #163 is the in-review one-shot child executor. It loads the exact staged
-  parent candidate under the child lease, validates its digest and scope,
-  rechecks both leases at collection boundaries, persists immutable child
-  observations with provenance, and returns `UNRESOLVED` for parent-owned
-  aggregation. It does not automatically enqueue tasks or resolve conflicts.
+- PR #163 is merged as `f87e8c07831206fa8502f75414723b869b99779b`. The
+  one-shot child executor loads the exact staged parent candidate under the
+  child lease, validates its digest and scope, rechecks both leases at
+  collection boundaries, persists immutable child observations with provenance,
+  and returns `UNRESOLVED` for parent-owned aggregation. It does not
+  automatically enqueue tasks or resolve conflicts.
 - The next execution gate is explicit parent-owned orchestration and aggregation
   of child observations, followed by an end-to-end scenario. Resource governance
   and recurring scheduling remain open.
 - No recurring scheduler or continuous network collection is enabled. Existing
   scoring, graph, anomaly, and correlation algorithms remain unchanged.
-- Documentation synchronization was checked against merged PRs #158–#162 and
-  the current PR #163 diff. No local tests were run for this documentation edit.
+- Documentation synchronization was checked against merged PRs #158–#163.
+  No local tests were run for this documentation edit.
 
 
 
 ## Asset runner DNS integration — PR #161
 
-The standard campaign `asset_runner` is being migrated from the legacy
-`discover_assets()` default (`socket.getaddrinfo(AF_UNSPEC)`) to the existing
-`EliteDNSResolver.resolve_typed()` backend.
+The standard campaign `asset_runner` now uses the existing cancellable
+`EliteDNSResolver.resolve_typed()` backend instead of the legacy
+`discover_assets()` default (`socket.getaddrinfo(AF_UNSPEC)`).
 
 The integration preserves the existing discovery engine and its scope checks,
 CT expansion, redirect validation, deep-document probes, and request/host
@@ -481,6 +482,7 @@ labels are caller-supplied provenance, not proof of independent origins.
 Parent-owned orchestration must validate those references and preserve
 conflicting observations; no majority-only adjudication is implemented.
 
-PR #163 remains in review until the latest Linux/Windows pipeline, lint,
-security, coverage, and Docker workflows all pass. No recurring scheduler or
+PR #163 merged after its final Build Pipeline (Linux/Windows and native
+wheels), Coverage, Lint, Security, and Docker workflows all passed on the exact
+head `0953bf76c27d1b9efe774c1864fd494f630cb70d`. No recurring scheduler or
 live verification mode is enabled by this executor.
