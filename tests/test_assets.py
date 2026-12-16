@@ -17,6 +17,7 @@ import pytest
 import modules.registry as registry
 from core.planner import PlanStep
 from core.scope import ScopeEnforcer, ScopeError
+from engine.dns_resolution import AAAAResult, AResult, DNSOutcome, DNSResolution
 from modules.discovery.assets import (
     decode_certificate,
     discover_assets,
@@ -665,6 +666,134 @@ def test_asset_runner_merges_findings_into_the_context(make_server):
     assert result["assets"] >= 1
     assert ctx["discovered_hosts"] == ["127.0.0.1"]
     assert any(f.get("title") == "Service" for f in ctx["findings"])
+
+
+def test_asset_runner_uses_typed_dual_stack_dns(make_server, monkeypatch):
+    port = make_server(default_status=200, default_title="Typed DNS")
+    calls: list[str] = []
+
+    class FakeResolver:
+        async def resolve_typed(self, name, *, deadline, clock):
+            calls.append(name)
+            assert deadline > clock()
+            return DNSResolution(
+                hostname=name,
+                observed_at="2026-12-16T12:00:00Z",
+                resolver_id="test-elite-dns",
+                a=AResult(DNSOutcome.RESOLVED, ("127.0.0.1",), ttl_seconds=60),
+                aaaa=AAAAResult(DNSOutcome.NODATA),
+            )
+
+    monkeypatch.setattr(registry, "_ASSET_DNS_RESOLVER", FakeResolver())
+    ctx = {
+        "scope": ScopeEnforcer(
+            allowed_domains=["app.example.test"],
+            allowed_cidrs=["127.0.0.1/32"],
+            ports=[port],
+        ),
+        "scope_ports": [port],
+    }
+    step = PlanStep(
+        step_id=1,
+        module="asset",
+        action="discover",
+        target="app.example.test",
+        params={"web_ports": [port], "max_requests": 4},
+    )
+
+    result = registry.asset_runner(step, ctx)
+
+    assert calls == ["app.example.test"]
+    assert result["dns_observations"]["app.example.test"]["resolver_id"] == "test-elite-dns"
+    assert result["dns_observations"]["app.example.test"]["a"]["addresses"] == [
+        "127.0.0.1"
+    ]
+    assert result["complete"] is True
+    assert any(f.get("title") == "Typed DNS" for f in ctx["findings"])
+
+
+def test_asset_runner_marks_partial_family_failure_incomplete(make_server, monkeypatch):
+    port = make_server(default_status=200, default_title="IPv4 only")
+
+    class FakeResolver:
+        async def resolve_typed(self, name, *, deadline, clock):
+            return DNSResolution(
+                hostname=name,
+                observed_at="2026-12-16T12:00:00Z",
+                resolver_id="test-elite-dns",
+                a=AResult(DNSOutcome.RESOLVED, ("127.0.0.1",), ttl_seconds=60),
+                aaaa=AAAAResult(
+                    DNSOutcome.TIMEOUT,
+                    error_code="timeout",
+                    stale_addresses=("2001:db8::5",),
+                    stale_observed_at="2026-12-16T11:59:00Z",
+                    stale_ttl_seconds=60,
+                ),
+            )
+
+    monkeypatch.setattr(registry, "_ASSET_DNS_RESOLVER", FakeResolver())
+    ctx = {
+        "scope": ScopeEnforcer(
+            allowed_domains=["app.example.test"],
+            allowed_cidrs=["127.0.0.1/32", "2001:db8::/32"],
+            ports=[port],
+        ),
+        "scope_ports": [port],
+    }
+    step = PlanStep(
+        step_id=1,
+        module="asset",
+        action="discover",
+        target="app.example.test",
+        params={"web_ports": [port], "max_requests": 4},
+    )
+
+    result = registry.asset_runner(step, ctx)
+
+    observation = result["dns_observations"]["app.example.test"]
+    assert observation["aaaa"]["outcome"] == "timeout"
+    assert observation["aaaa"]["stale_addresses"] == ["2001:db8::5"]
+    assert result["complete"] is False
+    assert result["completeness"] == "partial"
+    assert "dns_resolution_incomplete" in result["termination_reasons"]
+    assert result["resolved_hosts"][0]["addresses"] == ["127.0.0.1"]
+
+
+def test_asset_runner_treats_terminal_nxdomain_as_complete_absence(monkeypatch):
+    class FakeResolver:
+        async def resolve_typed(self, name, *, deadline, clock):
+            return DNSResolution(
+                hostname=name,
+                observed_at="2026-12-16T12:00:00Z",
+                resolver_id="test-elite-dns",
+                a=AResult(DNSOutcome.NXDOMAIN),
+                aaaa=AAAAResult(DNSOutcome.NXDOMAIN),
+            )
+
+    monkeypatch.setattr(registry, "_ASSET_DNS_RESOLVER", FakeResolver())
+    ctx = {
+        "scope": ScopeEnforcer(allowed_domains=["missing.example.test"]),
+        "scope_ports": [],
+    }
+    step = PlanStep(
+        step_id=1,
+        module="asset",
+        action="discover",
+        target="missing.example.test",
+        params={"web_ports": [80], "max_requests": 4},
+    )
+
+    result = registry.asset_runner(step, ctx)
+
+    assert result["complete"] is True
+    assert result["termination_reasons"] == []
+    assert result["blocked"] == [
+        {
+            "host": "missing.example.test",
+            "reason": "dns-no-address",
+            "outcome": "nxdomain",
+        }
+    ]
 
 
 def test_tls_info_records_sha256_of_presented_certificate():
