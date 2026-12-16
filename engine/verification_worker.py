@@ -38,6 +38,52 @@ def _required_text(request: dict[str, Any], name: str) -> str:
     return value.strip()
 
 
+def _bounded_int(
+    request: dict[str, Any], name: str, default: int, minimum: int, maximum: int
+) -> int:
+    value = request.get(name, default)
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or not minimum <= value <= maximum
+    ):
+        raise ValueError(f"{name} must be between {minimum} and {maximum}")
+    return value
+
+
+def _bounded_timeout(request: dict[str, Any]) -> float:
+    value = request.get("timeout", 2.0)
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or not 0.1 <= value <= 5.0
+    ):
+        raise ValueError("timeout must be between 0.1 and 5 seconds")
+    return float(value)
+
+
+def _bounded_web_ports(request: dict[str, Any]) -> list[int] | None:
+    value = request.get("web_ports")
+    if value is None:
+        return None
+    if (
+        not isinstance(value, list)
+        or not value
+        or len(value) > 16
+        or any(
+            isinstance(port, bool)
+            or not isinstance(port, int)
+            or not 1 <= port <= 65535
+            for port in value
+        )
+    ):
+        raise ValueError("web_ports must contain 1 to 16 valid TCP ports")
+    if len(set(value)) != len(value):
+        raise ValueError("web_ports must not contain duplicates")
+    return value
+
+
 def _source_ids(request: dict[str, Any]) -> tuple[str, ...]:
     values = request.get("source_observation_ids")
     if (
@@ -202,6 +248,18 @@ def run_next_verification_task(
             )
         scope.check(target)
 
+        max_hosts = _bounded_int(request, "max_hosts", 10, 1, 20)
+        max_requests = _bounded_int(request, "max_requests", 40, 1, 100)
+        timeout = _bounded_timeout(request)
+        web_ports = _bounded_web_ports(request)
+        seeds = request.get("seeds")
+        if seeds is not None and (
+            not isinstance(seeds, list)
+            or len(seeds) > max_hosts
+            or any(not isinstance(seed, str) or not seed.strip() for seed in seeds)
+        ):
+            raise ValueError("seeds must be a list of at most max_hosts non-empty names")
+
         expiry = queue.assert_active(
             task_id,
             worker_id,
@@ -227,11 +285,11 @@ def run_next_verification_task(
         collection = collector(
             scope=scope,
             target=target,
-            seeds=request.get("seeds"),
-            max_hosts=request.get("max_hosts", 10),
-            max_requests=request.get("max_requests", 40),
-            web_ports=request.get("web_ports"),
-            timeout=request.get("timeout", 2.0),
+            seeds=seeds,
+            max_hosts=max_hosts,
+            max_requests=max_requests,
+            web_ports=web_ports,
+            timeout=timeout,
             deadline_seconds=collection_budget,
             clock=clock,
             resolve=resolve,
