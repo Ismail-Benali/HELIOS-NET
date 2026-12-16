@@ -359,13 +359,14 @@ parent candidate before creating child requests, and the parent must remain
 the sole authority that interprets child results and crosses the existing
 commit boundary.
 
-**Lifecycle gap to close before enabling execution:** child claim, heartbeat,
-and completion operations must be checked against the current parent-run
-lifecycle, not only the parent lease at enqueue time. A child task must not
-remain claimable or consume resources after its parent run has expired, been
-cancelled, or reached a terminal state. Define atomic parent-state checks and
-cancellation/reclaim semantics, then cover the race between parent termination
-and child claim with concurrency tests.
+**Parent lifecycle fencing — implemented in PR #159:** child claims now
+revalidate that the parent run is still `running` under its current monitoring
+lease. Claiming retires queued/running child tasks whose parent is terminal.
+The child `assert_active()` and `complete()` paths also reject an expired,
+replaced, cancelled, or otherwise inactive parent lease. The child assertion
+returns the earlier of the child and parent lease expiries so an executor can
+bound each operation by both leases. This closes the previously documented
+orphan-claim/completion gap; it does not provide lease renewal or an executor.
 
 ### Remaining implementation gates
 
@@ -392,14 +393,50 @@ No recurring scheduler or live network execution is enabled by this change.
   verification executor or adjudication engine.
 - The one-shot monitoring collector and worker are implemented. No recurring
   scheduler or continuous network collection is enabled.
-- The main outstanding execution boundary is parent/child lifecycle coupling:
-  child tasks must not be claimed or continue consuming resources after parent
-  expiry, cancellation, or terminal completion.
-- The general discovery `getaddrinfo(AF_UNSPEC)` helper remains dual-stack but
-  cannot promise a portable hard timeout/cancellation. The typed monitoring
-  resolver is the bounded path.
-- The next implementation gate is lifecycle correctness and tests, followed
-  by a scope-aware independent executor and parent-owned aggregation. Keep
-  existing scoring, graph, anomaly, and correlation algorithms unchanged.
-- Documentation-only validation for this synchronization: compared against
-  the current source files and repository state. No local tests were run.
+- PR #159 closes the parent/child lifecycle boundary: child claims and
+  completion revalidate the active parent run/lease; terminal-parent queued and
+  running tasks are retired; `assert_active()` exposes a parent-bounded
+  operation expiry. This does not renew leases or execute verification work.
+- PR #161 is the in-review integration of the typed cancellable A/AAAA resolver
+  into the standard `asset_runner`. It preserves family outcomes, TTL,
+  provenance and stale metadata, never probes stale answers, and marks
+  incomplete family results partial. It supports an injected internal resolver
+  through `ctx['dns_resolver']`; the built-in default still uses public DNS.
+- The lower-level `resolve_host()` helper remains a compatibility function
+  over OS `getaddrinfo(AF_UNSPEC)` without a portable hard timeout. The standard
+  asset runner's migration is tracked separately in PR #161.
+- The next execution gate is a bounded, scope-aware independent verification
+  executor and immutable child evidence, followed by parent-owned aggregation.
+  Resource governance and end-to-end scenario coverage remain open.
+- No recurring scheduler or continuous network collection is enabled. Existing
+  scoring, graph, anomaly, and correlation algorithms remain unchanged.
+- Documentation synchronization was checked against merged PRs #158–#160 and
+  the current PR #161 diff. No local tests were run for this documentation edit.
+
+
+
+## Asset runner DNS integration — PR #161
+
+The standard campaign `asset_runner` is being migrated from the legacy
+`discover_assets()` default (`socket.getaddrinfo(AF_UNSPEC)`) to the existing
+`EliteDNSResolver.resolve_typed()` backend.
+
+The integration preserves the existing discovery engine and its scope checks,
+CT expansion, redirect validation, deep-document probes, and request/host
+budgets. It adds typed A/AAAA observations and one absolute collection deadline
+to the asset-runner call path. Current successful answers alone are eligible
+for scope filtering and probes; stale addresses remain metadata only. If either
+family is transient or incomplete, the resulting asset snapshot is partial even
+when the other family has addresses. A consistent terminal NXDOMAIN/NODATA
+pair remains a complete no-address observation.
+
+The synchronous runner does not nest an event loop. If called from an active
+loop without an async orchestration boundary, it records a typed resolver error
+rather than falling back to blocking system DNS. An organization can inject a
+trusted resolver implementing async `resolve_typed()` through
+`ctx['dns_resolver']`. The built-in default nameservers remain public; private
+zones must explicitly inject internal resolvers to avoid leaking internal names.
+
+PR #161 is not considered complete until its final Linux/Windows, lint,
+security, coverage, and Docker checks pass. No local test execution is claimed
+for the current PR head.
