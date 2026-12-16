@@ -93,6 +93,30 @@ class VerificationQueue:
                 """
             )
 
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS verification_observations (
+                    observation_id TEXT PRIMARY KEY,
+                    task_id TEXT NOT NULL,
+                    parent_run_id TEXT NOT NULL,
+                    monitoring_id TEXT NOT NULL,
+                    attempt_id TEXT NOT NULL,
+                    execution_id TEXT NOT NULL,
+                    evidence_digest TEXT NOT NULL,
+                    observation_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    UNIQUE (task_id, attempt_id),
+                    FOREIGN KEY (task_id) REFERENCES verification_tasks(task_id)
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_verification_observations_parent
+                ON verification_observations(parent_run_id, created_at, observation_id)
+                """
+            )
+
     def enqueue(
         self,
         *,
@@ -256,6 +280,15 @@ class VerificationQueue:
         ).fetchone()
         if parent is None or parent["state"] != "running":
             return None
+        candidate = connection.execute(
+            """
+            SELECT committed FROM monitoring_run_candidates
+            WHERE run_id = ? AND monitoring_id = ?
+            """,
+            (task_row["parent_run_id"], task_row["monitoring_id"]),
+        ).fetchone()
+        if candidate is not None and bool(candidate["committed"]):
+            return None
         token = parent["lease_token"]
         if not isinstance(token, str):
             return None
@@ -275,6 +308,292 @@ class VerificationQueue:
         cls, connection: Any, task_row: Any, now_epoch: int | float
     ) -> bool:
         return cls._parent_lease_expiry(connection, task_row, now_epoch) is not None
+
+    def _require_active_child_lease(
+        self,
+        connection: Any,
+        row: Any,
+        worker_id: str,
+        lease_token: str,
+        fencing_generation: int,
+        now_epoch: int | float,
+    ) -> None:
+        if (
+            row["state"] != "running"
+            or row["lease_owner"] != worker_id.strip()
+            or row["lease_token_hash"] != _digest(lease_token)
+            or row["fencing_generation"] != fencing_generation
+            or row["lease_expires_at"] is None
+            or float(row["lease_expires_at"]) <= float(now_epoch)
+        ):
+            raise ValueError("verification lease or fencing generation changed")
+        if not self._parent_is_active(connection, row, float(now_epoch)):
+            raise ValueError(
+                "parent monitoring run is no longer active under its current lease"
+            )
+
+    def load_parent_candidate(
+        self,
+        task_id: str,
+        worker_id: str,
+        lease_token: str,
+        fencing_generation: int,
+        *,
+        now_epoch: int | float,
+    ) -> dict[str, Any]:
+        """Load the exact immutable parent candidate under the child lease."""
+        _timestamp(now_epoch)
+        with self.store._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                task = connection.execute(
+                    "SELECT * FROM verification_tasks WHERE task_id = ?",
+                    (task_id,),
+                ).fetchone()
+                if task is None:
+                    raise KeyError("verification task does not exist")
+                self._require_active_child_lease(
+                    connection,
+                    task,
+                    worker_id,
+                    lease_token,
+                    fencing_generation,
+                    now_epoch,
+                )
+                candidate = connection.execute(
+                    """
+                    SELECT candidate_digest, candidate_json, sequence, committed
+                    FROM monitoring_run_candidates
+                    WHERE run_id = ? AND monitoring_id = ?
+                    """,
+                    (task["parent_run_id"], task["monitoring_id"]),
+                ).fetchone()
+                if candidate is None:
+                    raise ValueError("parent run has no immutable staged candidate")
+                payload = json.loads(candidate["candidate_json"])
+                canonical = _canonical_json(payload)
+                actual = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+                if actual != candidate["candidate_digest"]:
+                    raise ValueError("parent candidate digest verification failed")
+                if (
+                    bool(candidate["committed"])
+                    or payload.get("complete") is not True
+                    or not isinstance(payload.get("snapshot"), dict)
+                    or payload["snapshot"].get("scope_fingerprint")
+                    != task["scope_fingerprint"]
+                ):
+                    raise ValueError(
+                        "parent candidate is committed, incomplete, or scope-mismatched"
+                    )
+                connection.commit()
+                return {
+                    **payload,
+                    "candidate_digest": actual,
+                    "sequence": candidate["sequence"],
+                    "committed": bool(candidate["committed"]),
+                }
+            except Exception:
+                connection.rollback()
+                raise
+
+    def record_observation(
+        self,
+        task_id: str,
+        worker_id: str,
+        lease_token: str,
+        fencing_generation: int,
+        *,
+        attempt_id: str,
+        execution_id: str,
+        observation_id: str,
+        observation: dict[str, Any],
+        now_epoch: int | float,
+    ) -> dict[str, Any]:
+        """Append one immutable child observation while both leases remain live."""
+        for name, value in (
+            ("attempt_id", attempt_id),
+            ("execution_id", execution_id),
+            ("observation_id", observation_id),
+        ):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be non-empty")
+        if not isinstance(observation, dict):
+            raise TypeError("observation must be an object")
+        observation_json = _canonical_json(observation)
+        encoded = observation_json.encode("utf-8")
+        if len(encoded) > 4 * 1024 * 1024:
+            raise ValueError("verification observation exceeds the 4 MiB limit")
+        evidence_digest = hashlib.sha256(encoded).hexdigest()
+        now_text = _timestamp(now_epoch)
+        with self.store._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                task = connection.execute(
+                    "SELECT * FROM verification_tasks WHERE task_id = ?",
+                    (task_id,),
+                ).fetchone()
+                if task is None:
+                    raise KeyError("verification task does not exist")
+                self._require_active_child_lease(
+                    connection,
+                    task,
+                    worker_id,
+                    lease_token,
+                    fencing_generation,
+                    now_epoch,
+                )
+                request = json.loads(task["request_json"])
+                execution = observation.get("execution")
+                context = observation.get("context")
+                evidence = observation.get("evidence")
+                execution_sources = (
+                    tuple(execution.get("source_observation_ids", ()))
+                    if isinstance(execution, dict)
+                    else ()
+                )
+                evidence_core = {
+                    key: value
+                    for key, value in observation.items()
+                    if key != "evidence"
+                }
+                expected_evidence_digest = hashlib.sha256(
+                    _canonical_json(evidence_core).encode("utf-8")
+                ).hexdigest()
+                if (
+                    observation.get("task_id") != task_id
+                    or observation.get("parent_run_id") != task["parent_run_id"]
+                    or observation.get("monitoring_id") != task["monitoring_id"]
+                    or observation.get("scope_fingerprint") != task["scope_fingerprint"]
+                    or observation.get("candidate_digest")
+                    != request.get("candidate_digest")
+                    or observation.get("execution_id") != execution_id
+                    or observation.get("attempt_id") != attempt_id
+                    or attempt_id != f"{task_id}:{task['attempt_count']}"
+                    or not isinstance(execution, dict)
+                    or execution.get("execution_id") != execution_id
+                    or execution.get("parent_task_id") != task_id
+                    or execution.get("attempt_id") != attempt_id
+                    or execution.get("worker_id") != worker_id.strip()
+                    or execution.get("lease_id") != _digest(lease_token)
+                    or execution.get("fencing_generation") != fencing_generation
+                    or execution.get("scope_fingerprint") != task["scope_fingerprint"]
+                    or execution.get("trigger") != request.get("trigger")
+                    or execution_sources
+                    != tuple(request.get("source_observation_ids", ()))
+                    or not isinstance(context, dict)
+                    or context.get("worker_id") != worker_id.strip()
+                    or context.get("scope_fingerprint") != task["scope_fingerprint"]
+                    or context.get("source_id") != request.get("source_id")
+                    or context.get("vantage_id") != request.get("vantage_id")
+                    or context.get("method") != request.get("method")
+                    or context.get("address_family") != request.get("address_family")
+                    or not isinstance(evidence, dict)
+                    or evidence.get("observation_id") != observation_id
+                    or evidence.get("parent_task_id") != task_id
+                    or evidence.get("evidence_digest") != expected_evidence_digest
+                ):
+                    raise ValueError(
+                        "observation provenance, identity, or scope does not match task"
+                    )
+                existing = connection.execute(
+                    """
+                    SELECT observation_id, evidence_digest
+                    FROM verification_observations
+                    WHERE task_id = ? AND attempt_id = ?
+                    """,
+                    (task_id, attempt_id),
+                ).fetchone()
+                if existing is not None:
+                    if (
+                        existing["observation_id"] != observation_id
+                        or existing["evidence_digest"] != evidence_digest
+                    ):
+                        raise ValueError(
+                            "attempt already has a different immutable observation"
+                        )
+                    connection.commit()
+                    return {
+                        "observation_id": observation_id,
+                        "evidence_digest": evidence_digest,
+                        "attempt_id": attempt_id,
+                        "already_recorded": True,
+                    }
+                connection.execute(
+                    """
+                    INSERT INTO verification_observations (
+                        observation_id, task_id, parent_run_id, monitoring_id,
+                        attempt_id, execution_id, evidence_digest, observation_json,
+                        created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        observation_id,
+                        task_id,
+                        task["parent_run_id"],
+                        task["monitoring_id"],
+                        attempt_id,
+                        execution_id,
+                        evidence_digest,
+                        observation_json,
+                        now_text,
+                    ),
+                )
+                connection.commit()
+                return {
+                    "observation_id": observation_id,
+                    "evidence_digest": evidence_digest,
+                    "attempt_id": attempt_id,
+                    "already_recorded": False,
+                }
+            except Exception:
+                connection.rollback()
+                raise
+
+    def get_observation(self, observation_id: str) -> dict[str, Any] | None:
+        """Return one immutable child observation by its stable ID."""
+        with self.store._session() as connection:
+            row = connection.execute(
+                "SELECT * FROM verification_observations WHERE observation_id = ?",
+                (observation_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            payload = json.loads(row["observation_json"])
+            actual = hashlib.sha256(
+                _canonical_json(payload).encode("utf-8")
+            ).hexdigest()
+            if actual != row["evidence_digest"]:
+                raise ValueError("stored verification observation digest mismatch")
+            return {
+                "observation_id": row["observation_id"],
+                "task_id": row["task_id"],
+                "parent_run_id": row["parent_run_id"],
+                "monitoring_id": row["monitoring_id"],
+                "attempt_id": row["attempt_id"],
+                "execution_id": row["execution_id"],
+                "evidence_digest": actual,
+                "observation": payload,
+                "created_at": row["created_at"],
+            }
+
+    def list_observations(self, parent_run_id: str) -> list[dict[str, Any]]:
+        """List immutable child observations for parent-owned aggregation."""
+        if not isinstance(parent_run_id, str) or not parent_run_id.strip():
+            raise ValueError("parent_run_id must be non-empty")
+        with self.store._session() as connection:
+            rows = connection.execute(
+                """
+                SELECT observation_id FROM verification_observations
+                WHERE parent_run_id = ?
+                ORDER BY created_at, observation_id
+                """,
+                (parent_run_id,),
+            ).fetchall()
+        return [
+            observation
+            for row in rows
+            if (observation := self.get_observation(row["observation_id"])) is not None
+        ]
 
     def claim_next(
         self,
@@ -502,6 +821,38 @@ class VerificationQueue:
                     now_epoch
                 ):
                     raise ValueError("verification lease has expired")
+                observation_id = result.get("verification_observation_id")
+                if observation_id is not None:
+                    if (
+                        not isinstance(observation_id, str)
+                        or not observation_id.strip()
+                    ):
+                        raise ValueError(
+                            "verification_observation_id must be non-empty"
+                        )
+                    observation = connection.execute(
+                        """
+                        SELECT task_id, attempt_id, evidence_digest
+                        FROM verification_observations
+                        WHERE observation_id = ?
+                        """,
+                        (observation_id,),
+                    ).fetchone()
+                    if (
+                        observation is None
+                        or observation["task_id"] != task_id
+                        or observation["attempt_id"]
+                        != f"{task_id}:{row['attempt_count']}"
+                        or (
+                            result.get("evidence_digest") is not None
+                            and result["evidence_digest"]
+                            != observation["evidence_digest"]
+                        )
+                    ):
+                        raise ValueError(
+                            "verification result must reference this task's "
+                            "current observation"
+                        )
                 connection.execute(
                     """
                     UPDATE verification_tasks
