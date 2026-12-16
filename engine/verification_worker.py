@@ -92,6 +92,8 @@ def _source_ids(request: dict[str, Any]) -> tuple[str, ...]:
         or any(not isinstance(value, str) or not value.strip() for value in values)
     ):
         raise ValueError("source_observation_ids must be a non-empty list of IDs")
+    if len(values) > 10 or any(len(value.strip()) > 128 for value in values):
+        raise ValueError("source_observation_ids is limited to 10 IDs of at most 128 characters")
     normalized = tuple(value.strip() for value in values)
     if len(set(normalized)) != len(normalized):
         raise ValueError("source_observation_ids must be unique")
