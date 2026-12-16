@@ -353,10 +353,19 @@ The boundary is intentionally narrow:
 - The queue performs no DNS, HTTP, socket, or other network operation. It is
   not an executor, scheduler, conflict resolver, or parent aggregator.
 
-The queue currently requires the parent run to be in `running` state at
-enqueue time. A future coordinator must persist a staged parent candidate
-before creating child requests, and the parent must remain the sole authority
-that interprets child results and crosses the existing commit boundary.
+The queue currently requires the parent run to be in
+`running` state at enqueue time. A future coordinator must persist a staged
+parent candidate before creating child requests, and the parent must remain
+the sole authority that interprets child results and crosses the existing
+commit boundary.
+
+**Lifecycle gap to close before enabling execution:** child claim, heartbeat,
+and completion operations must be checked against the current parent-run
+lifecycle, not only the parent lease at enqueue time. A child task must not
+remain claimable or consume resources after its parent run has expired, been
+cancelled, or reached a terminal state. Define atomic parent-state checks and
+cancellation/reclaim semantics, then cover the race between parent termination
+and child claim with concurrency tests.
 
 ### Remaining implementation gates
 
