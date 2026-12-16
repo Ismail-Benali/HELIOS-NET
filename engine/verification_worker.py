@@ -15,8 +15,8 @@ from dataclasses import asdict
 from time import monotonic, sleep
 from typing import Any
 
-from core.scope import ScopeEnforcer
-from engine import monitoring
+import core.scope as core_scope
+import engine.monitoring as monitoring
 from engine.monitoring_collector import collect_authorized_assets
 from engine.monitoring_store import _canonical_json
 from engine.verification_contracts import (
@@ -103,7 +103,7 @@ def run_next_verification_task(
     queue: VerificationQueue,
     monitoring_id: str,
     worker_id: str,
-    scope: ScopeEnforcer,
+    scope: core_scope.ScopeEnforcer,
     now_epoch: int | float,
     clock: Callable[[], float] = monotonic,
     collector: Collector = collect_authorized_assets,
@@ -121,7 +121,7 @@ def run_next_verification_task(
     """
     if not isinstance(queue, VerificationQueue):
         raise TypeError("queue must be a VerificationQueue")
-    if not isinstance(scope, ScopeEnforcer):
+    if not isinstance(scope, core_scope.ScopeEnforcer):
         raise TypeError("scope must be an explicit ScopeEnforcer")
     if not callable(clock) or not callable(collector):
         raise TypeError("clock and collector must be callable")
