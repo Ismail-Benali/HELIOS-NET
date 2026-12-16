@@ -264,6 +264,51 @@ def test_verification_worker_rejects_candidate_digest_mismatch_before_collection
     assert candidate["scope_fingerprint"] == task["scope_fingerprint"]
 
 
+def test_verification_worker_rejects_unbounded_request_before_collection(
+    tmp_path, monkeypatch
+):
+    (
+        _,
+        _,
+        _,
+        _,
+        queue,
+        _,
+        _,
+        scope,
+    ) = _parent_with_candidate(tmp_path)
+    original_claim = queue.claim_next
+
+    def oversized_claim(*args, **kwargs):
+        claimed = original_claim(*args, **kwargs)
+        assert claimed is not None
+        claimed["request"]["max_requests"] = 101
+        return claimed
+
+    monkeypatch.setattr(queue, "claim_next", oversized_claim)
+
+    def unexpected_collection(**kwargs):
+        pytest.fail("an oversized verification request must not start collection")
+
+    result = run_next_verification_task(
+        queue=queue,
+        monitoring_id="verify-lab",
+        worker_id="verifier-a",
+        scope=scope,
+        now_epoch=1767225605,
+        clock=lambda: 0.0,
+        collector=unexpected_collection,
+        pace=lambda: None,
+    )
+
+    assert result is not None
+    assert result["result"]["status"] == "unresolved"
+    assert (
+        result["result"]["rationale_code"]
+        == "verification_request_or_collection_invalid"
+    )
+
+
 def test_parent_termination_during_collection_prevents_observation_write(tmp_path):
     (
         _,
