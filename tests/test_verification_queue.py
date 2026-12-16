@@ -117,6 +117,76 @@ def test_global_pending_capacity_applies_across_queue_instances(tmp_path):
         )
 
 
+def test_global_capacity_retires_orphan_tasks_from_other_monitorings(tmp_path):
+    store, parent_queue, parent, lease, fingerprint = _parent(tmp_path)
+    scope = _scope()
+    graph = TypedAssetGraph()
+    graph.add_asset("host", "other.example.test")
+    snapshot = build_snapshot(
+        monitoring_id="other-lab",
+        sequence=1,
+        observed_at="2026-01-01T00:00:00Z",
+        target="other.example.test",
+        graph=graph,
+        scope=scope,
+    )
+    store.create_baseline(snapshot, scope=scope)
+    other_parent = parent_queue.enqueue(
+        "other-lab",
+        "other-parent",
+        {"target": "other.example.test"},
+        now_epoch=1767225600,
+    )
+    other_lease = store.acquire_lease(
+        "other-lab", "other-worker", now_epoch=1767225601, lease_seconds=60
+    )
+    assert parent_queue.claim_next(
+        "other-lab",
+        "other-worker",
+        other_lease["lease_token"],
+        now_epoch=1767225602,
+    ) is not None
+    with store._session() as connection:
+        other_fingerprint = connection.execute(
+            "SELECT scope_fingerprint FROM monitoring_state WHERE monitoring_id = ?",
+            ("other-lab",),
+        ).fetchone()["scope_fingerprint"]
+
+    queue = VerificationQueue(store, max_pending_global=1)
+    orphan = queue.enqueue(
+        parent_run_id=other_parent["run_id"],
+        monitoring_id="other-lab",
+        idempotency_key="verify:orphan",
+        scope_fingerprint=other_fingerprint,
+        request={"trigger": "material_conflict"},
+        parent_owner_id="other-worker",
+        parent_lease_token=other_lease["lease_token"],
+        now_epoch=1767225603,
+    )
+    parent_queue.finish(
+        other_parent["run_id"],
+        "other-lab",
+        "other-worker",
+        other_lease["lease_token"],
+        "cancelled",
+        "none",
+        {"reason": "test_parent_terminated"},
+        now_epoch=1767225604,
+    )
+
+    accepted = _enqueue(
+        queue,
+        parent,
+        lease,
+        fingerprint,
+        key="verify:live-after-orphan",
+        now=1767225605,
+    )
+
+    assert accepted["state"] == "queued"
+    assert queue.get_task(orphan["task_id"])["state"] == "cancelled"
+
+
 def test_global_active_worker_cap_and_single_lease_per_worker(tmp_path):
     store, _, parent, lease, fingerprint = _parent(tmp_path)
     queue = VerificationQueue(store)
