@@ -238,10 +238,10 @@ class VerificationQueue:
         }
 
     @staticmethod
-    def _parent_is_active(
+    def _parent_lease_expiry(
         connection: Any, task_row: Any, now_epoch: int | float
-    ) -> bool:
-        """Return whether the task's parent still owns the live monitoring lease."""
+    ) -> float | None:
+        """Return the live parent lease expiry, or None when the parent is inactive."""
         parent = connection.execute(
             """
             SELECT r.state, r.claimed_owner, r.claimed_lease_hash,
@@ -255,18 +255,26 @@ class VerificationQueue:
             (task_row["parent_run_id"], task_row["monitoring_id"]),
         ).fetchone()
         if parent is None or parent["state"] != "running":
-            return False
+            return None
         token = parent["lease_token"]
         if not isinstance(token, str):
-            return False
-        return (
-            parent["claimed_owner"] is not None
-            and parent["claimed_owner"] == parent["lease_owner"]
-            and parent["claimed_lease_hash"]
-            == hashlib.sha256(token.encode("ascii")).hexdigest()
-            and parent["lease_expires_at"] is not None
-            and float(parent["lease_expires_at"]) > float(now_epoch)
-        )
+            return None
+        if (
+            parent["claimed_owner"] is None
+            or parent["claimed_owner"] != parent["lease_owner"]
+            or parent["claimed_lease_hash"]
+            != hashlib.sha256(token.encode("ascii")).hexdigest()
+            or parent["lease_expires_at"] is None
+            or float(parent["lease_expires_at"]) <= float(now_epoch)
+        ):
+            return None
+        return float(parent["lease_expires_at"])
+
+    @classmethod
+    def _parent_is_active(
+        cls, connection: Any, task_row: Any, now_epoch: int | float
+    ) -> bool:
+        return cls._parent_lease_expiry(connection, task_row, now_epoch) is not None
 
     def claim_next(
         self,
@@ -427,11 +435,14 @@ class VerificationQueue:
                     or row["lease_expires_at"] <= float(now_epoch)
                 ):
                     raise ValueError("verification lease or fencing generation changed")
-                if not self._parent_is_active(connection, row, float(now_epoch)):
+                parent_expires_at = self._parent_lease_expiry(
+                    connection, row, float(now_epoch)
+                )
+                if parent_expires_at is None:
                     raise ValueError(
                         "parent monitoring run is no longer active under its current lease"
                     )
-                expires_at = float(row["lease_expires_at"])
+                expires_at = min(float(row["lease_expires_at"]), parent_expires_at)
                 connection.commit()
                 return expires_at
             except Exception:
