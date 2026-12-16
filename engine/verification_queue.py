@@ -367,12 +367,15 @@ class VerificationQueue:
                 if actual != candidate["candidate_digest"]:
                     raise ValueError("parent candidate digest verification failed")
                 if (
-                    payload.get("complete") is not True
+                    bool(candidate["committed"])
+                    or payload.get("complete") is not True
                     or not isinstance(payload.get("snapshot"), dict)
                     or payload["snapshot"].get("scope_fingerprint")
                     != task["scope_fingerprint"]
                 ):
-                    raise ValueError("parent candidate is incomplete or scope-mismatched")
+                    raise ValueError(
+                        "parent candidate is committed, incomplete, or scope-mismatched"
+                    )
                 connection.commit()
                 return {
                     **payload,
@@ -438,7 +441,9 @@ class VerificationQueue:
                     or observation.get("execution_id") != execution_id
                     or observation.get("attempt_id") != attempt_id
                 ):
-                    raise ValueError("observation identity or scope does not match task")
+                    raise ValueError(
+                        "observation identity or scope does not match task"
+                    )
                 existing = connection.execute(
                     """
                     SELECT observation_id, evidence_digest
@@ -452,7 +457,9 @@ class VerificationQueue:
                         existing["observation_id"] != observation_id
                         or existing["evidence_digest"] != evidence_digest
                     ):
-                        raise ValueError("attempt already has a different immutable observation")
+                        raise ValueError(
+                            "attempt already has a different immutable observation"
+                        )
                     connection.commit()
                     return {
                         "observation_id": observation_id,
