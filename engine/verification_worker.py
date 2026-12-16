@@ -33,11 +33,7 @@ Collector = Callable[..., dict[str, Any]]
 
 def _required_text(request: dict[str, Any], name: str) -> str:
     value = request.get(name)
-    if (
-        not isinstance(value, str)
-        or not value.strip()
-        or len(value.strip()) > 256
-    ):
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > 256:
         raise ValueError(
             f"verification request requires a non-empty {name} "
             "of at most 256 characters"
@@ -431,7 +427,6 @@ def run_next_verification_task(
         return finish_unresolved("verification_execution_failed", type(exc).__name__)
 
 
-
 def summarize_parent_verification(
     *,
     queue: VerificationQueue,
@@ -493,9 +488,7 @@ def summarize_parent_verification(
                 "vantage_id": context.get("vantage_id"),
                 "method": context.get("method"),
                 "address_family": context.get("address_family"),
-                "source_observation_ids": execution.get(
-                    "source_observation_ids", []
-                ),
+                "source_observation_ids": execution.get("source_observation_ids", []),
                 "complete": collection.get("complete") is True,
                 "completeness": collection.get("completeness", "partial"),
                 "termination_reasons": collection.get("termination_reasons", []),
