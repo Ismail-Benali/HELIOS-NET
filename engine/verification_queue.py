@@ -678,17 +678,25 @@ class VerificationQueue:
         *,
         before_epoch: int | float,
         dry_run: bool = True,
+        batch_size: int = 1000,
     ) -> dict[str, Any]:
-        """Explicitly prune old observations only after both parent and task terminate.
+        """Preview or prune a bounded batch of old, terminal observations.
 
-        The default is a dry run. This method is never called automatically by
-        enqueue, claim, completion, or monitoring execution.
+        The default is a read-only dry run. Applying retention is explicitly
+        operator-invoked and deletes at most batch_size rows per call.
         """
         if not isinstance(dry_run, bool):
             raise TypeError("dry_run must be a boolean")
+        if (
+            isinstance(batch_size, bool)
+            or not isinstance(batch_size, int)
+            or not 1 <= batch_size <= 10000
+        ):
+            raise ValueError("batch_size must be between 1 and 10000")
         cutoff = _timestamp(before_epoch)
         with self.store._session() as connection:
-            connection.execute("BEGIN IMMEDIATE")
+            if not dry_run:
+                connection.execute("BEGIN IMMEDIATE")
             try:
                 count = connection.execute(
                     """
@@ -707,7 +715,7 @@ class VerificationQueue:
                 ).fetchone()["count"]
                 deleted = 0
                 if not dry_run and count:
-                    connection.execute(
+                    cursor = connection.execute(
                         """
                         DELETE FROM verification_observations
                         WHERE observation_id IN (
@@ -723,20 +731,26 @@ class VerificationQueue:
                                   'succeeded', 'partial', 'failed', 'cancelled'
                               )
                               AND t.state IN ('completed', 'failed', 'cancelled')
+                            ORDER BY o.created_at, o.observation_id
+                            LIMIT ?
                         )
                         """,
-                        (cutoff,),
+                        (cutoff, batch_size),
                     )
-                    deleted = int(count)
-                connection.commit()
+                    deleted = max(0, int(cursor.rowcount))
+                    connection.commit()
+                elif not dry_run:
+                    connection.commit()
                 return {
                     "dry_run": dry_run,
                     "eligible_observations": int(count),
                     "deleted_observations": deleted,
+                    "batch_size": batch_size,
                     "cutoff": cutoff,
                 }
             except Exception:
-                connection.rollback()
+                if not dry_run:
+                    connection.rollback()
                 raise
 
     def claim_next(
