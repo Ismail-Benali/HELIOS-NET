@@ -280,6 +280,15 @@ class VerificationQueue:
         ).fetchone()
         if parent is None or parent["state"] != "running":
             return None
+        candidate = connection.execute(
+            """
+            SELECT committed FROM monitoring_run_candidates
+            WHERE run_id = ? AND monitoring_id = ?
+            """,
+            (task_row["parent_run_id"], task_row["monitoring_id"]),
+        ).fetchone()
+        if candidate is not None and bool(candidate["committed"]):
+            return None
         token = parent["lease_token"]
         if not isinstance(token, str):
             return None
