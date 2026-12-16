@@ -258,7 +258,9 @@ def run_next_verification_task(
             or len(seeds) > max_hosts
             or any(not isinstance(seed, str) or not seed.strip() for seed in seeds)
         ):
-            raise ValueError("seeds must be a list of at most max_hosts non-empty names")
+            raise ValueError(
+                "seeds must be a list of at most max_hosts non-empty names"
+            )
 
         expiry = queue.assert_active(
             task_id,
