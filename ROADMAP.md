@@ -60,15 +60,16 @@ business logic or bypass scope enforcement.
 |---|---|---|---|
 | P3 | One-shot authorized monitoring | **Implemented — recurring mode disabled** | Durable parent run lifecycle, scope-fingerprinted snapshots, SQLite ledger, leases, idempotent queue, progress/recovery, bounded one-shot collector execution, typed DNS outcomes, immutable staged candidates, and lease/fencing-protected commit are implemented (including PR #148 and subsequent merged increments). This does not enable recurring scheduling. |
 | P3 | Standard asset-runner typed DNS | **In review — PR #161** | The campaign asset runner is being switched from the OS `getaddrinfo()` default to the existing cancellable typed A/AAAA resolver. The change preserves per-family outcomes and stale metadata, never probes stale answers, marks partial DNS incomplete, and permits explicit internal-resolver injection. |
-| P3 | Conditional verification | **Queue lifecycle fenced; execution incomplete** | PR #157 adds the durable bounded child queue. PR #159 adds current-parent-lease checks at child claim, active-operation assertion, and completion, and retires queued/running children when the parent is terminal. A scope-aware network executor, immutable child evidence, conflict adjudication, and parent-owned aggregation remain open. |
+| P3 | Conditional verification | **One-shot executor in review; parent orchestration incomplete** | PR #157 adds the durable bounded child queue and PR #159 fences child work by parent lifecycle. PR #163 adds a one-shot scope-aware executor, immutable provenance-bearing observations, digest validation, and parent-candidate fencing. Explicit parent-owned request orchestration, observation aggregation, and conflict adjudication remain open. |
 | P3 | End-to-end monitoring scenario | **Open** | Add an offline/integration test proving authorized scope → discovery → evidence collection → existing analysis → conditional verification → parent-owned report/commit, including partial results, conflicting evidence, crash recovery, and stale-worker rejection. |
 
 **Exit gate:** the one-shot collector must remain scope-bound and lease-fenced.
-Parent/child lifecycle checks are implemented, but recurring network collection
-remains disabled until independent verification execution and parent-owned
-aggregation, collection completeness, credential-expiry handling, global
-request/concurrency budgets, bounded retry/backoff, cancellation, and
-operator-controlled retention are implemented and tested.
+Parent/child lifecycle checks are implemented and a one-shot executor is under
+review, but recurring network collection remains disabled until explicit
+parent-owned orchestration and aggregation, collection completeness,
+credential-expiry handling, global request/concurrency budgets, bounded
+retry/backoff, cancellation, and operator-controlled retention are implemented
+and tested.
 
 Offline snapshot and drift contracts live in `engine/monitoring.py`; durable
 SQLite persistence and checkpoints live in `engine/monitoring_store.py`. The
@@ -173,12 +174,31 @@ algorithm changes are authorized by this documentation update.
   renew either lease.
 - PR #160 enforces the existing 16-byte minimum for WAL environment keys. The
   independent WAL cryptographic review and any AEAD migration remain open.
-- PR #161 is the in-review standard asset-runner integration for typed
-  cancellable A/AAAA DNS. Its final CI must pass before it is marked complete.
-- Next implementation priority: a bounded, scope-aware independent verification
-  executor that consumes immutable parent candidates and stores independently
-  attributable observations. Parent-owned conflict aggregation follows only
-  after the evidence model and executor boundary are validated.
+- PR #161 is merged; the standard asset runner uses the typed cancellable
+  A/AAAA resolver, preserves partial-family status, and supports internal DNS
+  resolver injection.
+- PR #163 is the in-review one-shot independent verification executor. It
+  validates the immutable parent candidate and both leases, stores immutable
+  provenance-bearing observations, and leaves all outcomes UNRESOLVED.
+- Next implementation priority after PR #163 validation: explicit parent-owned
+  request orchestration and observation aggregation. Preserve conflicts and
+  source provenance; do not infer statistical independence from labels.
 - No RiskScorer, TemporalAssetGraph, anomaly, ranking, or evidence-correlation
   algorithm changes are part of these increments. Recurring scheduling remains
   disabled.
+
+
+
+## Current implementation checkpoint — 2026-12-16 (follow-up)
+
+- PR #161 merged as `9abf1f1e90be6216d320e3bc499c8c99d5002721`; the
+  standard `asset_runner` now uses the typed dual-stack resolver.
+- PR #163 is in review for a one-shot independent verification executor. It
+  loads the immutable staged parent candidate under the child lease, enforces
+  both lease boundaries and the parent candidate's uncommitted state, persists
+  append-only provenance-bearing observations with digest checks, and never
+  marks an observation confirmed or contradicted.
+- Parent-owned orchestration, aggregation, end-to-end integration coverage,
+  global resource governance, and WAL cryptographic review remain open.
+- No scoring, graph, anomaly, ranking, or evidence-correlation algorithm
+  changed. Recurring scheduling remains disabled.
