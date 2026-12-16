@@ -129,6 +129,37 @@ class VerificationQueue:
                 """
             )
 
+    def _retire_inactive_parent_tasks(
+        self, connection: Any, now_text: str, now_epoch: int | float
+    ) -> int:
+        """Retire orphaned work across every monitoring before global accounting.
+
+        The global queue/worker limits span the shared database, so cleanup
+        must span it too; otherwise stale tasks from another monitoring can
+        consume global capacity indefinitely.
+        """
+        rows = connection.execute(
+            """
+            SELECT * FROM verification_tasks
+            WHERE state IN ('queued', 'running')
+            """
+        ).fetchall()
+        retired = 0
+        for row in rows:
+            if self._parent_is_active(connection, row, float(now_epoch)):
+                continue
+            cursor = connection.execute(
+                """
+                UPDATE verification_tasks
+                SET state = 'cancelled', updated_at = ?, lease_owner = NULL,
+                    lease_token_hash = NULL, lease_expires_at = NULL
+                WHERE task_id = ? AND state IN ('queued', 'running')
+                """,
+                (now_text, row["task_id"]),
+            )
+            retired += max(0, int(cursor.rowcount))
+        return retired
+
     def enqueue(
         self,
         *,
@@ -221,6 +252,9 @@ class VerificationQueue:
                 ).fetchone()["count"]
                 if count >= self.max_pending_per_monitoring:
                     raise OverflowError("verification queue is at capacity")
+                self._retire_inactive_parent_tasks(
+                    connection, now_text, float(now_epoch)
+                )
                 global_count = connection.execute(
                     """
                     SELECT COUNT(*) AS count FROM verification_tasks
@@ -791,6 +825,11 @@ class VerificationQueue:
         with self.store._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
+                # Global accounting requires stale work from every monitoring
+                # to be retired, not only tasks in the requested monitoring.
+                self._retire_inactive_parent_tasks(
+                    connection, now_text, float(now_epoch)
+                )
                 # Terminal parents permanently retire their outstanding child
                 # work. The transaction serializes this with parent completion.
                 connection.execute(
