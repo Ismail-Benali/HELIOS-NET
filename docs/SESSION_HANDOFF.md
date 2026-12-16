@@ -49,11 +49,13 @@ merge of PR #161; verify the live default-branch SHA before additional changes.
   It routes discovery through `EliteDNSResolver.resolve_typed()`, preserves
   A/AAAA outcomes and stale metadata, marks partial-family results incomplete,
   and permits an explicitly injected internal resolver.
-- PR #163 is open as a draft: it adds a one-shot child verification executor,
-  digest-checks the exact staged parent candidate, persists immutable child
-  observations with provenance, and keeps results `UNRESOLVED` for
-  parent-owned aggregation. Its full Linux/Windows and supporting CI must pass
-  before merge.
+- PR #163 (one-shot independent verification executor) is merged as
+  `f87e8c07831206fa8502f75414723b869b99779b`. It digest-checks the exact
+  uncommitted staged parent candidate, validates scope, rechecks child/parent
+  leases at collection boundaries, persists append-only provenance-bearing
+  observations, and keeps all results `UNRESOLVED` for parent-owned
+  aggregation. Its final Build Pipeline, Coverage, Lint, Security, and Docker
+  workflows all passed on head `0953bf76c27d1b9efe774c1864fd494f630cb70d`.
 - The lower-level `resolve_host()` helper remains an OS
   `getaddrinfo(AF_UNSPEC)` compatibility API without a portable hard timeout;
   the standard campaign asset runner no longer uses it as its default resolver.
@@ -102,14 +104,11 @@ merge of PR #161; verify the live default-branch SHA before additional changes.
 
 1. **P0 — documentation truth:** keep this handoff, monitoring contracts, and
    roadmap synchronized with merged code and exact validation evidence.
-2. **P1 — complete PR #163:** validate the latest one-shot executor head on
-   Linux/Windows, lint, security, coverage, and Docker; merge only after all
-   required checks pass.
-3. **P1 — parent-owned orchestration and aggregation:** connect explicit parent
-   verification requests to the one-shot executor; preserve conflicting
+2. **P1 — parent-owned orchestration and aggregation:** connect explicit parent
+   verification requests to the merged one-shot executor; preserve conflicting
    evidence and provenance, and return `UNRESOLVED` where independence or
    context is insufficient. Do not infer source independence from labels.
-4. **P1 — end-to-end scenario:** authorized scope → discovery → evidence
+3. **P1 — end-to-end scenario:** authorized scope → discovery → evidence
    collection → existing analysis algorithms (unchanged) → conditional
    verification → parent-owned report.
 5. **P2 — resource governance:** define global concurrency/request budgets,
@@ -581,15 +580,15 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
   internal resolver through `ctx['dns_resolver']`. The lower-level
   `resolve_host()` remains a legacy OS resolver API without a portable hard
   timeout; it is no longer the standard asset-runner default.
-- Opened PR #163 for the one-shot independent verification executor. It loads
-  the exact immutable parent candidate under the child lease, rejects a
-  committed or scope-mismatched candidate, revalidates child and parent
-  lifecycle at collector boundaries, and persists append-only observations
-  with provenance and digest checks.
-- Complete and partial child observations remain `UNRESOLVED`; this PR does
-  not decide conflicts, infer source independence from labels, enqueue tasks
-  automatically, renew leases, or enable recurring execution.
-- PR #163 CI is still required on its latest head. No local tests were run in
-  this environment; CI results must be checked before merge.
+- Merged PR #163 as `f87e8c07831206fa8502f75414723b869b99779b` after all
+  five CI workflows passed on its exact head. It loads the immutable parent
+  candidate under the child lease, rejects committed or scope-mismatched
+  candidates, revalidates both lifecycles at collector boundaries, and stores
+  append-only observations with provenance and digest checks.
+- Complete and partial child observations both remain `UNRESOLVED`; the
+  executor does not decide conflicts, infer source independence from labels,
+  enqueue tasks automatically, renew leases, or enable recurring execution.
+- The next action is to implement explicit parent-owned task orchestration and
+  aggregation, then prove the full authorized-scope-to-report scenario.
 - No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence
   correlation algorithms changed.
