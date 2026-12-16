@@ -333,6 +333,7 @@ def run_next_monitoring_cycle(
     if verification_requests:
         child_queue = verification_queue.VerificationQueue(store)
         candidate_digest = staged["candidate_digest"]
+        idempotency_keys: set[str] = set()
         candidate_target = staged["snapshot"]["target"]
         candidate_scope = staged["snapshot"]["scope_fingerprint"]
         for spec in verification_requests:
@@ -361,6 +362,16 @@ def run_next_monitoring_cycle(
                 )
             child_request["candidate_digest"] = candidate_digest
             child_request["target"] = candidate_target
+            if idempotency_key in idempotency_keys:
+                raise ValueError("verification request idempotency keys must be unique")
+            idempotency_keys.add(idempotency_key)
+            max_attempts = spec.get("max_attempts", 1)
+            if (
+                isinstance(max_attempts, bool)
+                or not isinstance(max_attempts, int)
+                or not 1 <= max_attempts <= 2
+            ):
+                raise ValueError("parent verification max_attempts must be 1 or 2")
             child_queue.enqueue(
                 parent_run_id=run_id,
                 monitoring_id=monitoring_id,
@@ -369,7 +380,7 @@ def run_next_monitoring_cycle(
                 request=child_request,
                 parent_owner_id=owner_id,
                 parent_lease_token=lease_token,
-                max_attempts=spec.get("max_attempts", 2),
+                max_attempts=max_attempts,
                 now_epoch=current_epoch(),
             )
 
