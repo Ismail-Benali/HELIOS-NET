@@ -416,8 +416,7 @@ def asset_runner(step: PlanStep, ctx: dict[str, Any]) -> dict[str, Any]:
         if all(outcome is DNSOutcome.NXDOMAIN for outcome in outcomes):
             return DNSOutcome.NXDOMAIN.value
         if all(
-            outcome in {DNSOutcome.NXDOMAIN, DNSOutcome.NODATA}
-            for outcome in outcomes
+            outcome in {DNSOutcome.NXDOMAIN, DNSOutcome.NODATA} for outcome in outcomes
         ):
             return DNSOutcome.NODATA.value
         return None
