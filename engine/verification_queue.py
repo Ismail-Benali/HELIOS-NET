@@ -25,6 +25,7 @@ from engine.monitoring_store import (
 _MAX_REQUEST_BYTES = 65536
 _MAX_RESULT_BYTES = 65536
 _MAX_ATTEMPTS = 5
+_MAX_ACTIVE_CHILD_WORKERS = 4
 
 
 def _digest(value: str) -> str:
@@ -44,6 +45,7 @@ class VerificationQueue:
         store: MonitoringStore,
         *,
         max_pending_per_monitoring: int = 100,
+        max_pending_global: int = 500,
     ) -> None:
         if (
             isinstance(max_pending_per_monitoring, bool)
@@ -51,10 +53,17 @@ class VerificationQueue:
             or not 1 <= max_pending_per_monitoring <= 10000
         ):
             raise ValueError("max_pending_per_monitoring must be between 1 and 10000")
+        if (
+            isinstance(max_pending_global, bool)
+            or not isinstance(max_pending_global, int)
+            or not 1 <= max_pending_global <= 50000
+        ):
+            raise ValueError("max_pending_global must be between 1 and 50000")
         self.store = store
         # Ensure the parent run table exists before creating its foreign key.
         MonitoringRunQueue(store)
         self.max_pending_per_monitoring = max_pending_per_monitoring
+        self.max_pending_global = max_pending_global
         with self.store._session() as connection:
             connection.execute(
                 """
@@ -209,6 +218,14 @@ class VerificationQueue:
                 ).fetchone()["count"]
                 if count >= self.max_pending_per_monitoring:
                     raise OverflowError("verification queue is at capacity")
+                global_count = connection.execute(
+                    """
+                    SELECT COUNT(*) AS count FROM verification_tasks
+                    WHERE state IN ('queued', 'running')
+                    """
+                ).fetchone()["count"]
+                if global_count >= self.max_pending_global:
+                    raise OverflowError("global verification queue is at capacity")
                 task_id = uuid.uuid4().hex
                 connection.execute(
                     """
@@ -700,12 +717,25 @@ class VerificationQueue:
                         lease_token_hash = NULL, lease_expires_at = NULL
                     WHERE monitoring_id = ? AND state IN ('queued', 'running')
                       AND parent_run_id IN (
-                          SELECT run_id FROM monitoring_runs
-                          WHERE monitoring_id = ?
-                            AND state IN ('succeeded', 'partial', 'failed', 'cancelled')
+                          SELECT r.run_id
+                          FROM monitoring_runs AS r
+                          LEFT JOIN monitoring_leases AS l
+                            ON l.monitoring_id = r.monitoring_id
+                          LEFT JOIN monitoring_run_candidates AS c
+                            ON c.run_id = r.run_id
+                           AND c.monitoring_id = r.monitoring_id
+                          WHERE r.monitoring_id = ?
+                            AND (
+                                r.state != 'running'
+                                OR c.committed = 1
+                                OR r.claimed_owner IS NULL
+                                OR r.claimed_owner != l.owner_id
+                                OR l.expires_at IS NULL
+                                OR l.expires_at <= ?
+                            )
                       )
                     """,
-                    (now_text, monitoring_id, monitoring_id),
+                    (now_text, monitoring_id, monitoring_id, float(now_epoch)),
                 )
                 connection.execute(
                     """
@@ -751,7 +781,26 @@ class VerificationQueue:
                     ),
                     None,
                 )
-                if row is None:
+                active_count = connection.execute(
+                    """
+                    SELECT COUNT(*) AS count FROM verification_tasks
+                    WHERE state = 'running' AND lease_expires_at > ?
+                    """,
+                    (float(now_epoch),),
+                ).fetchone()["count"]
+                worker_active = connection.execute(
+                    """
+                    SELECT COUNT(*) AS count FROM verification_tasks
+                    WHERE state = 'running' AND lease_owner = ?
+                      AND lease_expires_at > ?
+                    """,
+                    (worker_id.strip(), float(now_epoch)),
+                ).fetchone()["count"]
+                if (
+                    row is None
+                    or active_count >= _MAX_ACTIVE_CHILD_WORKERS
+                    or worker_active > 0
+                ):
                     connection.commit()
                     return None
                 generation = int(row["fencing_generation"]) + 1
