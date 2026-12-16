@@ -27,7 +27,7 @@ import os
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from core import accel
 from core.planner import PlanStep
@@ -120,7 +120,10 @@ def _resolve_asset_dns(
         # spawn an unmanaged thread when invoked from an active event loop.
         return _asset_dns_error(normalized, "running_event_loop")
     try:
-        backend = resolver if resolver is not None else _ASSET_DNS_RESOLVER
+        backend = cast(
+            EliteDNSResolver,
+            resolver if resolver is not None else _ASSET_DNS_RESOLVER,
+        )
         return asyncio.run(
             backend.resolve_typed(normalized, deadline=deadline, clock=clock)
         )
