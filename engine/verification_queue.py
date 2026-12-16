@@ -595,6 +595,21 @@ class VerificationQueue:
             if (observation := self.get_observation(row["observation_id"])) is not None
         ]
 
+    def list_tasks(self, parent_run_id: str) -> list[dict[str, Any]]:
+        """List all child tasks owned by one parent run in creation order."""
+        if not isinstance(parent_run_id, str) or not parent_run_id.strip():
+            raise ValueError("parent_run_id must be non-empty")
+        with self.store._session() as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM verification_tasks
+                WHERE parent_run_id = ?
+                ORDER BY created_at, task_id
+                """,
+                (parent_run_id,),
+            ).fetchall()
+        return [self._row_to_dict(row) for row in rows]
+
     def claim_next(
         self,
         monitoring_id: str,
@@ -602,6 +617,7 @@ class VerificationQueue:
         *,
         now_epoch: int | float,
         lease_seconds: int = 30,
+        parent_run_id: str | None = None,
     ) -> dict[str, Any] | None:
         """Claim one child task only while its parent run and lease are active."""
         monitoring_id = _validate_monitoring_id(monitoring_id)
@@ -624,6 +640,10 @@ class VerificationQueue:
             or not math.isfinite(now_epoch)
         ):
             raise ValueError("now_epoch must be a finite Unix timestamp")
+        if parent_run_id is not None and (
+            not isinstance(parent_run_id, str) or not parent_run_id.strip()
+        ):
+            raise ValueError("parent_run_id must be non-empty when supplied")
         token = secrets.token_hex(16)
         with self.store._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -655,16 +675,29 @@ class VerificationQueue:
                     """,
                     (now_text, monitoring_id, float(now_epoch)),
                 )
-                rows = connection.execute(
-                    """
-                    SELECT * FROM verification_tasks
-                    WHERE monitoring_id = ? AND attempt_count < max_attempts
-                      AND (state = 'queued' OR
-                           (state = 'running' AND lease_expires_at <= ?))
-                    ORDER BY created_at, task_id
-                    """,
-                    (monitoring_id, float(now_epoch)),
-                ).fetchall()
+                if parent_run_id is None:
+                    rows = connection.execute(
+                        """
+                        SELECT * FROM verification_tasks
+                        WHERE monitoring_id = ? AND attempt_count < max_attempts
+                          AND (state = 'queued' OR
+                               (state = 'running' AND lease_expires_at <= ?))
+                        ORDER BY created_at, task_id
+                        """,
+                        (monitoring_id, float(now_epoch)),
+                    ).fetchall()
+                else:
+                    rows = connection.execute(
+                        """
+                        SELECT * FROM verification_tasks
+                        WHERE monitoring_id = ? AND parent_run_id = ?
+                          AND attempt_count < max_attempts
+                          AND (state = 'queued' OR
+                               (state = 'running' AND lease_expires_at <= ?))
+                        ORDER BY created_at, task_id
+                        """,
+                        (monitoring_id, parent_run_id, float(now_epoch)),
+                    ).fetchall()
                 row = next(
                     (
                         candidate
