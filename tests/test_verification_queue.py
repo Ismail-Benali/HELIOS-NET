@@ -122,7 +122,9 @@ def test_global_active_worker_cap_and_single_lease_per_worker(tmp_path):
         )
 
     claims = [
-        queue.claim_next("verify-lab", f"verifier-{index}", now_epoch=1767225604 + index)
+        queue.claim_next(
+            "verify-lab", f"verifier-{index}", now_epoch=1767225604 + index
+        )
         for index in range(4)
     ]
     assert all(claim is not None for claim in claims)
