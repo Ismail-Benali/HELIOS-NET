@@ -47,6 +47,13 @@ explained from evidence.
 **Exit gate:** the UI consumes versioned internal APIs and does not duplicate
 business logic or bypass scope enforcement.
 
+## P2 — Security and operational hardening
+
+| Priority | Work | State | Completion evidence |
+|---|---|---|---|
+| P2 | WAL cryptographic review | **Open — review required before production use** | Review key derivation and provisioning, key-file permissions on POSIX and Windows, authenticated-record failure semantics, nonce/key lifecycle, and recovery compatibility. Evaluate migration to a standard AEAD construction with explicit format versioning; do not change the on-disk format without a migration and recovery plan. |
+| P2 | Resource governance | **Open** | Define global concurrency/request budgets, queue backpressure, CPU/RSS limits, cancellation propagation, credential lifecycle, and retention/cleanup policies before enabling multiple live verification workers or recurring monitoring. |
+
 ## P3 — Continuous asset monitoring
 
 | Priority | Work | State | Completion evidence |
