@@ -33,8 +33,8 @@ Do not move work into C/Rust/Go merely for language variety. Measure CPU, peak R
 ## 3. Current repository state (verified 2026-12-16)
 
 The PR chain recorded below in older session logs is historical, not pending work.
-PRs #147, #148, #149, #153, #154, #155, #156, and #157 are merged. The latest verified master checkpoint for this follow-up is the
-merge of PR #160; verify the live default-branch SHA before additional changes.
+PRs #147, #148, #149, #153, #154, #155, #156, and #157 are merged. The latest verified master checkpoint for this follow-up includes the
+merge of PR #161; verify the live default-branch SHA before additional changes.
 
 - PR #158 (documentation synchronization) is merged.
 - PR #159 (parent/child verification lifecycle fencing) is merged. Child claims
@@ -45,23 +45,28 @@ merge of PR #160; verify the live default-branch SHA before additional changes.
   supplied keys now meet the same 16-byte minimum as explicit keys. This is a
   narrow input-validation fix, not a completed cryptographic review or AEAD
   migration.
-- PR #161 is open as a draft: it routes the standard `asset_runner` path
-  through `EliteDNSResolver.resolve_typed()`, preserves A/AAAA outcomes and
-  stale metadata, marks partial-family results incomplete, and permits an
-  explicitly injected internal resolver. Its latest full CI must be checked
-  before merge.
-- The general `resolve_host()` helper remains an OS `getaddrinfo(AF_UNSPEC)`
-  compatibility API without a portable hard timeout. The standard campaign
-  asset runner is being migrated separately through PR #161.
+- PR #161 (typed DNS integration for the standard `asset_runner`) is merged.
+  It routes discovery through `EliteDNSResolver.resolve_typed()`, preserves
+  A/AAAA outcomes and stale metadata, marks partial-family results incomplete,
+  and permits an explicitly injected internal resolver.
+- PR #163 (one-shot independent verification executor) is merged as
+  `f87e8c07831206fa8502f75414723b869b99779b`. It digest-checks the exact
+  uncommitted staged parent candidate, validates scope, rechecks child/parent
+  leases at collection boundaries, persists append-only provenance-bearing
+  observations, and keeps all results `UNRESOLVED` for parent-owned
+  aggregation. Its final Build Pipeline, Coverage, Lint, Security, and Docker
+  workflows all passed on head `0953bf76c27d1b9efe774c1864fd494f630cb70d`.
+- The lower-level `resolve_host()` helper remains an OS
+  `getaddrinfo(AF_UNSPEC)` compatibility API without a portable hard timeout;
+  the standard campaign asset runner no longer uses it as its default resolver.
 - The one-shot monitoring collector/worker and durable parent run lifecycle
   remain implemented. Recurring scheduling and autonomous continuous
   collection remain disabled.
 - The external scanner workflow's HTTP 402/no-credit result is an unavailable
   external service result, not evidence of a repository security failure.
-- Remaining engineering gates: bounded independent verification execution,
-  immutable child evidence, parent-owned aggregation, global resource
-  governance, end-to-end scenario coverage, and independent WAL cryptographic
-  review.
+- Remaining engineering gates: parent-owned task orchestration and aggregation,
+  end-to-end scenario coverage, global resource governance, and independent
+  WAL cryptographic review.
 
 ## 4. Engineering findings and required follow-through
 
@@ -99,32 +104,25 @@ merge of PR #160; verify the live default-branch SHA before additional changes.
 
 1. **P0 — documentation truth:** keep this handoff, monitoring contracts, and
    roadmap synchronized with merged code and exact validation evidence.
-2. **P1 — independent verification execution:** implement a bounded,
-   scope-aware executor that consumes immutable parent candidates and stores
-   independently attributable child evidence. Parent/child lifecycle fencing
-   is now merged in PR #159.
-3. **P1 — parent-owned aggregation:** preserve conflicting evidence and
-   provenance; return `UNRESOLVED` where independence or context is
-   insufficient. Do not use majority-only resolution.
-4. **P1 — DNS integration:** PR #161 routes the standard asset runner through
-   the typed cancellable resolver; validate its full CI, then close remaining
-   async API/event-loop and resolver configuration concerns. Keep the OS
-   `getaddrinfo()` compatibility limitation explicit.
-5. **P1 — end-to-end scenario:** authorized scope → discovery → evidence
+2. **P1 — parent-owned orchestration and aggregation:** connect explicit parent
+   verification requests to the merged one-shot executor; preserve conflicting
+   evidence and provenance, and return `UNRESOLVED` where independence or
+   context is insufficient. Do not infer source independence from labels.
+3. **P1 — end-to-end scenario:** authorized scope → discovery → evidence
    collection → existing analysis algorithms (unchanged) → conditional
-   verification → report.
-6. **P2 — resource governance:** define global concurrency/request budgets,
+   verification → parent-owned report.
+5. **P2 — resource governance:** define global concurrency/request budgets,
    backpressure, CPU/RSS limits, cancellation, retention, and credential
    lifecycle before expanding worker counts or enabling recurring collection.
-8. **P2 — WAL cryptographic review:** independently assess the custom
+6. **P2 — WAL cryptographic review:** independently assess the custom
    construction and migration/recovery requirements; do not silently change
    the on-disk format.
-9. **P2 — measured performance and cleanup:** run reproducible load/recovery
+7. **P2 — measured performance and cleanup:** run reproducible load/recovery
    tests and remove or clearly quarantine stale/unsupported code only after
    reference and compatibility checks.
-10. **Algorithm approval gate:** present measurement-backed proposals to
-    Ismail and wait for explicit approval before changing RiskScorer,
-    TemporalAssetGraph, anomaly, ranking/scoring, or correlation algorithms.
+8. **Algorithm approval gate:** present measurement-backed proposals and wait
+   for explicit approval before changing RiskScorer, TemporalAssetGraph,
+   anomaly, ranking/scoring, or correlation algorithms.
 
 ## 6. Performance and quality evidence to preserve
 
@@ -564,5 +562,33 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
   coverage, lint, security, and Docker checks are all green.
 - No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence
   correlation algorithm changed. No recurring scheduler was enabled.
-- Next action: complete PR #161 CI and merge only after validating the exact
-  final head; then implement the bounded independent verification executor.
+- Next action: complete PR #163 CI, then connect the executor to an
+  explicit parent-owned orchestration/aggregation boundary.
+
+
+
+### 2026-12-16 — typed DNS merged; independent executor in review
+
+- PR #161 merged into `master` as
+  `9abf1f1e90be6216d320e3bc499c8c99d5002721`. Its final head
+  `0f9e551bd0af5c09e998dbf121fe5d3d3274d1dc` passed all five CI workflows:
+  Build Pipeline (Linux/Windows and native wheels), Coverage, Lint, Security,
+  and Docker.
+- The standard `asset_runner` now uses the typed cancellable A/AAAA resolver.
+  It preserves family outcomes, TTL/provenance and stale metadata, never probes
+  stale answers, marks partial DNS incomplete, and supports an injected
+  internal resolver through `ctx['dns_resolver']`. The lower-level
+  `resolve_host()` remains a legacy OS resolver API without a portable hard
+  timeout; it is no longer the standard asset-runner default.
+- Merged PR #163 as `f87e8c07831206fa8502f75414723b869b99779b` after all
+  five CI workflows passed on its exact head. It loads the immutable parent
+  candidate under the child lease, rejects committed or scope-mismatched
+  candidates, revalidates both lifecycles at collector boundaries, and stores
+  append-only observations with provenance and digest checks.
+- Complete and partial child observations both remain `UNRESOLVED`; the
+  executor does not decide conflicts, infer source independence from labels,
+  enqueue tasks automatically, renew leases, or enable recurring execution.
+- The next action is to implement explicit parent-owned task orchestration and
+  aggregation, then prove the full authorized-scope-to-report scenario.
+- No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence
+  correlation algorithms changed.

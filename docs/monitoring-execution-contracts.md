@@ -397,29 +397,35 @@ No recurring scheduler or live network execution is enabled by this change.
   completion revalidate the active parent run/lease; terminal-parent queued and
   running tasks are retired; `assert_active()` exposes a parent-bounded
   operation expiry. This does not renew leases or execute verification work.
-- PR #161 is the in-review integration of the typed cancellable A/AAAA resolver
-  into the standard `asset_runner`. It preserves family outcomes, TTL,
-  provenance and stale metadata, never probes stale answers, and marks
-  incomplete family results partial. It supports an injected internal resolver
-  through `ctx['dns_resolver']`; the built-in default still uses public DNS.
+- PR #161 is merged. The standard `asset_runner` now uses the typed
+  cancellable A/AAAA resolver. It preserves family outcomes, TTL, provenance
+  and stale metadata, never probes stale answers, and marks incomplete family
+  results partial. It supports an injected internal resolver through
+  `ctx['dns_resolver']`; the built-in default still uses public DNS.
 - The lower-level `resolve_host()` helper remains a compatibility function
-  over OS `getaddrinfo(AF_UNSPEC)` without a portable hard timeout. The standard
-  asset runner's migration is tracked separately in PR #161.
-- The next execution gate is a bounded, scope-aware independent verification
-  executor and immutable child evidence, followed by parent-owned aggregation.
-  Resource governance and end-to-end scenario coverage remain open.
+  over OS `getaddrinfo(AF_UNSPEC)` without a portable hard timeout. It is no
+  longer the standard campaign asset-runner default.
+- PR #163 is merged as `f87e8c07831206fa8502f75414723b869b99779b`. The
+  one-shot child executor loads the exact staged parent candidate under the
+  child lease, validates its digest and scope, rechecks both leases at
+  collection boundaries, persists immutable child observations with provenance,
+  and returns `UNRESOLVED` for parent-owned aggregation. It does not
+  automatically enqueue tasks or resolve conflicts.
+- The next execution gate is explicit parent-owned orchestration and aggregation
+  of child observations, followed by an end-to-end scenario. Resource governance
+  and recurring scheduling remain open.
 - No recurring scheduler or continuous network collection is enabled. Existing
   scoring, graph, anomaly, and correlation algorithms remain unchanged.
-- Documentation synchronization was checked against merged PRs #158–#160 and
-  the current PR #161 diff. No local tests were run for this documentation edit.
+- Documentation synchronization was checked against merged PRs #158–#163.
+  No local tests were run for this documentation edit.
 
 
 
 ## Asset runner DNS integration — PR #161
 
-The standard campaign `asset_runner` is being migrated from the legacy
-`discover_assets()` default (`socket.getaddrinfo(AF_UNSPEC)`) to the existing
-`EliteDNSResolver.resolve_typed()` backend.
+The standard campaign `asset_runner` now uses the existing cancellable
+`EliteDNSResolver.resolve_typed()` backend instead of the legacy
+`discover_assets()` default (`socket.getaddrinfo(AF_UNSPEC)`).
 
 The integration preserves the existing discovery engine and its scope checks,
 CT expansion, redirect validation, deep-document probes, and request/host
@@ -437,6 +443,46 @@ trusted resolver implementing async `resolve_typed()` through
 `ctx['dns_resolver']`. The built-in default nameservers remain public; private
 zones must explicitly inject internal resolvers to avoid leaking internal names.
 
-PR #161 is not considered complete until its final Linux/Windows, lint,
-security, coverage, and Docker checks pass. No local test execution is claimed
-for the current PR head.
+PR #161 is merged after its final Linux/Windows, lint, security,
+coverage, and Docker workflows passed. No local test execution is claimed.
+
+
+
+## Independent verification executor — PR #163
+
+The child executor is a separate one-shot API,
+`run_next_verification_task()`. It claims at most one existing child task and
+does not create requests or run a scheduler.
+
+Before collection it loads the exact staged parent candidate through the child
+lease, verifies the candidate digest, validates the snapshot against the
+supplied `ScopeEnforcer`, and checks that target and scope match the child
+request. Child and parent leases are revalidated before collection, at each
+collector pacing/network boundary, and before observation persistence and
+completion. The parent candidate's committed flag also fences child activity
+during the interval before the parent run reaches a terminal state.
+
+The executor caps child collection at 20 hosts, 100 requests, 16 explicit TCP
+ports, a five-second probe timeout, and a 30-second requested deadline. The
+actual collection budget is clamped to the earlier child/parent lease expiry.
+Injected resolver/probe callbacks must themselves honor bounded-operation
+contracts; the default monitoring collector uses its typed resolver and
+deadline.
+
+Each attempt stores an append-only observation document containing the exact
+parent candidate digest, scope fingerprint, source observation references,
+worker/source/vantage/method/family provenance, typed DNS metadata, collection
+completeness, graph, and nested SHA-256 content digest. The queue validates
+the observation identity/provenance against the task and lease, enforces
+attempt idempotency, and the completion result must reference the observation
+persisted for that task and attempt.
+
+Complete and partial observations both remain `UNRESOLVED`. Source/vantage
+labels are caller-supplied provenance, not proof of independent origins.
+Parent-owned orchestration must validate those references and preserve
+conflicting observations; no majority-only adjudication is implemented.
+
+PR #163 merged after its final Build Pipeline (Linux/Windows and native
+wheels), Coverage, Lint, Security, and Docker workflows all passed on the exact
+head `0953bf76c27d1b9efe774c1864fd494f630cb70d`. No recurring scheduler or
+live verification mode is enabled by this executor.
