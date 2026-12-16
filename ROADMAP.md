@@ -60,7 +60,7 @@ business logic or bypass scope enforcement.
 |---|---|---|---|
 | P3 | One-shot authorized monitoring | **Implemented — recurring mode disabled** | Durable parent run lifecycle, scope-fingerprinted snapshots, SQLite ledger, leases, idempotent queue, progress/recovery, bounded one-shot collector execution, typed DNS outcomes, immutable staged candidates, and lease/fencing-protected commit are implemented (including PR #148 and subsequent merged increments). This does not enable recurring scheduling. |
 | P3 | Conditional verification | **Infrastructure implemented; execution incomplete** | PR #157 adds a bounded SQLite child queue with idempotency, independent leases, fencing, reclaim, and stale-worker rejection. A network executor, immutable child evidence, parent lifecycle coupling, conflict adjudication, and parent-owned aggregation remain open. |
-| P3 | Resource governance | **Open** | Global concurrency and request budgets, backpressure, CPU/RSS limits, cancellation propagation, credential lifecycle, and retention/cleanup policies remain to be specified and tested before multi-worker or recurring operation. |
+| P3 | End-to-end monitoring scenario | **Open** | Add an offline/integration test proving authorized scope → discovery → evidence collection → existing analysis → conditional verification → parent-owned report/commit, including partial results, conflicting evidence, crash recovery, and stale-worker rejection. |
 
 **Exit gate:** the one-shot collector must remain scope-bound and lease-fenced.
 Recurring network collection remains disabled until parent/child lifecycle
