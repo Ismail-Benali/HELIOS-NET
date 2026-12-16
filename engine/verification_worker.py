@@ -93,7 +93,9 @@ def _source_ids(request: dict[str, Any]) -> tuple[str, ...]:
     ):
         raise ValueError("source_observation_ids must be a non-empty list of IDs")
     if len(values) > 10 or any(len(value.strip()) > 128 for value in values):
-        raise ValueError("source_observation_ids is limited to 10 IDs of at most 128 characters")
+        raise ValueError(
+            "source_observation_ids is limited to 10 IDs of at most 128 characters"
+        )
     normalized = tuple(value.strip() for value in values)
     if len(set(normalized)) != len(normalized):
         raise ValueError("source_observation_ids must be unique")
@@ -456,7 +458,9 @@ def summarize_parent_verification(
             or document.get("candidate_digest") != candidate_digest
             or document.get("scope_fingerprint") != scope_fingerprint
         ):
-            raise ValueError("child observation is not bound to the current parent candidate")
+            raise ValueError(
+                "child observation is not bound to the current parent candidate"
+            )
         context = document.get("context")
         execution = document.get("execution")
         collection = document.get("collection")
