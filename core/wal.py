@@ -89,11 +89,17 @@ class TransactionalWAL:
         from_env = os.environ.get(self.KEY_ENV_VAR)
         if from_env:
             try:
-                return bytes.fromhex(from_env.strip())
+                env_key = bytes.fromhex(from_env.strip())
             except ValueError:
                 raise ValueError(
                     f"{self.KEY_ENV_VAR} must be hex-encoded bytes"
                 ) from None
+            if len(env_key) < self.MIN_KEY_BYTES:
+                raise ValueError(
+                    f"{self.KEY_ENV_VAR} must decode to at least "
+                    f"{self.MIN_KEY_BYTES} bytes"
+                )
+            return env_key
 
         return self._load_or_create_key()
 
