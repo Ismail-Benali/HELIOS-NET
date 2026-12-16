@@ -704,7 +704,10 @@ def test_asset_runner_uses_typed_dual_stack_dns(make_server, monkeypatch):
     result = registry.asset_runner(step, ctx)
 
     assert calls == ["app.example.test"]
-    assert result["dns_observations"]["app.example.test"]["resolver_id"] == "test-elite-dns"
+    assert (
+        result["dns_observations"]["app.example.test"]["resolver_id"]
+        == "test-elite-dns"
+    )
     assert result["dns_observations"]["app.example.test"]["a"]["addresses"] == [
         "127.0.0.1"
     ]
