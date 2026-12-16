@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
+
 import pytest
 
 from core.scope import ScopeEnforcer
 from engine.graph.model import TypedAssetGraph
 from engine.monitoring import build_snapshot
-from engine.monitoring_runs import MonitoringRunQueue
+from engine.monitoring_runs import MonitoringRunQueue, _timestamp
 from engine.monitoring_store import MonitoringStore
 from engine.verification_queue import VerificationQueue
 
@@ -83,6 +85,127 @@ def test_verification_enqueue_is_idempotent_and_capacity_bounded(tmp_path):
         # enqueue advances the lease watermark (last_now), and reusing the
         # earlier default would trip the monotonic-clock guard instead.
         _enqueue(queue, parent, lease, fingerprint, key="verify:2", now=1767225605)
+
+
+def test_global_pending_capacity_applies_across_queue_instances(tmp_path):
+    store, _, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(
+        store, max_pending_per_monitoring=10, max_pending_global=1
+    )
+    first = _enqueue(queue, parent, lease, fingerprint, key="verify:global:1")
+    assert first["state"] == "queued"
+    replay = _enqueue(
+        queue, parent, lease, fingerprint, key="verify:global:1", now=1767225604
+    )
+    assert replay["task_id"] == first["task_id"]
+    with pytest.raises(OverflowError, match="global verification queue"):
+        _enqueue(
+            queue,
+            parent,
+            lease,
+            fingerprint,
+            key="verify:global:2",
+            now=1767225605,
+        )
+
+
+def test_global_active_worker_cap_and_single_lease_per_worker(tmp_path):
+    store, _, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+    for index in range(5):
+        _enqueue(
+            queue,
+            parent,
+            lease,
+            fingerprint,
+            key=f"verify:worker-cap:{index}",
+        )
+
+    claims = [
+        queue.claim_next("verify-lab", f"verifier-{index}", now_epoch=1767225604 + index)
+        for index in range(4)
+    ]
+    assert all(claim is not None for claim in claims)
+    assert (
+        queue.claim_next("verify-lab", "verifier-e", now_epoch=1767225608) is None
+    )
+    assert (
+        queue.claim_next("verify-lab", "verifier-a", now_epoch=1767225608) is None
+    )
+
+    reclaimed = queue.claim_next(
+        "verify-lab", "verifier-e", now_epoch=1767225638
+    )
+    assert reclaimed is not None
+    assert reclaimed["fencing_generation"] == 2
+
+
+def test_terminal_observation_retention_is_dry_run_by_default(tmp_path):
+    store, parent_queue, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+    task = _enqueue(queue, parent, lease, fingerprint)
+    claimed = queue.claim_next("verify-lab", "verifier-a", now_epoch=1767225604)
+    assert claimed is not None
+    completed = queue.complete(
+        task["task_id"],
+        "verifier-a",
+        claimed["lease_token"],
+        claimed["fencing_generation"],
+        {"status": "unresolved"},
+        now_epoch=1767225605,
+    )
+    assert completed["state"] == "completed"
+    parent_queue.finish(
+        parent["run_id"],
+        "verify-lab",
+        "parent-worker",
+        lease["lease_token"],
+        "cancelled",
+        "none",
+        {"reason": "retention_test"},
+        now_epoch=1767225606,
+    )
+    observation_id = "retention-observation"
+    payload = "{}"
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    with store._session() as connection:
+        connection.execute(
+            """
+            INSERT INTO verification_observations (
+                observation_id, task_id, parent_run_id, monitoring_id,
+                attempt_id, execution_id, evidence_digest, observation_json,
+                created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                observation_id,
+                task["task_id"],
+                parent["run_id"],
+                "verify-lab",
+                f"{task['task_id']}:1",
+                "retention-execution",
+                digest,
+                payload,
+                _timestamp(1767225605),
+            ),
+        )
+        connection.commit()
+
+    dry_run = queue.prune_terminal_observations(before_epoch=1767225607)
+    assert dry_run == {
+        "dry_run": True,
+        "eligible_observations": 1,
+        "deleted_observations": 0,
+        "cutoff": _timestamp(1767225607),
+    }
+    assert queue.get_observation(observation_id) is not None
+
+    applied = queue.prune_terminal_observations(
+        before_epoch=1767225607, dry_run=False
+    )
+    assert applied["eligible_observations"] == 1
+    assert applied["deleted_observations"] == 1
+    assert queue.get_observation(observation_id) is None
 
 
 def test_verification_enqueue_requires_parent_lease_and_exact_scope(tmp_path):
@@ -231,7 +354,7 @@ def test_child_claim_is_blocked_after_parent_lease_expiry(tmp_path):
     task = _enqueue(queue, parent, lease, fingerprint)
 
     assert queue.claim_next("verify-lab", "verifier-a", now_epoch=1767225662) is None
-    assert queue.get_task(task["task_id"])["state"] == "queued"
+    assert queue.get_task(task["task_id"])["state"] == "cancelled"
 
 
 def test_child_completion_is_rejected_after_parent_termination(tmp_path):
