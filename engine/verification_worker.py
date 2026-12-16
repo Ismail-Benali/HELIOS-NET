@@ -140,14 +140,22 @@ def run_next_verification_task(
             raise ValueError("monotonic clock moved backwards")
         return float(now_epoch) + elapsed
 
+    task = queue.claim_next(monitoring_id, worker_id, now_epoch=current_epoch())
+    if task is None:
+        return None
+
+    task_id = task["task_id"]
+    lease_token = task["lease_token"]
+    generation = int(task["fencing_generation"])
+    attempt_id = f"{task_id}:{task['attempt_count']}"
     last_pace = [clock_started]
 
     def guarded_pace() -> None:
         queue.assert_active(
-            task["task_id"],
+            task_id,
             worker_id,
-            task["lease_token"],
-            task["fencing_generation"],
+            lease_token,
+            generation,
             now_epoch=current_epoch(),
         )
         if pace is not None:
@@ -158,21 +166,12 @@ def run_next_verification_task(
                 sleep(delay)
         last_pace[0] = clock()
         queue.assert_active(
-            task["task_id"],
+            task_id,
             worker_id,
-            task["lease_token"],
-            task["fencing_generation"],
+            lease_token,
+            generation,
             now_epoch=current_epoch(),
         )
-
-    task = queue.claim_next(monitoring_id, worker_id, now_epoch=current_epoch())
-    if task is None:
-        return None
-
-    task_id = task["task_id"]
-    lease_token = task["lease_token"]
-    generation = int(task["fencing_generation"])
-    attempt_id = f"{task_id}:{task['attempt_count']}"
 
     def finish_unresolved(
         rationale: str, error_type: str | None = None
