@@ -154,12 +154,12 @@ this document that refer to the child queue as proposed or awaiting PR review.
 PR #157 is merged. The queue is durable infrastructure, not an end-to-end
 verification system.
 
-Before enabling child execution, close the parent lifecycle race: enqueue
-validates the parent lease, but child claim and later child operations must
-also be prevented from proceeding after the parent expires, is cancelled, or
-becomes terminal. Test parent termination racing with child claim, lease
-reclaim, and stale completion. Preserve the invariant that only the parent
-coordinator can aggregate results and commit monitoring state.
+PR #159 subsequently closed the parent lifecycle race at child claim,
+active-operation assertion, and completion; PR #163 extends this fence to the
+parent candidate's committed state and adds the one-shot child executor. The
+remaining gate is explicit parent-owned request orchestration and aggregation.
+The parent remains the only authority that may interpret child observations
+and commit monitoring state.
 
 The roadmap and persistent handoff are the companion status documents. No
 algorithm changes are authorized by this documentation update.
