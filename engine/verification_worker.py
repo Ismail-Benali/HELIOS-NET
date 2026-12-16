@@ -442,11 +442,11 @@ def summarize_parent_verification(
     """
     tasks = queue.list_tasks(parent_run_id)
     task_by_id = {task["task_id"]: task for task in tasks}
-    for task in tasks:
+    for task_record in tasks:
         if (
-            task["parent_run_id"] != parent_run_id
-            or task["scope_fingerprint"] != scope_fingerprint
-            or task["request"].get("candidate_digest") != candidate_digest
+            task_record["parent_run_id"] != parent_run_id
+            or task_record["scope_fingerprint"] != scope_fingerprint
+            or task_record["request"].get("candidate_digest") != candidate_digest
         ):
             raise ValueError("child task is not bound to the current parent candidate")
 
@@ -454,9 +454,9 @@ def summarize_parent_verification(
     for stored in queue.list_observation_metadata(parent_run_id):
         document = stored["observation"]
         task_id = stored["task_id"]
-        task = task_by_id.get(task_id)
+        matched_task = task_by_id.get(task_id)
         if (
-            task is None
+            matched_task is None
             or document.get("candidate_digest") != candidate_digest
             or document.get("scope_fingerprint") != scope_fingerprint
         ):
