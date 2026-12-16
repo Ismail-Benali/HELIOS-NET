@@ -3,7 +3,7 @@
 > **Purpose:** This file is the durable source of truth for resuming HELIOS-NET work in any new ChatGPT session. Read it before making repository changes, then verify live GitHub state because PRs, commits, and CI results can change.
 
 **Repository:** https://github.com/Ismail-Benali/HELIOS-NET  
-**Last checkpoint:** 2026-12-14  
+**Last checkpoint:** 2026-12-16  
 **Default branch:** `master`
 
 ## 1. Mandatory collaboration rules
@@ -33,31 +33,35 @@ Do not move work into C/Rust/Go merely for language variety. Measure CPU, peak R
 ## 3. Current repository state (verified 2026-12-16)
 
 The PR chain recorded below in older session logs is historical, not pending work.
-PRs #147, #148, #149, #153, #154, #155, #156, and #157 are merged. The latest
-verified master checkpoint for this documentation pass is
-`d28fb29a4c903f9af97bca032b94354490da0fa2`. Re-check live GitHub state before
-any new implementation or merge decision.
+PRs #147, #148, #149, #153, #154, #155, #156, and #157 are merged. The latest verified master checkpoint for this follow-up is the
+merge of PR #160; verify the live default-branch SHA before additional changes.
 
-- There are no open pull requests at the checkpoint used for this audit.
-- PR #157 added the durable SQLite-backed child verification queue in
-  `engine/verification_queue.py`; it did **not** complete network verification,
-  independent evidence persistence/adjudication, or parent-owned aggregation.
-- The DNS typed A/AAAA path, bounded cancellable transport, and UDP-to-TCP
-  fallback are merged. The general discovery helper based on
-  `socket.getaddrinfo(AF_UNSPEC)` still has no portable hard per-call timeout.
-- The authorized one-shot monitoring collector/worker and durable parent run
-  lifecycle are implemented. Recurring scheduling and autonomous continuous
+- PR #158 (documentation synchronization) is merged.
+- PR #159 (parent/child verification lifecycle fencing) is merged. Child claims
+  now require an active parent run under its current lease; terminal-parent
+  queued/running tasks are retired, and child completion/lease assertions
+  reject inactive parents.
+- PR #160 (WAL environment-key length validation) is merged. Environment
+  supplied keys now meet the same 16-byte minimum as explicit keys. This is a
+  narrow input-validation fix, not a completed cryptographic review or AEAD
+  migration.
+- PR #161 is open as a draft: it routes the standard `asset_runner` path
+  through `EliteDNSResolver.resolve_typed()`, preserves A/AAAA outcomes and
+  stale metadata, marks partial-family results incomplete, and permits an
+  explicitly injected internal resolver. Its latest full CI must be checked
+  before merge.
+- The general `resolve_host()` helper remains an OS `getaddrinfo(AF_UNSPEC)`
+  compatibility API without a portable hard timeout. The standard campaign
+  asset runner is being migrated separately through PR #161.
+- The one-shot monitoring collector/worker and durable parent run lifecycle
+  remain implemented. Recurring scheduling and autonomous continuous
   collection remain disabled.
-- Current master Actions results were green in the latest audit, including
-  Linux/Windows tests, native wheels, lint, security, coverage, Docker, and the
-  nightly fuzz workflow. These results apply to the audited commits/runs only;
-  this documentation branch still requires its own CI.
 - The external scanner workflow's HTTP 402/no-credit result is an unavailable
   external service result, not evidence of a repository security failure.
-- Open engineering issues include parent/child lifecycle coupling, a real
-  independent verification executor and aggregation boundary, resource
-  governance, DNS integration consistency for general discovery, and a
-  cryptographic review of the custom WAL construction.
+- Remaining engineering gates: bounded independent verification execution,
+  immutable child evidence, parent-owned aggregation, global resource
+  governance, end-to-end scenario coverage, and independent WAL cryptographic
+  review.
 
 ## 4. Engineering findings and required follow-through
 
@@ -95,22 +99,21 @@ any new implementation or merge decision.
 
 1. **P0 — documentation truth:** keep this handoff, monitoring contracts, and
    roadmap synchronized with merged code and exact validation evidence.
-2. **P1 — verification queue lifecycle:** review the child queue and close the
-   parent-run expiry/cancellation/orphan-task boundary before enabling an
-   executor.
-3. **P1 — independent verification execution:** implement a bounded,
+2. **P1 — independent verification execution:** implement a bounded,
    scope-aware executor that consumes immutable parent candidates and stores
-   independently attributable child evidence.
-4. **P1 — parent-owned aggregation:** preserve conflicting evidence and
+   independently attributable child evidence. Parent/child lifecycle fencing
+   is now merged in PR #159.
+3. **P1 — parent-owned aggregation:** preserve conflicting evidence and
    provenance; return `UNRESOLVED` where independence or context is
    insufficient. Do not use majority-only resolution.
-5. **P1 — DNS integration:** audit actual call paths, event-loop behavior,
-   deadline propagation, cancellation, resolver privacy, and typed outcome
-   preservation. Keep the OS `getaddrinfo()` timeout limitation explicit.
-6. **P1 — end-to-end scenario:** authorized scope → discovery → evidence
+4. **P1 — DNS integration:** PR #161 routes the standard asset runner through
+   the typed cancellable resolver; validate its full CI, then close remaining
+   async API/event-loop and resolver configuration concerns. Keep the OS
+   `getaddrinfo()` compatibility limitation explicit.
+5. **P1 — end-to-end scenario:** authorized scope → discovery → evidence
    collection → existing analysis algorithms (unchanged) → conditional
    verification → report.
-7. **P2 — resource governance:** define global concurrency/request budgets,
+6. **P2 — resource governance:** define global concurrency/request budgets,
    backpressure, CPU/RSS limits, cancellation, retention, and credential
    lifecycle before expanding worker counts or enabling recurring collection.
 8. **P2 — WAL cryptographic review:** independently assess the custom
@@ -535,3 +538,31 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - This documentation branch requires CI; no PR has been merged by this pass.
 - Next action after CI: review and test the child queue's parent lifecycle
   coupling, especially orphan child claims after parent expiry/termination.
+
+
+
+### 2026-12-16 — verification lifecycle, WAL key validation, and DNS integration
+
+- Merged PR #158 (documentation state synchronization), merge commit
+  `8ea66832e8168c58c1bfc0712f12269aca948878`.
+- Merged PR #159 (parent/child lifecycle fencing), merge commit
+  `ba5f7e85c22ef45791d146542666258a929466a4`. Child claim checks parent state
+  and current lease; terminal parents retire outstanding child tasks; completion
+  and the new `assert_active()` boundary reject work after parent lease loss.
+- Merged PR #160 (WAL environment-key minimum length), merge commit
+  `e292e45f569d0f4282362f2361f121b7a765ab0b`. This aligns environment key
+  validation with the explicit-key minimum of 16 bytes; no record format or
+  cryptographic construction was changed.
+- Opened PR #161 for typed dual-stack DNS in the standard `asset_runner`.
+  It reuses the existing cancellable `EliteDNSResolver`, records per-family
+  provenance/outcomes, excludes stale answers from probes, and marks partial
+  A/AAAA results incomplete. A configured internal resolver can be injected
+  through `ctx['dns_resolver']`; the built-in resolver retains the existing
+  public nameserver defaults, so private zones must use an internal resolver.
+- PR #161 CI was queued/in progress at this checkpoint. No local test execution
+  is claimed. Do not merge until the latest head's Linux/Windows pipeline,
+  coverage, lint, security, and Docker checks are all green.
+- No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence
+  correlation algorithm changed. No recurring scheduler was enabled.
+- Next action: complete PR #161 CI and merge only after validating the exact
+  final head; then implement the bounded independent verification executor.
