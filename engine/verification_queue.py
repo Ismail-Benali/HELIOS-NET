@@ -443,7 +443,9 @@ class VerificationQueue:
                     else ()
                 )
                 evidence_core = {
-                    key: value for key, value in observation.items() if key != "evidence"
+                    key: value
+                    for key, value in observation.items()
+                    if key != "evidence"
                 }
                 expected_evidence_digest = hashlib.sha256(
                     _canonical_json(evidence_core).encode("utf-8")
@@ -453,7 +455,8 @@ class VerificationQueue:
                     or observation.get("parent_run_id") != task["parent_run_id"]
                     or observation.get("monitoring_id") != task["monitoring_id"]
                     or observation.get("scope_fingerprint") != task["scope_fingerprint"]
-                    or observation.get("candidate_digest") != request.get("candidate_digest")
+                    or observation.get("candidate_digest")
+                    != request.get("candidate_digest")
                     or observation.get("execution_id") != execution_id
                     or observation.get("attempt_id") != attempt_id
                     or attempt_id != f"{task_id}:{task['attempt_count']}"
@@ -466,7 +469,8 @@ class VerificationQueue:
                     or execution.get("fencing_generation") != fencing_generation
                     or execution.get("scope_fingerprint") != task["scope_fingerprint"]
                     or execution.get("trigger") != request.get("trigger")
-                    or execution_sources != tuple(request.get("source_observation_ids", ()))
+                    or execution_sources
+                    != tuple(request.get("source_observation_ids", ()))
                     or not isinstance(context, dict)
                     or context.get("worker_id") != worker_id.strip()
                     or context.get("scope_fingerprint") != task["scope_fingerprint"]
@@ -810,8 +814,13 @@ class VerificationQueue:
                     raise ValueError("verification lease has expired")
                 observation_id = result.get("verification_observation_id")
                 if observation_id is not None:
-                    if not isinstance(observation_id, str) or not observation_id.strip():
-                        raise ValueError("verification_observation_id must be non-empty")
+                    if (
+                        not isinstance(observation_id, str)
+                        or not observation_id.strip()
+                    ):
+                        raise ValueError(
+                            "verification_observation_id must be non-empty"
+                        )
                     observation = connection.execute(
                         """
                         SELECT task_id, attempt_id, evidence_digest
@@ -823,14 +832,17 @@ class VerificationQueue:
                     if (
                         observation is None
                         or observation["task_id"] != task_id
-                        or observation["attempt_id"] != f"{task_id}:{row['attempt_count']}"
+                        or observation["attempt_id"]
+                        != f"{task_id}:{row['attempt_count']}"
                         or (
                             result.get("evidence_digest") is not None
-                            and result["evidence_digest"] != observation["evidence_digest"]
+                            and result["evidence_digest"]
+                            != observation["evidence_digest"]
                         )
                     ):
                         raise ValueError(
-                            "verification result must reference this task's current observation"
+                            "verification result must reference this task's "
+                            "current observation"
                         )
                 connection.execute(
                     """
