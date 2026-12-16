@@ -327,7 +327,7 @@ def test_child_claim_is_blocked_after_parent_candidate_commit(tmp_path):
         connection.commit()
 
     assert queue.claim_next("verify-lab", "verifier-a", now_epoch=1767225605) is None
-    assert queue.get_task(task["task_id"])["state"] == "queued"
+    assert queue.get_task(task["task_id"])["state"] == "cancelled"
 
 
 def test_active_child_revalidation_stops_after_parent_candidate_commit(tmp_path):
