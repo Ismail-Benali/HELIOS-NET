@@ -165,9 +165,7 @@ def run_next_verification_task(
             now_epoch=current_epoch(),
         )
 
-    task = queue.claim_next(
-        monitoring_id, worker_id, now_epoch=current_epoch()
-    )
+    task = queue.claim_next(monitoring_id, worker_id, now_epoch=current_epoch())
     if task is None:
         return None
 
@@ -189,9 +187,7 @@ def run_next_verification_task(
         result = {
             "status": "unresolved",
             "rationale_code": rationale,
-            "source_observation_ids": task["request"].get(
-                "source_observation_ids", []
-            ),
+            "source_observation_ids": task["request"].get("source_observation_ids", []),
             "verification_observation_id": None,
         }
         if error_type is not None:
