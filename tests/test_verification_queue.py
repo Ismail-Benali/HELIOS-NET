@@ -200,14 +200,23 @@ def test_terminal_observation_retention_is_dry_run_by_default(tmp_path):
         "dry_run": True,
         "eligible_observations": 1,
         "deleted_observations": 0,
+        "batch_size": 1000,
         "cutoff": _timestamp(1767225607),
     }
     assert queue.get_observation(observation_id) is not None
 
-    applied = queue.prune_terminal_observations(before_epoch=1767225607, dry_run=False)
+    applied = queue.prune_terminal_observations(
+        before_epoch=1767225607, dry_run=False, batch_size=1
+    )
     assert applied["eligible_observations"] == 1
     assert applied["deleted_observations"] == 1
+    assert applied["batch_size"] == 1
     assert queue.get_observation(observation_id) is None
+
+    with pytest.raises(ValueError, match="batch_size"):
+        queue.prune_terminal_observations(
+            before_epoch=1767225607, dry_run=False, batch_size=0
+        )
 
 
 def test_verification_enqueue_requires_parent_lease_and_exact_scope(tmp_path):
