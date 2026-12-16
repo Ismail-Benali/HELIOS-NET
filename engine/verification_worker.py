@@ -5,7 +5,7 @@ verification requests, changes parent snapshots, adjudicates conflicts, or
 schedules recurring work. The parent remains the sole aggregation authority.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001
 
 import hashlib
 import math
