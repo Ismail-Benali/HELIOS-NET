@@ -60,15 +60,16 @@ business logic or bypass scope enforcement.
 |---|---|---|---|
 | P3 | One-shot authorized monitoring | **Implemented — recurring mode disabled** | Durable parent run lifecycle, scope-fingerprinted snapshots, SQLite ledger, leases, idempotent queue, progress/recovery, bounded one-shot collector execution, typed DNS outcomes, immutable staged candidates, and lease/fencing-protected commit are implemented (including PR #148 and subsequent merged increments). This does not enable recurring scheduling. |
 | P3 | Standard asset-runner typed DNS | **Implemented — PR #161 merged** | The campaign asset runner now uses the cancellable typed A/AAAA resolver instead of the OS `getaddrinfo()` default. It preserves per-family outcomes and stale metadata, never probes stale answers, marks partial DNS incomplete, and permits explicit internal-resolver injection. |
-| P3 | Conditional verification | **One-shot executor implemented; parent orchestration incomplete** | PR #157 adds the durable bounded child queue, PR #159 fences child work by parent lifecycle, and PR #163 adds a one-shot scope-aware executor, immutable provenance-bearing observations, digest validation, and parent-candidate fencing. Explicit parent-owned request orchestration, observation aggregation, and conflict adjudication remain open. |
-| P3 | End-to-end monitoring scenario | **Open** | Add an offline/integration test proving authorized scope → discovery → evidence collection → existing analysis → conditional verification → parent-owned report/commit, including partial results, conflicting evidence, crash recovery, and stale-worker rejection. |
+| P3 | Conditional verification | **Parent-owned execution and unresolved summary implemented** | PR #157 adds the durable bounded child queue, PR #159 fences child work by parent lifecycle, PR #163 adds the one-shot scope-aware executor and immutable provenance-bearing observations, and PR #165 wires up explicit parent requests, parent-scoped execution, pending-task commit fencing, and a non-adjudicating summary. Source-reference lineage validation and conflict adjudication remain open. |
+| P3 | End-to-end monitoring scenario | **Core parent/child path covered; broader scenarios open** | PR #165 adds an offline end-to-end test from authorized baseline and parent collection through staged candidate, explicit child verification, immutable observation, unresolved parent summary, and commit. Still add conflicting-evidence/reference-lineage cases, crash/recovery across process boundaries, report rendering, and reference-dataset evaluation. |
 
 **Exit gate:** the one-shot collector must remain scope-bound and lease-fenced.
-Parent/child lifecycle checks and a one-shot executor are implemented,
-but recurring network collection remains disabled until explicit parent-owned
-orchestration and aggregation, collection completeness, credential-expiry
-handling, global request/concurrency budgets, bounded retry/backoff,
-cancellation, and operator-controlled retention are implemented and tested.
+Parent/child lifecycle checks, a one-shot executor, and explicit parent-owned
+request orchestration/summary are implemented. Recurring network collection
+remains disabled until source-reference lineage validation, global
+request/concurrency budgets, collection completeness, credential-expiry
+handling, bounded retry/backoff, cancellation, and operator-controlled
+retention are implemented and tested.
 
 Offline snapshot and drift contracts live in `engine/monitoring.py`; durable
 SQLite persistence and checkpoints live in `engine/monitoring_store.py`. The
@@ -180,9 +181,9 @@ algorithm changes are authorized by this documentation update.
   Its one-shot executor validates the immutable parent candidate and both
   leases, stores immutable provenance-bearing observations, and leaves all
   outcomes UNRESOLVED.
-- Next implementation priority: explicit parent-owned request orchestration
-  and observation aggregation. Preserve conflicts and source provenance; do
-  not infer statistical independence from labels.
+- PR #165 merged parent-owned explicit request orchestration and unresolved
+  summary. Next: validate source-reference lineage against originating evidence,
+  broaden end-to-end/report scenarios, and implement global resource governance.
 - No RiskScorer, TemporalAssetGraph, anomaly, ranking, or evidence-correlation
   algorithm changes are part of these increments. Recurring scheduling remains
   disabled.
@@ -198,7 +199,27 @@ algorithm changes are authorized by this documentation update.
   lease, enforces both lease boundaries and the parent candidate's uncommitted
   state, persists append-only provenance-bearing observations with digest
   checks, and never marks an observation confirmed or contradicted.
-- Parent-owned orchestration, aggregation, end-to-end integration coverage,
+- Parent-owned explicit execution and unresolved summary are implemented.
+  Source-reference lineage validation, broader end-to-end/report scenarios,
   global resource governance, and WAL cryptographic review remain open.
 - No scoring, graph, anomaly, ranking, or evidence-correlation algorithm
   changed. Recurring scheduling remains disabled.
+
+
+
+## Current implementation checkpoint — 2026-12-16 (parent verification)
+
+- PR #165 merged as `432d480b2dc8ba6a95876c1791982101bb6f5439`. It adds
+  explicit parent-run verification requests (maximum five), idempotent
+  parent-scoped child execution, commit blocking while child tasks are pending,
+  and a compact parent-owned summary.
+- The end-to-end test covers authorized baseline → parent collection → staged
+  candidate → explicit child task → immutable observation → unresolved parent
+  summary → parent commit.
+- The summary preserves conflicts and provenance but does not adjudicate.
+  Source-observation references are checked for task/request identity but still
+  need lineage validation against originating evidence.
+- Global resource governance, broader report/reference-dataset scenarios, and
+  independent WAL cryptographic review remain open. Recurring scheduling stays
+  disabled; no scoring, graph, anomaly, ranking, or correlation algorithms
+  changed.
