@@ -398,7 +398,8 @@ def run_next_verification_task(
             {
                 **asdict(result),
                 "candidate_digest": candidate_digest,
-                "evidence_digest": evidence_digest,
+                "evidence_digest": recorded["evidence_digest"],
+                "content_digest": evidence_digest,
                 "observation_recorded": recorded["already_recorded"] is False,
                 "collection_complete": complete,
             },
