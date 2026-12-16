@@ -21,17 +21,22 @@ implementation:
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import os
+import time
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from core import accel
 from core.planner import PlanStep
 from core.scope import ScopeEnforcer, ScopeError
+from engine.dns_resolution import AAAAResult, AResult, DNSOutcome, DNSResolution
 from modules.core import discover, list_modules
 from modules.discovery import goscan_bridge
 from modules.discovery.assets import WEB_PORTS, discover_assets
+from modules.discovery.dns_resolver import EliteDNSResolver
 from modules.discovery.service import COMMON_PORTS
 from modules.exfil.collector import Collector
 from modules.recon.fingerprint import banner_grab
@@ -60,6 +65,93 @@ def _signature_pairs() -> list[tuple[str, str]]:
     from core.c_core_bridge import load_signatures
 
     return load_signatures(path)
+
+
+_ASSET_DNS_RESOLVER = EliteDNSResolver(timeout=1.5)
+
+
+def _asset_dns_error(name: str, error_code: str) -> DNSResolution:
+    observed_at = datetime.now(UTC).isoformat()
+    return DNSResolution(
+        hostname=name,
+        observed_at=observed_at,
+        resolver_id="elite-dns:unavailable",
+        a=AResult(DNSOutcome.RESOLVER_ERROR, error_code=error_code),
+        aaaa=AAAAResult(DNSOutcome.RESOLVER_ERROR, error_code=error_code),
+    )
+
+
+def _resolve_asset_dns(
+    name: str,
+    *,
+    deadline: float,
+    clock: Any = time.monotonic,
+    resolver: Any = None,
+) -> DNSResolution:
+    """Resolve both address families without falling back to blocking getaddrinfo."""
+    normalized = name.strip().lower().rstrip(".")
+    try:
+        literal = ipaddress.ip_address(normalized.split("%", 1)[0])
+    except ValueError:
+        literal = None
+    if literal is not None:
+        observed_at = datetime.now(UTC).isoformat()
+        if literal.version == 4:
+            return DNSResolution(
+                hostname=normalized,
+                observed_at=observed_at,
+                resolver_id="literal-ip",
+                a=AResult(DNSOutcome.RESOLVED, (str(literal),)),
+                aaaa=AAAAResult(DNSOutcome.NODATA),
+            )
+        return DNSResolution(
+            hostname=normalized,
+            observed_at=observed_at,
+            resolver_id="literal-ip",
+            a=AResult(DNSOutcome.NODATA),
+            aaaa=AAAAResult(DNSOutcome.RESOLVED, (str(literal),)),
+        )
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        # asset_runner is a synchronous orchestration contract. Do not block or
+        # spawn an unmanaged thread when invoked from an active event loop.
+        return _asset_dns_error(normalized, "running_event_loop")
+    try:
+        backend = cast(
+            EliteDNSResolver,
+            resolver if resolver is not None else _ASSET_DNS_RESOLVER,
+        )
+        return asyncio.run(
+            backend.resolve_typed(normalized, deadline=deadline, clock=clock)
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        return _asset_dns_error(normalized, type(exc).__name__.lower())
+
+
+def _dns_observation(result: DNSResolution) -> dict[str, Any]:
+    def family(value: AResult | AAAAResult) -> dict[str, Any]:
+        return {
+            "outcome": value.outcome.value,
+            "addresses": list(value.addresses),
+            "ttl_seconds": value.ttl_seconds,
+            "error_code": value.error_code,
+            "elapsed_seconds": value.elapsed_seconds,
+            "stale_addresses": list(value.stale_addresses),
+            "stale_observed_at": value.stale_observed_at,
+            "stale_ttl_seconds": value.stale_ttl_seconds,
+        }
+
+    return {
+        "resolver_id": result.resolver_id,
+        "observed_at": result.observed_at,
+        "retry_count": result.retry_count,
+        "a": family(result.a),
+        "aaaa": family(result.aaaa),
+        "complete": result.is_complete,
+    }
 
 
 def discovery_runner(step: PlanStep, ctx: dict[str, Any]) -> dict[str, Any]:
@@ -297,6 +389,41 @@ def asset_runner(step: PlanStep, ctx: dict[str, Any]) -> dict[str, Any]:
             port for port in WEB_PORTS if not scope.ports or port in scope.ports
         ]
 
+    clock = time.monotonic
+    deadline_seconds = float(step.params.get("deadline_seconds", 45.0))
+    if not 0.1 <= deadline_seconds <= 3600:
+        raise ValueError("deadline_seconds must be between 0.1 and 3600 seconds")
+    collection_deadline = clock() + deadline_seconds
+    dns_results: dict[str, DNSResolution] = {}
+    dns_resolver = ctx.get("dns_resolver")
+    if dns_resolver is not None and not callable(
+        getattr(dns_resolver, "resolve_typed", None)
+    ):
+        raise TypeError("ctx['dns_resolver'] must provide async resolve_typed()")
+
+    def resolve(name: str) -> list[str]:
+        result = _resolve_asset_dns(
+            name,
+            deadline=collection_deadline,
+            clock=clock,
+            resolver=dns_resolver,
+        )
+        dns_results[name] = result
+        return list(result.addresses)
+
+    def terminal_empty_resolution(name: str) -> str | None:
+        result = dns_results.get(name)
+        if result is None or not result.is_complete or result.has_any_address:
+            return None
+        outcomes = (result.a.outcome, result.aaaa.outcome)
+        if all(outcome is DNSOutcome.NXDOMAIN for outcome in outcomes):
+            return DNSOutcome.NXDOMAIN.value
+        if all(
+            outcome in {DNSOutcome.NXDOMAIN, DNSOutcome.NODATA} for outcome in outcomes
+        ):
+            return DNSOutcome.NODATA.value
+        return None
+
     summary = discover_assets(
         scope,
         list(dict.fromkeys(seeds)),
@@ -305,9 +432,23 @@ def asset_runner(step: PlanStep, ctx: dict[str, Any]) -> dict[str, Any]:
         max_hosts=int(step.params.get("max_hosts", 50)),
         max_requests=int(step.params.get("max_requests", 200)),
         web_ports=[int(port) for port in web_ports],
+        timeout=float(step.params.get("timeout", 2.0)),
+        resolve=resolve,
         pace=lambda: _pace(ctx),
         deep=bool(step.params.get("deep", False)),
+        deadline=collection_deadline,
+        clock=clock,
+        terminal_empty_resolution=terminal_empty_resolution,
     )
+    summary["dns_observations"] = {
+        name: _dns_observation(result) for name, result in dns_results.items()
+    }
+    if any(not result.is_complete for result in dns_results.values()):
+        reasons = summary.setdefault("termination_reasons", [])
+        if "dns_resolution_incomplete" not in reasons:
+            reasons.append("dns_resolution_incomplete")
+        summary["complete"] = False
+        summary["completeness"] = "partial"
     findings = summary.pop("findings", [])
     ctx.setdefault("findings", []).extend(findings)
     ctx["discovered_hosts"] = summary["hosts"]
