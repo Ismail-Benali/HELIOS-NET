@@ -432,21 +432,22 @@ def run_next_monitoring_cycle(
                 "parent verification tasks remain pending; staged candidate "
                 "is recoverable"
             )
-        queue.update_progress(
-            run_id,
-            monitoring_id,
-            owner_id,
-            lease_token,
-            pre_commit_steps,
-            {
-                "verification_status": verification_summary["status"],
-                "verification_task_count": verification_summary["task_count"],
-                "verification_observation_count": verification_summary[
-                    "observation_count"
-                ],
-            },
-            now_epoch=current_epoch(),
-        )
+        if active["completed_steps"] == pre_commit_steps:
+            queue.update_progress(
+                run_id,
+                monitoring_id,
+                owner_id,
+                lease_token,
+                pre_commit_steps,
+                {
+                    "verification_status": verification_summary["status"],
+                    "verification_task_count": verification_summary["task_count"],
+                    "verification_observation_count": verification_summary[
+                        "observation_count"
+                    ],
+                },
+                now_epoch=current_epoch(),
+            )
 
     result_payload = {
         "target": staged["snapshot"]["target"],
