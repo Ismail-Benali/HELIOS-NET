@@ -172,3 +172,62 @@ def test_claim_limits_lease_duration_and_attempts(tmp_path):
         queue.claim_next(
             "verify-lab", "verifier-a", now_epoch=1767225604, lease_seconds=301
         )
+
+
+
+def test_child_claim_is_cancelled_when_parent_run_is_terminal(tmp_path):
+    store, parent_queue, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+    task = _enqueue(queue, parent, lease, fingerprint)
+    parent_queue.finish(
+        parent["run_id"],
+        "verify-lab",
+        "parent-worker",
+        lease["lease_token"],
+        "cancelled",
+        "none",
+        {"reason": "parent_cancelled"},
+        now_epoch=1767225604,
+    )
+
+    assert queue.claim_next("verify-lab", "verifier-a", now_epoch=1767225605) is None
+    assert queue.get_task(task["task_id"])["state"] == "cancelled"
+
+
+def test_child_claim_is_blocked_after_parent_lease_expiry(tmp_path):
+    store, _, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+    task = _enqueue(queue, parent, lease, fingerprint)
+
+    assert queue.claim_next("verify-lab", "verifier-a", now_epoch=1767225662) is None
+    assert queue.get_task(task["task_id"])["state"] == "queued"
+
+
+def test_child_completion_is_rejected_after_parent_termination(tmp_path):
+    store, parent_queue, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+    task = _enqueue(queue, parent, lease, fingerprint)
+    claimed = queue.claim_next("verify-lab", "verifier-a", now_epoch=1767225604)
+    assert claimed is not None
+
+    parent_queue.finish(
+        parent["run_id"],
+        "verify-lab",
+        "parent-worker",
+        lease["lease_token"],
+        "cancelled",
+        "none",
+        {"reason": "parent_cancelled"},
+        now_epoch=1767225605,
+    )
+
+    with pytest.raises(ValueError, match="parent monitoring run is no longer active"):
+        queue.complete(
+            task["task_id"],
+            "verifier-a",
+            claimed["lease_token"],
+            claimed["fencing_generation"],
+            {"status": "confirmed"},
+            now_epoch=1767225606,
+        )
+    assert queue.get_task(task["task_id"])["state"] == "running"
