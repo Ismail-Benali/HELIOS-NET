@@ -102,35 +102,28 @@ merge of PR #161; verify the live default-branch SHA before additional changes.
 
 1. **P0 — documentation truth:** keep this handoff, monitoring contracts, and
    roadmap synchronized with merged code and exact validation evidence.
-2. **P1 — parent-owned orchestration and aggregation:** after PR #163 is
-   validated and merged, connect explicit parent verification requests to the
-   one-shot executor; preserve conflicting evidence and provenance, and return
-   `UNRESOLVED` where independence or context is insufficient.
-3. **P1 — end-to-end scenario:** authorized scope → discovery → evidence
+2. **P1 — complete PR #163:** validate the latest one-shot executor head on
+   Linux/Windows, lint, security, coverage, and Docker; merge only after all
+   required checks pass.
+3. **P1 — parent-owned orchestration and aggregation:** connect explicit parent
+   verification requests to the one-shot executor; preserve conflicting
+   evidence and provenance, and return `UNRESOLVED` where independence or
+   context is insufficient. Do not infer source independence from labels.
+4. **P1 — end-to-end scenario:** authorized scope → discovery → evidence
    collection → existing analysis algorithms (unchanged) → conditional
-   verification → report.
-4. **P2 — resource governance:** define global concurrency/request budgets,
-   provenance; return `UNRESOLVED` where independence or context is
-   insufficient. Do not use majority-only resolution.
-4. **P1 — DNS integration:** PR #161 routes the standard asset runner through
-   the typed cancellable resolver; validate its full CI, then close remaining
-   async API/event-loop and resolver configuration concerns. Keep the OS
-   `getaddrinfo()` compatibility limitation explicit.
-5. **P1 — end-to-end scenario:** authorized scope → discovery → evidence
-   collection → existing analysis algorithms (unchanged) → conditional
-   verification → report.
-6. **P2 — resource governance:** define global concurrency/request budgets,
+   verification → parent-owned report.
+5. **P2 — resource governance:** define global concurrency/request budgets,
    backpressure, CPU/RSS limits, cancellation, retention, and credential
    lifecycle before expanding worker counts or enabling recurring collection.
-8. **P2 — WAL cryptographic review:** independently assess the custom
+6. **P2 — WAL cryptographic review:** independently assess the custom
    construction and migration/recovery requirements; do not silently change
    the on-disk format.
-9. **P2 — measured performance and cleanup:** run reproducible load/recovery
+7. **P2 — measured performance and cleanup:** run reproducible load/recovery
    tests and remove or clearly quarantine stale/unsupported code only after
    reference and compatibility checks.
-10. **Algorithm approval gate:** present measurement-backed proposals to
-    Ismail and wait for explicit approval before changing RiskScorer,
-    TemporalAssetGraph, anomaly, ranking/scoring, or correlation algorithms.
+8. **Algorithm approval gate:** present measurement-backed proposals and wait
+   for explicit approval before changing RiskScorer, TemporalAssetGraph,
+   anomaly, ranking/scoring, or correlation algorithms.
 
 ## 6. Performance and quality evidence to preserve
 
