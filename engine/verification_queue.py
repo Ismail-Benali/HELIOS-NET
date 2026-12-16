@@ -56,9 +56,9 @@ class VerificationQueue:
         if (
             isinstance(max_pending_global, bool)
             or not isinstance(max_pending_global, int)
-            or not 1 <= max_pending_global <= 50000
+            or not 1 <= max_pending_global <= 500
         ):
-            raise ValueError("max_pending_global must be between 1 and 50000")
+            raise ValueError("max_pending_global must be between 1 and 500")
         self.store = store
         # Ensure the parent run table exists before creating its foreign key.
         MonitoringRunQueue(store)
