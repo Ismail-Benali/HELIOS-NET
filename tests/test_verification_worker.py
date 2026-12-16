@@ -171,7 +171,10 @@ def test_verification_worker_persists_immutable_observation_and_returns_unresolv
         "source-observation-b",
     ]
     assert observation["observation"]["collection"]["complete"] is True
-    assert queue.list_observations(parent["run_id"])[0]["observation_id"] == observation_id
+    assert (
+        queue.list_observations(parent["run_id"])[0]["observation_id"]
+        == observation_id
+    )
     assert store.get_checkpoint("verify-lab")["last_sequence"] == 1
 
 
@@ -200,7 +203,10 @@ def test_partial_verification_is_stored_but_never_confirmed(tmp_path):
 
     assert result is not None
     assert result["result"]["status"] == "unresolved"
-    assert result["result"]["rationale_code"] == "partial_observation_requires_parent_review"
+    assert (
+        result["result"]["rationale_code"]
+        == "partial_observation_requires_parent_review"
+    )
     observation = queue.get_observation(
         result["result"]["verification_observation_id"]
     )
