@@ -352,6 +352,8 @@ def run_next_verification_task(
             "monitoring_id": monitoring_id,
             "candidate_digest": candidate_digest,
             "scope_fingerprint": task["scope_fingerprint"],
+            "execution_id": execution_id,
+            "attempt_id": attempt_id,
             "execution": asdict(execution),
             "context": asdict(context),
             "collection": collection_document,
