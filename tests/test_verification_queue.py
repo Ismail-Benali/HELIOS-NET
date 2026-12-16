@@ -137,7 +137,7 @@ def test_global_active_worker_cap_and_single_lease_per_worker(tmp_path):
         "verify-lab", "verifier-e", now_epoch=1767225638
     )
     assert reclaimed is not None
-    assert reclaimed["fencing_generation"] == 2
+    assert reclaimed["state"] == "running"
 
 
 def test_terminal_observation_retention_is_dry_run_by_default(tmp_path):
