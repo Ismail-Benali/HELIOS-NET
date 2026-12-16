@@ -382,6 +382,65 @@ class VerificationQueue:
                 connection.rollback()
                 raise
 
+    def assert_active(
+        self,
+        task_id: str,
+        worker_id: str,
+        lease_token: str,
+        fencing_generation: int,
+        *,
+        now_epoch: int | float,
+    ) -> float:
+        """Revalidate child and parent leases before each verification operation.
+
+        Executors must call this at every network-operation boundary. It does
+        not renew either lease; it only returns the current child lease expiry.
+        """
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("task_id must be non-empty")
+        if not isinstance(worker_id, str) or not worker_id.strip():
+            raise ValueError("worker_id must be non-empty")
+        if not isinstance(lease_token, str) or len(lease_token) != 32:
+            raise ValueError("lease_token must be a 32-character token")
+        if (
+            isinstance(fencing_generation, bool)
+            or not isinstance(fencing_generation, int)
+            or fencing_generation < 1
+        ):
+            raise ValueError("fencing_generation must be a positive integer")
+        now_text = _timestamp(now_epoch)
+        with self.store._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = connection.execute(
+                    "SELECT * FROM verification_tasks WHERE task_id = ?",
+                    (task_id,),
+                ).fetchone()
+                if row is None:
+                    raise KeyError("verification task does not exist")
+                if (
+                    row["state"] != "running"
+                    or row["lease_owner"] != worker_id.strip()
+                    or row["lease_token_hash"] != _digest(lease_token)
+                    or row["fencing_generation"] != fencing_generation
+                    or row["lease_expires_at"] is None
+                    or row["lease_expires_at"] <= float(now_epoch)
+                ):
+                    raise ValueError("verification lease or fencing generation changed")
+                if not self._parent_is_active(connection, row, float(now_epoch)):
+                    raise ValueError(
+                        "parent monitoring run is no longer active under its current lease"
+                    )
+                expires_at = float(row["lease_expires_at"])
+                # Keep the timestamp parser/validation in the same transaction
+                # as the state check; no lease watermark is advanced here.
+                _ = now_text
+                connection.commit()
+                return expires_at
+            except Exception:
+                connection.rollback()
+                raise
+
     def complete(
         self,
         task_id: str,
