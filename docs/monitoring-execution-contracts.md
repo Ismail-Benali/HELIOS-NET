@@ -409,11 +409,18 @@ No recurring scheduler or live network execution is enabled by this change.
   one-shot child executor loads the exact staged parent candidate under the
   child lease, validates its digest and scope, rechecks both leases at
   collection boundaries, persists immutable child observations with provenance,
-  and returns `UNRESOLVED` for parent-owned aggregation. It does not
-  automatically enqueue tasks or resolve conflicts.
-- The next execution gate is explicit parent-owned orchestration and aggregation
-  of child observations, followed by an end-to-end scenario. Resource governance
-  and recurring scheduling remain open.
+  and returns `UNRESOLVED`. It does not automatically enqueue tasks or
+  resolve conflicts.
+- PR #165 is merged as `432d480b2dc8ba6a95876c1791982101bb6f5439`. A parent
+  run may declare up to five explicit verification requests, bound to its
+  staged candidate digest and scope. It enqueues idempotently, executes child
+  work for that parent before commit, blocks commit while tasks remain pending,
+  and stores a compact parent-owned unresolved summary. Complete and partial
+  child observations are never promoted to confirmed/contradicted.
+- Remaining gates: validate source-observation references against their
+  originating evidence, broaden end-to-end/report scenarios, implement global
+  resource governance, and complete the independent WAL cryptographic review.
+  Recurring scheduling remains disabled.
 - No recurring scheduler or continuous network collection is enabled. Existing
   scoring, graph, anomaly, and correlation algorithms remain unchanged.
 - Documentation synchronization was checked against merged PRs #158–#163.
@@ -486,3 +493,35 @@ PR #163 merged after its final Build Pipeline (Linux/Windows and native
 wheels), Coverage, Lint, Security, and Docker workflows all passed on the exact
 head `0953bf76c27d1b9efe774c1864fd494f630cb70d`. No recurring scheduler or
 live verification mode is enabled by this executor.
+
+
+
+## Parent-owned verification orchestration — PR #165
+
+Parent run payloads may contain a `verification_requests` list of at most five
+entries. Each entry has a stable `idempotency_key`, a `request` object, and an
+optional `max_attempts` value limited to one or two in this parent-owned path.
+The parent worker adds the exact staged candidate digest and target, and
+enqueues each task under the active parent lease and scope fingerprint.
+
+The parent worker executes only child tasks belonging to its own run. Each
+child task is bounded by the one-shot executor's host/request/port/deadline
+limits and the earlier child/parent lease expiry. If any task remains queued
+or running, parent commit is refused and the staged candidate remains
+recoverable. When all tasks are terminal, the parent writes a compact summary
+containing task states, observation IDs/digests, source references,
+worker/vantage/method/family provenance, and completeness.
+
+The summary is intentionally non-adjudicating. It records
+`adjudication=parent_policy_required` and
+`source_independence=not_inferred_from_labels`; it never picks a winning
+observation or turns a complete collection into a confirmed finding. Source
+observation IDs are currently preserved and checked for task/request identity,
+but their existence and lineage in the original parent evidence still require
+an explicit evidence-reference validation step.
+
+PR #165 merged after SQLite Persistence Baseline, Docker, Coverage, Lint,
+Security, and the full Linux/Windows Build Pipeline all passed on head
+`69458ed0491e8fd6055ff452be177d0ab931d04a`. The Linux reliability benchmark
+and both platform pytest suites passed. No local tests were run in this
+environment.

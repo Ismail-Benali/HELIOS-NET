@@ -64,9 +64,9 @@ merge of PR #161; verify the live default-branch SHA before additional changes.
   collection remain disabled.
 - The external scanner workflow's HTTP 402/no-credit result is an unavailable
   external service result, not evidence of a repository security failure.
-- Remaining engineering gates: parent-owned task orchestration and aggregation,
-  end-to-end scenario coverage, global resource governance, and independent
-  WAL cryptographic review.
+- Remaining engineering gates: broader end-to-end/report scenarios, global
+  resource governance, and independent WAL cryptographic review. The basic
+  parent-owned child-execution and unresolved-summary path is implemented.
 
 ## 4. Engineering findings and required follow-through
 
@@ -104,23 +104,20 @@ merge of PR #161; verify the live default-branch SHA before additional changes.
 
 1. **P0 — documentation truth:** keep this handoff, monitoring contracts, and
    roadmap synchronized with merged code and exact validation evidence.
-2. **P1 — parent-owned orchestration and aggregation:** connect explicit parent
-   verification requests to the merged one-shot executor; preserve conflicting
-   evidence and provenance, and return `UNRESOLVED` where independence or
-   context is insufficient. Do not infer source independence from labels.
-3. **P1 — end-to-end scenario:** authorized scope → discovery → evidence
-   collection → existing analysis algorithms (unchanged) → conditional
-   verification → parent-owned report.
-5. **P2 — resource governance:** define global concurrency/request budgets,
+2. **P1 — broader end-to-end/report scenarios:** extend the now-integrated
+   authorized-scope → discovery → evidence collection → existing analysis →
+   conditional verification → parent-owned summary path to cover recovery,
+   partial/conflicting observations, report rendering, and reference datasets.
+3. **P2 — resource governance:** define global concurrency/request budgets,
    backpressure, CPU/RSS limits, cancellation, retention, and credential
    lifecycle before expanding worker counts or enabling recurring collection.
-6. **P2 — WAL cryptographic review:** independently assess the custom
+4. **P2 — WAL cryptographic review:** independently assess the custom
    construction and migration/recovery requirements; do not silently change
    the on-disk format.
-7. **P2 — measured performance and cleanup:** run reproducible load/recovery
+5. **P2 — measured performance and cleanup:** run reproducible load/recovery
    tests and remove or clearly quarantine stale/unsupported code only after
    reference and compatibility checks.
-8. **Algorithm approval gate:** present measurement-backed proposals and wait
+6. **Algorithm approval gate:** present measurement-backed proposals and wait
    for explicit approval before changing RiskScorer, TemporalAssetGraph,
    anomaly, ranking/scoring, or correlation algorithms.
 
@@ -592,3 +589,34 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
   aggregation, then prove the full authorized-scope-to-report scenario.
 - No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence
   correlation algorithms changed.
+
+
+
+### 2026-12-16 — parent-owned verification orchestration merged
+
+- PR #165 merged as `432d480b2dc8ba6a95876c1791982101bb6f5439` from exact head
+  `69458ed0491e8fd6055ff452be177d0ab931d04a`. All six CI workflows passed:
+  Build Pipeline (Linux/Windows and native wheels), Coverage, Lint, Security,
+  Docker, and SQLite Persistence Baseline.
+- Parent monitoring payloads may now declare up to five explicit
+  `verification_requests`. Each child request is bound to the exact staged
+  parent candidate digest and scope fingerprint, enqueued idempotently under
+  the active parent lease, and executed only for that parent run.
+- Parent commit is blocked while any child task remains queued or running;
+  the staged candidate remains recoverable. Child tasks default to one attempt
+  and are limited to two attempts in this parent-owned path.
+- The parent-owned summary preserves task state, observation digests, source
+  references, worker/vantage/method/family provenance, and collection
+  completeness. It does not adjudicate conflicts or infer source independence
+  from caller-supplied labels. Complete and partial observations remain
+  `UNRESOLVED`.
+- Added an offline end-to-end test covering baseline authorization, parent
+  collection, staged candidate, explicit child task, immutable observation,
+  parent summary, and final parent commit. Coverage, Linux/Windows test suites,
+  strict Mypy, Lint, Security, Docker, SQLite baseline, and Linux reliability
+  benchmark all passed.
+- No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or
+  evidence-correlation algorithms changed. Recurring scheduling remains
+  disabled.
+- Next action: implement global resource governance, then complete broader
+  end-to-end/report and WAL cryptographic reviews.
