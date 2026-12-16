@@ -670,6 +670,72 @@ class VerificationQueue:
                 )
         return summaries
 
+    def prune_terminal_observations(
+        self,
+        *,
+        before_epoch: int | float,
+        dry_run: bool = True,
+    ) -> dict[str, Any]:
+        """Explicitly prune old observations only after both parent and task terminate.
+
+        The default is a dry run. This method is never called automatically by
+        enqueue, claim, completion, or monitoring execution.
+        """
+        if not isinstance(dry_run, bool):
+            raise TypeError("dry_run must be a boolean")
+        cutoff = _timestamp(before_epoch)
+        with self.store._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                count = connection.execute(
+                    """
+                    SELECT COUNT(*) AS count
+                    FROM verification_observations AS o
+                    JOIN monitoring_runs AS r
+                      ON r.run_id = o.parent_run_id
+                     AND r.monitoring_id = o.monitoring_id
+                    JOIN verification_tasks AS t
+                      ON t.task_id = o.task_id
+                    WHERE o.created_at < ?
+                      AND r.state IN ('succeeded', 'partial', 'failed', 'cancelled')
+                      AND t.state IN ('completed', 'failed', 'cancelled')
+                    """,
+                    (cutoff,),
+                ).fetchone()["count"]
+                deleted = 0
+                if not dry_run and count:
+                    connection.execute(
+                        """
+                        DELETE FROM verification_observations
+                        WHERE observation_id IN (
+                            SELECT o.observation_id
+                            FROM verification_observations AS o
+                            JOIN monitoring_runs AS r
+                              ON r.run_id = o.parent_run_id
+                             AND r.monitoring_id = o.monitoring_id
+                            JOIN verification_tasks AS t
+                              ON t.task_id = o.task_id
+                            WHERE o.created_at < ?
+                              AND r.state IN (
+                                  'succeeded', 'partial', 'failed', 'cancelled'
+                              )
+                              AND t.state IN ('completed', 'failed', 'cancelled')
+                        )
+                        """,
+                        (cutoff,),
+                    )
+                    deleted = int(count)
+                connection.commit()
+                return {
+                    "dry_run": dry_run,
+                    "eligible_observations": int(count),
+                    "deleted_observations": deleted,
+                    "cutoff": cutoff,
+                }
+            except Exception:
+                connection.rollback()
+                raise
+
     def claim_next(
         self,
         monitoring_id: str,
