@@ -353,7 +353,8 @@ def run_next_monitoring_cycle(
             supplied_digest = child_request.get("candidate_digest")
             if supplied_digest not in (None, candidate_digest):
                 raise ValueError(
-                    "verification request candidate_digest differs from staged candidate"
+                    "verification request candidate_digest differs from "
+                    "staged candidate"
                 )
             supplied_target = child_request.get("target", candidate_target)
             if supplied_target != candidate_target:
@@ -428,7 +429,8 @@ def run_next_monitoring_cycle(
         )
         if verification_summary["pending_task_count"]:
             raise RuntimeError(
-                "parent verification tasks remain pending; staged candidate is recoverable"
+                "parent verification tasks remain pending; staged candidate "
+                "is recoverable"
             )
         queue.update_progress(
             run_id,
