@@ -222,6 +222,14 @@ def test_child_completion_is_rejected_after_parent_termination(tmp_path):
     )
 
     with pytest.raises(ValueError, match="parent monitoring run is no longer active"):
+        queue.assert_active(
+            task["task_id"],
+            "verifier-a",
+            claimed["lease_token"],
+            claimed["fencing_generation"],
+            now_epoch=1767225606,
+        )
+    with pytest.raises(ValueError, match="parent monitoring run is no longer active"):
         queue.complete(
             task["task_id"],
             "verifier-a",
