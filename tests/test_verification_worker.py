@@ -172,6 +172,7 @@ def test_verification_worker_persists_immutable_observation_and_returns_unresolv
         "source-observation-b",
     ]
     assert observation["observation"]["collection"]["complete"] is True
+    assert result["result"]["evidence_digest"] == observation["evidence_digest"]
     assert (
         queue.list_observations(parent["run_id"])[0]["observation_id"] == observation_id
     )
