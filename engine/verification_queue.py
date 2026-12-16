@@ -36,8 +36,11 @@ class VerificationQueue:
     """A bounded child-task queue with per-task leases and stale-worker fencing.
 
     The parent run must be actively claimed under its current monitoring lease
-    when a task is enqueued. Child claims then use independent random lease
-    tokens and monotonically increasing fencing generations.
+    when a task is enqueued. Child claims use independent random lease tokens
+    and monotonically increasing fencing generations. A SQLite transaction
+    enforces a global pending ceiling and at most four active child workers;
+    each worker may own only one live child lease. Observation retention is
+    operator-invoked and dry-run by default.
     """
 
     def __init__(
