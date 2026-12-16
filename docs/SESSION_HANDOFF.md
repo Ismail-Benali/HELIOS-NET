@@ -86,10 +86,10 @@ any new implementation or merge decision.
 - Verification must be bounded, authorized and auditable.
 
 ### CI / integration
-- The workflow `.github/workflows/build.yml` currently has a pull_request branch filter limited to `master`. That means stacked PRs targeting PR branches may not run the full pipeline. Fix the workflow on the relevant base branches so PR events are not restricted to master, while keeping push triggers scoped to master.
-- Verify the workflow is present on the base branch used by each PR; GitHub evaluates PR workflows from the base branch.
-- Required checks include Python tests, mypy, Bandit, Go vet/tests/race/format, Rust Clippy, native C/Rust/Go build and health checks, sanitizers, wheel verification, smoke tests and Linux/Windows coverage as defined by the workflow.
-- Do not call a benchmark-only run a full CI pass.
+- The master workflow `.github/workflows/build.yml` now accepts pull requests targeting all branches (`branches: [ '**' ]`) while keeping push triggers scoped to `master`. The earlier stacked-PR base-filter defect is resolved on master.
+- GitHub evaluates pull-request workflows from the base branch, so verify that the relevant base branch contains the current workflow before relying on checks for any stacked PR.
+- Required checks include Python tests, strict mypy, Bandit, Go vet/tests/race/format, Rust Clippy, native C/Rust/Go build and health checks, sanitizers, wheel verification, smoke tests, and Linux/Windows coverage as defined by the workflow.
+- The workflow uses `cancel-in-progress: false` to avoid discarding an in-flight cross-platform validation matrix. A queued or benchmark-only run is not a full CI pass.
 
 ## 5. Agreed work sequence
 
