@@ -94,13 +94,16 @@ def test_global_pending_capacity_applies_across_queue_instances(tmp_path):
     )
     first = _enqueue(queue, parent, lease, fingerprint, key="verify:global:1")
     assert first["state"] == "queued"
+    second_queue = VerificationQueue(
+        store, max_pending_per_monitoring=10, max_pending_global=1
+    )
     replay = _enqueue(
-        queue, parent, lease, fingerprint, key="verify:global:1", now=1767225604
+        second_queue, parent, lease, fingerprint, key="verify:global:1", now=1767225604
     )
     assert replay["task_id"] == first["task_id"]
     with pytest.raises(OverflowError, match="global verification queue"):
         _enqueue(
-            queue,
+            second_queue,
             parent,
             lease,
             fingerprint,
