@@ -33,8 +33,11 @@ Collector = Callable[..., dict[str, Any]]
 
 def _required_text(request: dict[str, Any], name: str) -> str:
     value = request.get(name)
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"verification request requires {name}")
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > 256:
+        raise ValueError(
+            f"verification request requires a non-empty {name} "
+            "of at most 256 characters"
+        )
     return value.strip()
 
 
@@ -92,6 +95,10 @@ def _source_ids(request: dict[str, Any]) -> tuple[str, ...]:
         or any(not isinstance(value, str) or not value.strip() for value in values)
     ):
         raise ValueError("source_observation_ids must be a non-empty list of IDs")
+    if len(values) > 10 or any(len(value.strip()) > 128 for value in values):
+        raise ValueError(
+            "source_observation_ids is limited to 10 IDs of at most 128 characters"
+        )
     normalized = tuple(value.strip() for value in values)
     if len(set(normalized)) != len(normalized):
         raise ValueError("source_observation_ids must be unique")
@@ -110,6 +117,7 @@ def run_next_verification_task(
     resolve: Callable[..., Any] | None = None,
     probe: Callable[..., dict[str, Any]] | None = None,
     pace: Callable[[], None] | None = None,
+    parent_run_id: str | None = None,
 ) -> dict[str, Any] | None:
     """Claim and execute no more than one explicitly queued verification task.
 
@@ -140,7 +148,12 @@ def run_next_verification_task(
             raise ValueError("monotonic clock moved backwards")
         return float(now_epoch) + elapsed
 
-    task = queue.claim_next(monitoring_id, worker_id, now_epoch=current_epoch())
+    task = queue.claim_next(
+        monitoring_id,
+        worker_id,
+        now_epoch=current_epoch(),
+        parent_run_id=parent_run_id,
+    )
     if task is None:
         return None
 
@@ -412,3 +425,117 @@ def run_next_verification_task(
         # Preserve the lease fence: if the parent or child lease has gone stale,
         # finish_unresolved() will itself reject the write rather than masking it.
         return finish_unresolved("verification_execution_failed", type(exc).__name__)
+
+
+def summarize_parent_verification(
+    *,
+    queue: VerificationQueue,
+    parent_run_id: str,
+    candidate_digest: str,
+    scope_fingerprint: str,
+) -> dict[str, Any]:
+    """Build a parent-owned, non-adjudicating summary of child task outcomes.
+
+    Every observation is checked against the exact staged candidate and scope.
+    Conflicts and provenance are preserved as references; this function never
+    chooses a winner or upgrades an UNRESOLVED child result.
+    """
+    tasks = queue.list_tasks(parent_run_id)
+    task_by_id = {task["task_id"]: task for task in tasks}
+    for task_record in tasks:
+        if (
+            task_record["parent_run_id"] != parent_run_id
+            or task_record["scope_fingerprint"] != scope_fingerprint
+            or task_record["request"].get("candidate_digest") != candidate_digest
+        ):
+            raise ValueError("child task is not bound to the current parent candidate")
+
+    observation_summaries: list[dict[str, Any]] = []
+    for stored in queue.list_observation_metadata(parent_run_id):
+        document = stored["observation"]
+        task_id = stored["task_id"]
+        matched_task = task_by_id.get(task_id)
+        if (
+            matched_task is None
+            or document.get("candidate_digest") != candidate_digest
+            or document.get("scope_fingerprint") != scope_fingerprint
+        ):
+            raise ValueError(
+                "child observation is not bound to the current parent candidate"
+            )
+        context = document.get("context")
+        execution = document.get("execution")
+        collection = document.get("collection")
+        if (
+            not isinstance(context, dict)
+            or not isinstance(execution, dict)
+            or not isinstance(collection, dict)
+        ):
+            raise ValueError("child observation is missing required provenance")
+        observation_evidence = document.get("evidence")
+        if not isinstance(observation_evidence, dict):
+            raise ValueError("child observation is missing its evidence contract")
+        observation_summaries.append(
+            {
+                "observation_id": stored["observation_id"],
+                "task_id": task_id,
+                "attempt_id": stored["attempt_id"],
+                "evidence_digest": stored["evidence_digest"],
+                "content_digest": observation_evidence.get("evidence_digest"),
+                "observed_at": context.get("observed_at"),
+                "worker_id": context.get("worker_id"),
+                "source_id": context.get("source_id"),
+                "vantage_id": context.get("vantage_id"),
+                "method": context.get("method"),
+                "address_family": context.get("address_family"),
+                "source_observation_ids": execution.get("source_observation_ids", []),
+                "complete": collection.get("complete") is True,
+                "completeness": collection.get("completeness", "partial"),
+                "termination_reasons": collection.get("termination_reasons", []),
+            }
+        )
+
+    pending_states = {"queued", "running"}
+    pending_count = sum(task["state"] in pending_states for task in tasks)
+    completed_count = sum(task["state"] == "completed" for task in tasks)
+    if not tasks:
+        status = "not_requested"
+    elif pending_count:
+        status = "pending"
+    else:
+        status = "unresolved"
+    return {
+        "status": status,
+        "task_count": len(tasks),
+        "completed_task_count": completed_count,
+        "pending_task_count": pending_count,
+        "observation_count": len(observation_summaries),
+        "complete_observation_count": sum(
+            item["complete"] for item in observation_summaries
+        ),
+        "partial_observation_count": sum(
+            not item["complete"] for item in observation_summaries
+        ),
+        "tasks": [
+            {
+                "task_id": task["task_id"],
+                "state": task["state"],
+                "attempt_count": task["attempt_count"],
+                "max_attempts": task["max_attempts"],
+                "result_status": (
+                    task["result"].get("status")
+                    if isinstance(task["result"], dict)
+                    else None
+                ),
+                "rationale_code": (
+                    task["result"].get("rationale_code")
+                    if isinstance(task["result"], dict)
+                    else None
+                ),
+            }
+            for task in tasks
+        ],
+        "observations": observation_summaries,
+        "adjudication": "parent_policy_required",
+        "source_independence": "not_inferred_from_labels",
+    }

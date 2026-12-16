@@ -16,6 +16,8 @@ import engine.monitoring as monitoring
 import engine.monitoring_collector as monitoring_collector
 import engine.monitoring_runs as monitoring_runs
 import engine.monitoring_store as monitoring_store
+import engine.verification_queue as verification_queue
+import engine.verification_worker as verification_worker
 from engine.dns_resolution import DNSResolution
 
 
@@ -36,6 +38,9 @@ def run_next_monitoring_cycle(
     probe: Callable[..., dict[str, Any]] | None = None,
     pace: Callable[[], None] | None = None,
     observed_at: str | None = None,
+    verification_collector: Collector | None = None,
+    verification_resolve: Callable[[str], list[str] | DNSResolution] | None = None,
+    verification_probe: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     """Claim and execute no more than one explicitly queued monitoring run.
 
@@ -315,6 +320,141 @@ def run_next_monitoring_cycle(
             now_epoch=current_epoch(),
         )
 
+    verification_summary: dict[str, Any] | None = None
+    verification_requests = payload.get("verification_requests", [])
+    if verification_requests is None:
+        verification_requests = []
+    if not isinstance(verification_requests, list) or len(verification_requests) > 5:
+        raise ValueError("verification_requests must contain at most five tasks")
+
+    if verification_requests:
+        child_queue = verification_queue.VerificationQueue(store)
+        candidate_digest = staged["candidate_digest"]
+        idempotency_keys: set[str] = set()
+        candidate_target = staged["snapshot"]["target"]
+        candidate_scope = staged["snapshot"]["scope_fingerprint"]
+        for spec in verification_requests:
+            if not isinstance(spec, dict):
+                raise ValueError("each verification request must be an object")
+            idempotency_key = spec.get("idempotency_key")
+            request = spec.get("request")
+            if (
+                not isinstance(idempotency_key, str)
+                or not idempotency_key.strip()
+                or not isinstance(request, dict)
+            ):
+                raise ValueError(
+                    "each verification request requires idempotency_key and request"
+                )
+            child_request = dict(request)
+            supplied_digest = child_request.get("candidate_digest")
+            if supplied_digest not in (None, candidate_digest):
+                raise ValueError(
+                    "verification request candidate_digest differs from "
+                    "staged candidate"
+                )
+            supplied_target = child_request.get("target", candidate_target)
+            if supplied_target != candidate_target:
+                raise ValueError(
+                    "verification request target differs from staged parent target"
+                )
+            child_request["candidate_digest"] = candidate_digest
+            child_request["target"] = candidate_target
+            if idempotency_key in idempotency_keys:
+                raise ValueError("verification request idempotency keys must be unique")
+            idempotency_keys.add(idempotency_key)
+            max_attempts = spec.get("max_attempts", 1)
+            if (
+                isinstance(max_attempts, bool)
+                or not isinstance(max_attempts, int)
+                or not 1 <= max_attempts <= 2
+            ):
+                raise ValueError("parent verification max_attempts must be 1 or 2")
+            child_queue.enqueue(
+                parent_run_id=run_id,
+                monitoring_id=monitoring_id,
+                idempotency_key=idempotency_key,
+                scope_fingerprint=candidate_scope,
+                request=child_request,
+                parent_owner_id=owner_id,
+                parent_lease_token=lease_token,
+                max_attempts=max_attempts,
+                now_epoch=current_epoch(),
+            )
+
+        verification_worker_id = payload.get(
+            "verification_worker_id", f"verify:{run_id[:16]}"
+        )
+        if (
+            not isinstance(verification_worker_id, str)
+            or not verification_worker_id.strip()
+            or len(verification_worker_id) > 128
+        ):
+            raise ValueError("verification_worker_id must be 1 to 128 characters")
+        child_collector = (
+            verification_collector
+            if verification_collector is not None
+            else monitoring_collector.collect_authorized_assets
+        )
+        child_resolver = (
+            verification_resolve if verification_resolve is not None else resolve
+        )
+        child_probe = verification_probe if verification_probe is not None else probe
+
+        for _ in range(len(verification_requests)):
+            child_result = verification_worker.run_next_verification_task(
+                queue=child_queue,
+                monitoring_id=monitoring_id,
+                worker_id=verification_worker_id,
+                scope=scope,
+                now_epoch=current_epoch(),
+                clock=clock,
+                collector=child_collector,
+                resolve=child_resolver,
+                probe=child_probe,
+                pace=guarded_pace,
+                parent_run_id=run_id,
+            )
+            if child_result is None:
+                break
+
+        verification_summary = verification_worker.summarize_parent_verification(
+            queue=child_queue,
+            parent_run_id=run_id,
+            candidate_digest=candidate_digest,
+            scope_fingerprint=candidate_scope,
+        )
+        if verification_summary["pending_task_count"]:
+            raise RuntimeError(
+                "parent verification tasks remain pending; staged candidate "
+                "is recoverable"
+            )
+        if active["completed_steps"] == pre_commit_steps:
+            queue.update_progress(
+                run_id,
+                monitoring_id,
+                owner_id,
+                lease_token,
+                pre_commit_steps,
+                {
+                    "verification_status": verification_summary["status"],
+                    "verification_task_count": verification_summary["task_count"],
+                    "verification_observation_count": verification_summary[
+                        "observation_count"
+                    ],
+                },
+                now_epoch=current_epoch(),
+            )
+
+    result_payload = {
+        "target": staged["snapshot"]["target"],
+        "snapshot_sequence": staged["snapshot"]["sequence"],
+        "observed_assets": len(staged["snapshot"]["graph"]["assets"]),
+        "diff_events": len(staged["diff"]["events"]),
+    }
+    if verification_summary is not None:
+        result_payload["verification"] = verification_summary
+
     return queue.commit_staged_candidate(
         run_id,
         monitoring_id,
@@ -323,10 +463,5 @@ def run_next_monitoring_cycle(
         scope=scope,
         now_epoch=current_epoch(),
         clock=clock,
-        result={
-            "target": staged["snapshot"]["target"],
-            "snapshot_sequence": staged["snapshot"]["sequence"],
-            "observed_assets": len(staged["snapshot"]["graph"]["assets"]),
-            "diff_events": len(staged["diff"]["events"]),
-        },
+        result=result_payload,
     )

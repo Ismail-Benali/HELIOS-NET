@@ -97,6 +97,114 @@ def test_complete_one_shot_run_commits_snapshot_and_finishes(tmp_path):
     assert store.load_snapshot("lab-monitor-01", 2)["target"] == "app.example.test"
 
 
+def test_parent_worker_executes_explicit_child_verification_before_commit(tmp_path):
+    store = MonitoringStore(tmp_path)
+    baseline = _baseline(store)
+    queue = MonitoringRunQueue(store)
+    request = {
+        "target": "app.example.test",
+        "verification_worker_id": "verifier-child-a",
+        "verification_requests": [
+            {
+                "idempotency_key": "verification:material-conflict:1",
+                "request": {
+                    "source_observation_ids": ["source-observation-a"],
+                    "trigger": "material_conflict",
+                    "source_id": "resolver:independent-a",
+                    "vantage_id": "region:lab-a",
+                    "method": "dns_http_recheck",
+                    "address_family": "dns",
+                    "web_ports": [80],
+                    "max_hosts": 2,
+                    "max_requests": 4,
+                    "deadline_seconds": 5.0,
+                },
+            }
+        ],
+    }
+    queued = queue.enqueue(
+        "lab-monitor-01",
+        "operator:one-shot:verification",
+        request,
+        now_epoch=1767225600,
+    )
+    lease = store.acquire_lease(
+        "lab-monitor-01",
+        "operator-a",
+        now_epoch=1767225601,
+        lease_seconds=60,
+    )
+    assert lease["acquired"] is True
+
+    def parent_collector(*, scope, target, pace, **kwargs):
+        pace()
+        graph = TypedAssetGraph()
+        graph.add_asset("host", target)
+        graph.add_asset("ip", "10.0.0.5")
+        return {
+            "scope_fingerprint": baseline["scope_fingerprint"],
+            "observed_at": "2026-01-01T00:00:03Z",
+            "complete": True,
+            "completeness": "complete",
+            "termination_reasons": [],
+            "dns_observations": {},
+            "graph": graph,
+        }
+
+    def child_collector(*, scope, target, pace, **kwargs):
+        pace()
+        graph = TypedAssetGraph()
+        graph.add_asset("host", target)
+        graph.add_asset("ip", "10.0.0.9")
+        return {
+            "scope_fingerprint": baseline["scope_fingerprint"],
+            "observed_at": "2026-01-01T00:00:05Z",
+            "complete": True,
+            "completeness": "complete",
+            "termination_reasons": [],
+            "dns_observations": {
+                target: {
+                    "resolver_id": "test-resolver",
+                    "complete": True,
+                    "a": {"outcome": "resolved", "addresses": ["10.0.0.9"]},
+                    "aaaa": {"outcome": "nodata", "addresses": []},
+                }
+            },
+            "graph": graph,
+        }
+
+    result = run_next_monitoring_cycle(
+        queue=queue,
+        monitoring_id="lab-monitor-01",
+        owner_id="operator-a",
+        lease_token=lease["lease_token"],
+        scope=_scope(),
+        now_epoch=1767225602,
+        clock=lambda: 0.0,
+        collector=parent_collector,
+        verification_collector=child_collector,
+        pace=lambda: None,
+    )
+
+    assert result is not None
+    assert result["run"]["run_id"] == queued["run_id"]
+    assert result["run"]["state"] == "succeeded"
+    verification = result["run"]["outcome"]["verification"]
+    assert verification["status"] == "unresolved"
+    assert verification["task_count"] == 1
+    assert verification["completed_task_count"] == 1
+    assert verification["pending_task_count"] == 0
+    assert verification["observation_count"] == 1
+    assert verification["complete_observation_count"] == 1
+    assert verification["adjudication"] == "parent_policy_required"
+    assert verification["source_independence"] == "not_inferred_from_labels"
+    observation = verification["observations"][0]
+    assert observation["worker_id"] == "verifier-child-a"
+    assert observation["source_observation_ids"] == ["source-observation-a"]
+    assert observation["complete"] is True
+    assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 2
+
+
 def test_partial_collection_finishes_without_committing_or_removing_assets(tmp_path):
     store = MonitoringStore(tmp_path)
     _baseline(store)
