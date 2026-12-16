@@ -30,13 +30,34 @@ Keep the current polyglot division unless measured evidence justifies a reviewed
 
 Do not move work into C/Rust/Go merely for language variety. Measure CPU, peak RSS, throughput, queue latency, context switching and cancellation latency first.
 
-## 3. Current PR dependency chain (verify live before acting)
+## 3. Current repository state (verified 2026-12-16)
 
-- **PR #147** — `perf(temporal): index active subjects for reconciliation`; head `perf/temporal-active-subject-index`; base `master`. Contains a Temporal reconciliation optimization with recorded before/after benchmarks. This is an existing proposed algorithm change; do not extend or alter its algorithm without explicit approval. Review semantic equivalence and CI evidence.
-- **PR #148** — `feat(monitoring): connect authorized collector to one-shot run queue`; head `feat/monitoring-collector-runner`; base `perf/temporal-active-subject-index`. Implements a scope-bound one-shot collector worker using durable run queue, staged immutable candidates, lease-fenced commit and partial-result safety. It intentionally does not add a scheduler, lease acquisition/renewal or recurring collection.
-- **PR #149** — `Define DNS, dual-stack, and conditional verification contracts`; head `feat/dual-stack-verification-contracts`; base `feat/monitoring-collector-runner`; draft. Extends the existing DNS resolver, typed A/AAAA outcomes, independent family results, bounded deadlines/retries, stale-history separation, and verification contracts.
+The PR chain recorded below in older session logs is historical, not pending work.
+PRs #147, #148, #149, #153, #154, #155, #156, and #157 are merged. The latest
+verified master checkpoint for this documentation pass is
+`d28fb29a4c903f9af97bca032b94354490da0fa2`. Re-check live GitHub state before
+any new implementation or merge decision.
 
-The intended dependency order is **#147 → #148 → #149**. Validate each branch against its actual base and full CI before considering merge. Do not assume a PR's current state from this checkpoint.
+- There are no open pull requests at the checkpoint used for this audit.
+- PR #157 added the durable SQLite-backed child verification queue in
+  `engine/verification_queue.py`; it did **not** complete network verification,
+  independent evidence persistence/adjudication, or parent-owned aggregation.
+- The DNS typed A/AAAA path, bounded cancellable transport, and UDP-to-TCP
+  fallback are merged. The general discovery helper based on
+  `socket.getaddrinfo(AF_UNSPEC)` still has no portable hard per-call timeout.
+- The authorized one-shot monitoring collector/worker and durable parent run
+  lifecycle are implemented. Recurring scheduling and autonomous continuous
+  collection remain disabled.
+- Current master Actions results were green in the latest audit, including
+  Linux/Windows tests, native wheels, lint, security, coverage, Docker, and the
+  nightly fuzz workflow. These results apply to the audited commits/runs only;
+  this documentation branch still requires its own CI.
+- The external scanner workflow's HTTP 402/no-credit result is an unavailable
+  external service result, not evidence of a repository security failure.
+- Open engineering issues include parent/child lifecycle coupling, a real
+  independent verification executor and aggregation boundary, resource
+  governance, DNS integration consistency for general discovery, and a
+  cryptographic review of the custom WAL construction.
 
 ## 4. Engineering findings and required follow-through
 
@@ -65,21 +86,42 @@ The intended dependency order is **#147 → #148 → #149**. Validate each branc
 - Verification must be bounded, authorized and auditable.
 
 ### CI / integration
-- The workflow `.github/workflows/build.yml` currently has a pull_request branch filter limited to `master`. That means stacked PRs targeting PR branches may not run the full pipeline. Fix the workflow on the relevant base branches so PR events are not restricted to master, while keeping push triggers scoped to master.
-- Verify the workflow is present on the base branch used by each PR; GitHub evaluates PR workflows from the base branch.
-- Required checks include Python tests, mypy, Bandit, Go vet/tests/race/format, Rust Clippy, native C/Rust/Go build and health checks, sanitizers, wheel verification, smoke tests and Linux/Windows coverage as defined by the workflow.
-- Do not call a benchmark-only run a full CI pass.
+- The master workflow `.github/workflows/build.yml` now accepts pull requests targeting all branches (`branches: [ '**' ]`) while keeping push triggers scoped to `master`. The earlier stacked-PR base-filter defect is resolved on master.
+- GitHub evaluates pull-request workflows from the base branch, so verify that the relevant base branch contains the current workflow before relying on checks for any stacked PR.
+- Required checks include Python tests, strict mypy, Bandit, Go vet/tests/race/format, Rust Clippy, native C/Rust/Go build and health checks, sanitizers, wheel verification, smoke tests, and Linux/Windows coverage as defined by the workflow.
+- The workflow uses `cancel-in-progress: false` to avoid discarding an in-flight cross-platform validation matrix. A queued or benchmark-only run is not a full CI pass.
 
 ## 5. Agreed work sequence
 
-1. **P0 — persistent handoff and CI coverage:** maintain this file; make full CI trigger on stacked PRs (#148 and #149) by changing the workflow on their relevant base branches; verify workflow runs.
-2. **P0 — PR dependency and integration review:** verify #147, then #148, then #149, including conflicts, changed files, reviews and full CI.
-3. **P1 — DNS integration audit:** confirm typed resolver is the real default path end-to-end; close event-loop, timeout, cancellation, TTL/error propagation and resolver privacy gaps.
-4. **P1 — worker coordination tests:** same task / different data / concurrent workers / expired lease / stale fencing / crash recovery.
-5. **P1 — conditional verification execution:** implement and test the actual third-worker verification flow with provenance-preserving conflict handling.
-6. **P1 — end-to-end scenario:** authorized scope → discovery → evidence collection → anomaly/risk analysis (existing algorithms unchanged) → verification when needed → report.
-7. **P2 — resource governance and measurement:** bounded worker pools, queue backpressure, memory/CPU limits and reproducible benchmarks. Only then evaluate whether a C component is warranted.
-8. **P2 — algorithm review gate:** present measurement-backed proposals to Ismail; wait for explicit approval before changing algorithms.
+1. **P0 — documentation truth:** keep this handoff, monitoring contracts, and
+   roadmap synchronized with merged code and exact validation evidence.
+2. **P1 — verification queue lifecycle:** review the child queue and close the
+   parent-run expiry/cancellation/orphan-task boundary before enabling an
+   executor.
+3. **P1 — independent verification execution:** implement a bounded,
+   scope-aware executor that consumes immutable parent candidates and stores
+   independently attributable child evidence.
+4. **P1 — parent-owned aggregation:** preserve conflicting evidence and
+   provenance; return `UNRESOLVED` where independence or context is
+   insufficient. Do not use majority-only resolution.
+5. **P1 — DNS integration:** audit actual call paths, event-loop behavior,
+   deadline propagation, cancellation, resolver privacy, and typed outcome
+   preservation. Keep the OS `getaddrinfo()` timeout limitation explicit.
+6. **P1 — end-to-end scenario:** authorized scope → discovery → evidence
+   collection → existing analysis algorithms (unchanged) → conditional
+   verification → report.
+7. **P2 — resource governance:** define global concurrency/request budgets,
+   backpressure, CPU/RSS limits, cancellation, retention, and credential
+   lifecycle before expanding worker counts or enabling recurring collection.
+8. **P2 — WAL cryptographic review:** independently assess the custom
+   construction and migration/recovery requirements; do not silently change
+   the on-disk format.
+9. **P2 — measured performance and cleanup:** run reproducible load/recovery
+   tests and remove or clearly quarantine stale/unsupported code only after
+   reference and compatibility checks.
+10. **Algorithm approval gate:** present measurement-backed proposals to
+    Ismail and wait for explicit approval before changing RiskScorer,
+    TemporalAssetGraph, anomaly, ranking/scoring, or correlation algorithms.
 
 ## 6. Performance and quality evidence to preserve
 
@@ -469,3 +511,27 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - The PR has no inline review threads and no submitted review records at the time of final validation.
 - PR #157 is mergeable with a clean merge state. The next action is merge after this handoff update is committed and its resulting checks are green.
 - Validation applies to the exact head SHA above. Any subsequent code or documentation commit requires checking the new head's required CI before merge.
+
+
+### 2026-12-16 — repository-wide audit and documentation synchronization
+
+- Audited the live repository tree, architecture, DNS/monitoring implementation,
+  verification queue, native engine boundaries, roadmap, issues, PR state, and
+  GitHub Actions.
+- Confirmed the master checkpoint before documentation work:
+  `d28fb29a4c903f9af97bca032b94354490da0fa2`.
+- Confirmed the historical PR chain #147 → #148 → #149 and the later PRs
+  through #157 are merged; the old section 3 PR list was no longer a valid
+  current-state description.
+- Updated this handoff, `docs/monitoring-execution-contracts.md`, and
+  `ROADMAP.md` to distinguish the implemented one-shot collector and durable
+  child queue from the still-missing independent verification executor,
+  evidence adjudication, parent aggregation, recurring scheduler, and resource
+  governance.
+- No application code, network behavior, scoring, graph, anomaly, ranking, or
+  correlation algorithm was changed in this documentation pass.
+- Validation: documentation consistency review against the fetched master
+  files and live repository state. No local test execution is claimed.
+- This documentation branch requires CI; no PR has been merged by this pass.
+- Next action after CI: review and test the child queue's parent lifecycle
+  coupling, especially orphan child claims after parent expiry/termination.
