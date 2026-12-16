@@ -213,7 +213,7 @@ def test_partial_verification_is_stored_but_never_confirmed(tmp_path):
 
 
 def test_verification_worker_rejects_candidate_digest_mismatch_before_collection(
-    tmp_path,
+    tmp_path, monkeypatch
 ):
     (
         _,
@@ -225,22 +225,37 @@ def test_verification_worker_rejects_candidate_digest_mismatch_before_collection
         candidate,
         scope,
     ) = _parent_with_candidate(tmp_path)
-    task_request = task["request"]
-    task_request["candidate_digest"] = "0" * 64
-    # A second task is required because enqueued request payloads are immutable.
-    with pytest.raises(ValueError, match="idempotency key reused"):
-        queue.enqueue(
-            parent_run_id=task["parent_run_id"],
-            monitoring_id="verify-lab",
-            idempotency_key=task["idempotency_key"],
-            scope_fingerprint=task["scope_fingerprint"],
-            request=task_request,
-            parent_owner_id="parent-worker",
-            parent_lease_token="0" * 32,
-            now_epoch=1767225605,
-        )
+    original_loader = queue.load_parent_candidate
+
+    def mismatched_candidate(*args, **kwargs):
+        loaded = original_loader(*args, **kwargs)
+        loaded["candidate_digest"] = "0" * 64
+        return loaded
+
+    monkeypatch.setattr(queue, "load_parent_candidate", mismatched_candidate)
+
+    def unexpected_collection(**kwargs):
+        pytest.fail("candidate digest mismatch must fail before collection")
+
+    result = run_next_verification_task(
+        queue=queue,
+        monitoring_id="verify-lab",
+        worker_id="verifier-a",
+        scope=scope,
+        now_epoch=1767225605,
+        clock=lambda: 0.0,
+        collector=unexpected_collection,
+        pace=lambda: None,
+    )
+
+    assert result is not None
+    assert result["result"]["status"] == "unresolved"
+    assert (
+        result["result"]["rationale_code"]
+        == "verification_request_or_collection_invalid"
+    )
+    assert queue.list_observations(task["parent_run_id"]) == []
     assert candidate["scope_fingerprint"] == task["scope_fingerprint"]
-    assert queue.get_task(task["task_id"])["state"] == "queued"
 
 
 def test_parent_termination_during_collection_prevents_observation_write(tmp_path):
