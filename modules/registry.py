@@ -86,6 +86,7 @@ def _resolve_asset_dns(
     *,
     deadline: float,
     clock: Any = time.monotonic,
+    resolver: Any = None,
 ) -> DNSResolution:
     """Resolve both address families without falling back to blocking getaddrinfo."""
     normalized = name.strip().lower().rstrip(".")
@@ -119,10 +120,9 @@ def _resolve_asset_dns(
         # spawn an unmanaged thread when invoked from an active event loop.
         return _asset_dns_error(normalized, "running_event_loop")
     try:
+        backend = resolver if resolver is not None else _ASSET_DNS_RESOLVER
         return asyncio.run(
-            _ASSET_DNS_RESOLVER.resolve_typed(
-                normalized, deadline=deadline, clock=clock
-            )
+            backend.resolve_typed(normalized, deadline=deadline, clock=clock)
         )
     except (OSError, RuntimeError, ValueError) as exc:
         return _asset_dns_error(normalized, type(exc).__name__.lower())
@@ -392,10 +392,18 @@ def asset_runner(step: PlanStep, ctx: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("deadline_seconds must be between 0.1 and 3600 seconds")
     collection_deadline = clock() + deadline_seconds
     dns_results: dict[str, DNSResolution] = {}
+    dns_resolver = ctx.get("dns_resolver")
+    if dns_resolver is not None and not callable(
+        getattr(dns_resolver, "resolve_typed", None)
+    ):
+        raise TypeError("ctx['dns_resolver'] must provide async resolve_typed()")
 
     def resolve(name: str) -> list[str]:
         result = _resolve_asset_dns(
-            name, deadline=collection_deadline, clock=clock
+            name,
+            deadline=collection_deadline,
+            clock=clock,
+            resolver=dns_resolver,
         )
         dns_results[name] = result
         return list(result.addresses)
