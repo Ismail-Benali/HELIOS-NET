@@ -324,10 +324,7 @@ def run_next_monitoring_cycle(
     verification_requests = payload.get("verification_requests", [])
     if verification_requests is None:
         verification_requests = []
-    if (
-        not isinstance(verification_requests, list)
-        or len(verification_requests) > 5
-    ):
+    if not isinstance(verification_requests, list) or len(verification_requests) > 5:
         raise ValueError("verification_requests must contain at most five tasks")
 
     if verification_requests:
