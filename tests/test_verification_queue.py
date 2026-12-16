@@ -117,6 +117,16 @@ def test_two_child_tasks_receive_independent_leases(tmp_path):
     }
     assert claim_a["lease_token"] != claim_b["lease_token"]
     assert claim_a["fencing_generation"] == claim_b["fencing_generation"] == 1
+    assert (
+        queue.assert_active(
+            claim_a["task_id"],
+            "verifier-a",
+            claim_a["lease_token"],
+            claim_a["fencing_generation"],
+            now_epoch=1767225606,
+        )
+        == 1767225634
+    )
 
 
 def test_expired_child_lease_is_refenced_and_stale_worker_is_rejected(tmp_path):
