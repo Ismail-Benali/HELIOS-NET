@@ -128,16 +128,10 @@ def test_global_active_worker_cap_and_single_lease_per_worker(tmp_path):
         for index in range(4)
     ]
     assert all(claim is not None for claim in claims)
-    assert (
-        queue.claim_next("verify-lab", "verifier-e", now_epoch=1767225608) is None
-    )
-    assert (
-        queue.claim_next("verify-lab", "verifier-a", now_epoch=1767225608) is None
-    )
+    assert queue.claim_next("verify-lab", "verifier-e", now_epoch=1767225608) is None
+    assert queue.claim_next("verify-lab", "verifier-a", now_epoch=1767225608) is None
 
-    reclaimed = queue.claim_next(
-        "verify-lab", "verifier-e", now_epoch=1767225638
-    )
+    reclaimed = queue.claim_next("verify-lab", "verifier-e", now_epoch=1767225638)
     assert reclaimed is not None
     assert reclaimed["state"] == "running"
 
@@ -202,9 +196,7 @@ def test_terminal_observation_retention_is_dry_run_by_default(tmp_path):
     }
     assert queue.get_observation(observation_id) is not None
 
-    applied = queue.prune_terminal_observations(
-        before_epoch=1767225607, dry_run=False
-    )
+    applied = queue.prune_terminal_observations(before_epoch=1767225607, dry_run=False)
     assert applied["eligible_observations"] == 1
     assert applied["deleted_observations"] == 1
     assert queue.get_observation(observation_id) is None
