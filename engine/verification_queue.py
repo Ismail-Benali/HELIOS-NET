@@ -433,16 +433,50 @@ class VerificationQueue:
                     fencing_generation,
                     now_epoch,
                 )
+                request = json.loads(task["request_json"])
+                execution = observation.get("execution")
+                context = observation.get("context")
+                evidence = observation.get("evidence")
+                execution_sources = (
+                    tuple(execution.get("source_observation_ids", ()))
+                    if isinstance(execution, dict)
+                    else ()
+                )
                 if (
                     observation.get("task_id") != task_id
                     or observation.get("parent_run_id") != task["parent_run_id"]
                     or observation.get("monitoring_id") != task["monitoring_id"]
                     or observation.get("scope_fingerprint") != task["scope_fingerprint"]
+                    or observation.get("candidate_digest") != request.get("candidate_digest")
                     or observation.get("execution_id") != execution_id
                     or observation.get("attempt_id") != attempt_id
+                    or attempt_id != f"{task_id}:{task['attempt_count']}"
+                    or not isinstance(execution, dict)
+                    or execution.get("execution_id") != execution_id
+                    or execution.get("parent_task_id") != task_id
+                    or execution.get("attempt_id") != attempt_id
+                    or execution.get("worker_id") != worker_id.strip()
+                    or execution.get("lease_id") != _digest(lease_token)
+                    or execution.get("fencing_generation") != fencing_generation
+                    or execution.get("scope_fingerprint") != task["scope_fingerprint"]
+                    or execution.get("trigger") != request.get("trigger")
+                    or execution_sources != tuple(request.get("source_observation_ids", ()))
+                    or not isinstance(context, dict)
+                    or context.get("worker_id") != worker_id.strip()
+                    or context.get("scope_fingerprint") != task["scope_fingerprint"]
+                    or context.get("source_id") != request.get("source_id")
+                    or context.get("vantage_id") != request.get("vantage_id")
+                    or context.get("method") != request.get("method")
+                    or context.get("address_family") != request.get("address_family")
+                    or not isinstance(evidence, dict)
+                    or evidence.get("observation_id") != observation_id
+                    or evidence.get("parent_task_id") != task_id
+                    or evidence.get("evidence_digest") != observation.get("evidence", {}).get(
+                        "evidence_digest"
+                    )
                 ):
                     raise ValueError(
-                        "observation identity or scope does not match task"
+                        "observation provenance, identity, or scope does not match task"
                     )
                 existing = connection.execute(
                     """
@@ -770,6 +804,30 @@ class VerificationQueue:
                     now_epoch
                 ):
                     raise ValueError("verification lease has expired")
+                observation_id = result.get("verification_observation_id")
+                if observation_id is not None:
+                    if not isinstance(observation_id, str) or not observation_id.strip():
+                        raise ValueError("verification_observation_id must be non-empty")
+                    observation = connection.execute(
+                        """
+                        SELECT task_id, attempt_id, evidence_digest
+                        FROM verification_observations
+                        WHERE observation_id = ?
+                        """,
+                        (observation_id,),
+                    ).fetchone()
+                    if (
+                        observation is None
+                        or observation["task_id"] != task_id
+                        or observation["attempt_id"] != f"{task_id}:{row['attempt_count']}"
+                        or (
+                            result.get("evidence_digest") is not None
+                            and result["evidence_digest"] != observation["evidence_digest"]
+                        )
+                    ):
+                        raise ValueError(
+                            "verification result must reference this task's current observation"
+                        )
                 connection.execute(
                     """
                     UPDATE verification_tasks
