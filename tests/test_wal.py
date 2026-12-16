@@ -155,6 +155,12 @@ def test_a_malformed_environment_key_is_rejected_loudly(tmp_path, monkeypatch):
         TransactionalWAL(tmp_path / "bad.wal")
 
 
+def test_a_short_environment_key_is_rejected(tmp_path, monkeypatch):
+    monkeypatch.setenv(TransactionalWAL.KEY_ENV_VAR, b"short-key".hex())
+    with pytest.raises(ValueError, match="at least 16 bytes"):
+        TransactionalWAL(tmp_path / "short-env.wal")
+
+
 def test_a_short_explicit_key_is_rejected(tmp_path):
     with pytest.raises(ValueError, match="at least"):
         TransactionalWAL(tmp_path / "short.wal", master_key=b"tiny")
