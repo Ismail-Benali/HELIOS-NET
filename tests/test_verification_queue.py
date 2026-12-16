@@ -184,7 +184,6 @@ def test_claim_limits_lease_duration_and_attempts(tmp_path):
         )
 
 
-
 def test_child_claim_is_cancelled_when_parent_run_is_terminal(tmp_path):
     store, parent_queue, parent, lease, fingerprint = _parent(tmp_path)
     queue = VerificationQueue(store)
