@@ -308,6 +308,62 @@ def test_verification_worker_rejects_unbounded_request_before_collection(
     )
 
 
+def test_child_claim_is_blocked_after_parent_candidate_commit(tmp_path):
+    (
+        store,
+        _,
+        parent,
+        _,
+        queue,
+        task,
+        _,
+        _,
+    ) = _parent_with_candidate(tmp_path)
+    with store._session() as connection:
+        connection.execute(
+            "UPDATE monitoring_run_candidates SET committed = 1 WHERE run_id = ?",
+            (parent["run_id"],),
+        )
+        connection.commit()
+
+    assert queue.claim_next(
+        "verify-lab", "verifier-a", now_epoch=1767225605
+    ) is None
+    assert queue.get_task(task["task_id"])["state"] == "queued"
+
+
+def test_active_child_revalidation_stops_after_parent_candidate_commit(tmp_path):
+    (
+        store,
+        _,
+        parent,
+        _,
+        queue,
+        task,
+        _,
+        _,
+    ) = _parent_with_candidate(tmp_path)
+    claimed = queue.claim_next(
+        "verify-lab", "verifier-a", now_epoch=1767225605
+    )
+    assert claimed is not None
+    with store._session() as connection:
+        connection.execute(
+            "UPDATE monitoring_run_candidates SET committed = 1 WHERE run_id = ?",
+            (parent["run_id"],),
+        )
+        connection.commit()
+
+    with pytest.raises(ValueError, match="parent monitoring run is no longer active"):
+        queue.assert_active(
+            task["task_id"],
+            "verifier-a",
+            claimed["lease_token"],
+            claimed["fencing_generation"],
+            now_epoch=1767225606,
+        )
+
+
 def test_parent_termination_during_collection_prevents_observation_write(tmp_path):
     (
         _,
