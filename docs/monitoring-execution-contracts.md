@@ -1,6 +1,6 @@
 # Monitoring Execution Contracts: DNS, Dual Stack, and Conditional Verification
 
-**Status:** DNS/dual-stack transport and verification contracts were merged through PR #149 on 2026-12-14. A bounded independent child-task queue is now proposed in PR review; verification execution, evidence comparison, and parent aggregation remain follow-up work.  
+**Status (2026-12-16):** DNS/dual-stack transport, the one-shot authorized collector path, and the bounded SQLite child-task queue are merged (PRs #149, #148, and #157 respectively). The child queue is implemented infrastructure only: independent network execution, immutable child-evidence persistence, evidence comparison, parent-owned aggregation, recurring scheduling, and full resource governance remain incomplete.  
 **Parent work:** Issue #111  
 **Branch:** `feat/dual-stack-verification-contracts`  
 **Base:** `master`
@@ -374,3 +374,23 @@ that interprets child results and crosses the existing commit boundary.
    stale fencing, and full CI on Linux and Windows.
 
 No recurring scheduler or live network execution is enabled by this change.
+
+
+## Repository state synchronization — 2026-12-16
+
+- PR #157 is merged. The durable SQLite child queue described above is
+  implemented, with independent child leases and fencing; it is not a
+  verification executor or adjudication engine.
+- The one-shot monitoring collector and worker are implemented. No recurring
+  scheduler or continuous network collection is enabled.
+- The main outstanding execution boundary is parent/child lifecycle coupling:
+  child tasks must not be claimed or continue consuming resources after parent
+  expiry, cancellation, or terminal completion.
+- The general discovery `getaddrinfo(AF_UNSPEC)` helper remains dual-stack but
+  cannot promise a portable hard timeout/cancellation. The typed monitoring
+  resolver is the bounded path.
+- The next implementation gate is lifecycle correctness and tests, followed
+  by a scope-aware independent executor and parent-owned aggregation. Keep
+  existing scoring, graph, anomaly, and correlation algorithms unchanged.
+- Documentation-only validation for this synchronization: compared against
+  the current source files and repository state. No local tests were run.
