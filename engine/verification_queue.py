@@ -806,6 +806,27 @@ class VerificationQueue:
                     """,
                     (now_text, monitoring_id, monitoring_id, float(now_epoch)),
                 )
+                stale_tasks = connection.execute(
+                    """
+                    SELECT * FROM verification_tasks
+                    WHERE monitoring_id = ? AND state IN ('queued', 'running')
+                    """,
+                    (monitoring_id,),
+                ).fetchall()
+                for stale_task in stale_tasks:
+                    if not self._parent_is_active(
+                        connection, stale_task, float(now_epoch)
+                    ):
+                        connection.execute(
+                            """
+                            UPDATE verification_tasks
+                            SET state = 'cancelled', updated_at = ?,
+                                lease_owner = NULL, lease_token_hash = NULL,
+                                lease_expires_at = NULL
+                            WHERE task_id = ? AND state IN ('queued', 'running')
+                            """,
+                            (now_text, stale_task["task_id"]),
+                        )
                 connection.execute(
                     """
                     UPDATE verification_tasks
