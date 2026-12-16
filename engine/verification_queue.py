@@ -442,6 +442,12 @@ class VerificationQueue:
                     if isinstance(execution, dict)
                     else ()
                 )
+                evidence_core = {
+                    key: value for key, value in observation.items() if key != "evidence"
+                }
+                expected_evidence_digest = hashlib.sha256(
+                    _canonical_json(evidence_core).encode("utf-8")
+                ).hexdigest()
                 if (
                     observation.get("task_id") != task_id
                     or observation.get("parent_run_id") != task["parent_run_id"]
@@ -471,9 +477,7 @@ class VerificationQueue:
                     or not isinstance(evidence, dict)
                     or evidence.get("observation_id") != observation_id
                     or evidence.get("parent_task_id") != task_id
-                    or evidence.get("evidence_digest") != observation.get("evidence", {}).get(
-                        "evidence_digest"
-                    )
+                    or evidence.get("evidence_digest") != expected_evidence_digest
                 ):
                     raise ValueError(
                         "observation provenance, identity, or scope does not match task"
