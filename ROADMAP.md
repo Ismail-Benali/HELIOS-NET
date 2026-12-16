@@ -51,7 +51,7 @@ business logic or bypass scope enforcement.
 
 | Priority | Work | Completion evidence |
 |---|---|---|
-| P3 | Continuous asset monitoring | **In progress — durable run lifecycle contract added** | Scope-fingerprinted snapshots, transactional SQLite ledger, durable leases, idempotent run queue, ordered step progress, lease-bound recovery, bounded claim attempts, and explicit complete/partial/failed outcomes are implemented in the offline contract (PRs #112, #113, #116, and current run-lifecycle increment). Asset-discovery completeness metadata is implemented in PR #122 but is not yet integrated with the durable run queue. Collector execution, credential-expiry policy, unified request/concurrency budgets, retry/backoff scheduling, and archive/retention operations remain incomplete. |
+| P3 | One-shot authorized monitoring | **Implemented — recurring mode disabled** | Durable parent run lifecycle, scope-fingerprinted snapshots, SQLite ledger, leases, idempotent queue, progress/recovery, bounded one-shot collector execution, typed DNS outcomes, immutable staged candidates, and lease/fencing-protected commit are implemented (including PR #148 and subsequent merged increments). This does not enable recurring scheduling. |\n| P3 | Conditional verification | **Infrastructure implemented; execution incomplete** | PR #157 adds a bounded SQLite child queue with idempotency, independent leases, fencing, reclaim, and stale-worker rejection. A network executor, immutable child evidence, parent lifecycle coupling, conflict adjudication, and parent-owned aggregation remain open. |\n| P3 | Resource governance | **Open** | Global concurrency and request budgets, backpressure, CPU/RSS limits, cancellation propagation, credential lifecycle, and retention/cleanup policies remain to be specified and tested before multi-worker or recurring operation. |
 
 **Exit gate:** monitoring must reuse the same authorization policy, rate limits,
 and evidence model as one-time campaigns. Persistent checkpoints, alert history, exclusive expiring leases, and an
@@ -133,3 +133,21 @@ or discovery.
   `schemas/`. Additive optional fields are compatible; changes to required
   fields, types, nullability, units, normalization, or semantics require a
   new schema version and a documented migration window.
+
+
+## Current state correction — 2026-12-16
+
+The implementation status above supersedes older historical descriptions in
+this document that refer to the child queue as proposed or awaiting PR review.
+PR #157 is merged. The queue is durable infrastructure, not an end-to-end
+verification system.
+
+Before enabling child execution, close the parent lifecycle race: enqueue
+validates the parent lease, but child claim and later child operations must
+also be prevented from proceeding after the parent expires, is cancelled, or
+becomes terminal. Test parent termination racing with child claim, lease
+reclaim, and stale completion. Preserve the invariant that only the parent
+coordinator can aggregate results and commit monitoring state.
+
+The roadmap and persistent handoff are the companion status documents. No
+algorithm changes are authorized by this documentation update.
