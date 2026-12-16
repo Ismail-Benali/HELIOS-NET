@@ -129,6 +129,28 @@ def test_two_child_tasks_receive_independent_leases(tmp_path):
     )
 
 
+def test_active_child_budget_is_capped_by_parent_lease(tmp_path):
+    store, _, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+    task = _enqueue(queue, parent, lease, fingerprint)
+    claimed = queue.claim_next(
+        "verify-lab", "verifier-a", now_epoch=1767225604, lease_seconds=300
+    )
+    assert claimed is not None
+    assert claimed["task_id"] == task["task_id"]
+    # Parent lease expires at 1767225661, before the child lease at 1767225904.
+    assert (
+        queue.assert_active(
+            claimed["task_id"],
+            "verifier-a",
+            claimed["lease_token"],
+            claimed["fencing_generation"],
+            now_epoch=1767225605,
+        )
+        == 1767225661
+    )
+
+
 def test_expired_child_lease_is_refenced_and_stale_worker_is_rejected(tmp_path):
     store, _, parent, lease, fingerprint = _parent(tmp_path)
     queue = VerificationQueue(store)
