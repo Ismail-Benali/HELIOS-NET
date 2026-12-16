@@ -147,18 +147,32 @@ def test_global_active_worker_cap_and_single_lease_per_worker(tmp_path):
 def test_terminal_observation_retention_is_dry_run_by_default(tmp_path):
     store, parent_queue, parent, lease, fingerprint = _parent(tmp_path)
     queue = VerificationQueue(store)
-    task = _enqueue(queue, parent, lease, fingerprint)
-    claimed = queue.claim_next("verify-lab", "verifier-a", now_epoch=1767225604)
-    assert claimed is not None
-    completed = queue.complete(
-        task["task_id"],
-        "verifier-a",
-        claimed["lease_token"],
-        claimed["fencing_generation"],
-        {"status": "unresolved"},
-        now_epoch=1767225605,
-    )
-    assert completed["state"] == "completed"
+    tasks = [
+        _enqueue(queue, parent, lease, fingerprint, key="verify:retention:1"),
+        _enqueue(
+            queue,
+            parent,
+            lease,
+            fingerprint,
+            key="verify:retention:2",
+            now=1767225604,
+        ),
+    ]
+    for index, task in enumerate(tasks):
+        worker_id = f"verifier-{index}"
+        claimed = queue.claim_next(
+            "verify-lab", worker_id, now_epoch=1767225605 + index
+        )
+        assert claimed is not None
+        completed = queue.complete(
+            task["task_id"],
+            worker_id,
+            claimed["lease_token"],
+            claimed["fencing_generation"],
+            {"status": "unresolved"},
+            now_epoch=1767225606 + index,
+        )
+        assert completed["state"] == "completed"
     parent_queue.finish(
         parent["run_id"],
         "verify-lab",
@@ -167,55 +181,64 @@ def test_terminal_observation_retention_is_dry_run_by_default(tmp_path):
         "cancelled",
         "none",
         {"reason": "retention_test"},
-        now_epoch=1767225606,
+        now_epoch=1767225608,
     )
-    observation_id = "retention-observation"
+
+    observation_ids = ["retention-observation-a", "retention-observation-b"]
     payload = "{}"
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     with store._session() as connection:
-        connection.execute(
-            """
-            INSERT INTO verification_observations (
-                observation_id, task_id, parent_run_id, monitoring_id,
-                attempt_id, execution_id, evidence_digest, observation_json,
-                created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                observation_id,
-                task["task_id"],
-                parent["run_id"],
-                "verify-lab",
-                f"{task['task_id']}:1",
-                "retention-execution",
-                digest,
-                payload,
-                _timestamp(1767225605),
-            ),
-        )
+        for index, (task, observation_id) in enumerate(zip(tasks, observation_ids)):
+            connection.execute(
+                """
+                INSERT INTO verification_observations (
+                    observation_id, task_id, parent_run_id, monitoring_id,
+                    attempt_id, execution_id, evidence_digest, observation_json,
+                    created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    observation_id,
+                    task["task_id"],
+                    parent["run_id"],
+                    "verify-lab",
+                    f"{task['task_id']}:1",
+                    f"retention-execution-{index}",
+                    digest,
+                    payload,
+                    _timestamp(1767225606 + index),
+                ),
+            )
         connection.commit()
 
-    dry_run = queue.prune_terminal_observations(before_epoch=1767225607)
+    dry_run = queue.prune_terminal_observations(before_epoch=1767225610)
     assert dry_run == {
         "dry_run": True,
-        "eligible_observations": 1,
+        "eligible_observations": 2,
         "deleted_observations": 0,
         "batch_size": 1000,
-        "cutoff": _timestamp(1767225607),
+        "cutoff": _timestamp(1767225610),
     }
-    assert queue.get_observation(observation_id) is not None
+    assert all(queue.get_observation(item) is not None for item in observation_ids)
 
     applied = queue.prune_terminal_observations(
-        before_epoch=1767225607, dry_run=False, batch_size=1
+        before_epoch=1767225610, dry_run=False, batch_size=1
     )
-    assert applied["eligible_observations"] == 1
+    assert applied["eligible_observations"] == 2
     assert applied["deleted_observations"] == 1
     assert applied["batch_size"] == 1
-    assert queue.get_observation(observation_id) is None
+    assert sum(queue.get_observation(item) is None for item in observation_ids) == 1
+
+    remaining = queue.prune_terminal_observations(
+        before_epoch=1767225610, dry_run=False, batch_size=1
+    )
+    assert remaining["eligible_observations"] == 1
+    assert remaining["deleted_observations"] == 1
+    assert all(queue.get_observation(item) is None for item in observation_ids)
 
     with pytest.raises(ValueError, match="batch_size"):
         queue.prune_terminal_observations(
-            before_epoch=1767225607, dry_run=False, batch_size=0
+            before_epoch=1767225610, dry_run=False, batch_size=0
         )
 
 
