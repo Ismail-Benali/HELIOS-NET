@@ -326,9 +326,7 @@ def test_child_claim_is_blocked_after_parent_candidate_commit(tmp_path):
         )
         connection.commit()
 
-    assert queue.claim_next(
-        "verify-lab", "verifier-a", now_epoch=1767225605
-    ) is None
+    assert queue.claim_next("verify-lab", "verifier-a", now_epoch=1767225605) is None
     assert queue.get_task(task["task_id"])["state"] == "queued"
 
 
@@ -343,9 +341,7 @@ def test_active_child_revalidation_stops_after_parent_candidate_commit(tmp_path)
         _,
         _,
     ) = _parent_with_candidate(tmp_path)
-    claimed = queue.claim_next(
-        "verify-lab", "verifier-a", now_epoch=1767225605
-    )
+    claimed = queue.claim_next("verify-lab", "verifier-a", now_epoch=1767225605)
     assert claimed is not None
     with store._session() as connection:
         connection.execute(
