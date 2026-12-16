@@ -445,7 +445,7 @@ def summarize_parent_verification(
             raise ValueError("child task is not bound to the current parent candidate")
 
     observation_summaries: list[dict[str, Any]] = []
-    for stored in queue.list_observations(parent_run_id):
+    for stored in queue.list_observation_metadata(parent_run_id):
         document = stored["observation"]
         task_id = stored["task_id"]
         task = task_by_id.get(task_id)
