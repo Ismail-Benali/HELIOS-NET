@@ -117,6 +117,38 @@ def test_two_child_tasks_receive_independent_leases(tmp_path):
     }
     assert claim_a["lease_token"] != claim_b["lease_token"]
     assert claim_a["fencing_generation"] == claim_b["fencing_generation"] == 1
+    assert (
+        queue.assert_active(
+            claim_a["task_id"],
+            "verifier-a",
+            claim_a["lease_token"],
+            claim_a["fencing_generation"],
+            now_epoch=1767225606,
+        )
+        == 1767225634
+    )
+
+
+def test_active_child_budget_is_capped_by_parent_lease(tmp_path):
+    store, _, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+    task = _enqueue(queue, parent, lease, fingerprint)
+    claimed = queue.claim_next(
+        "verify-lab", "verifier-a", now_epoch=1767225604, lease_seconds=300
+    )
+    assert claimed is not None
+    assert claimed["task_id"] == task["task_id"]
+    # Parent lease expires at 1767225661, before the child lease at 1767225904.
+    assert (
+        queue.assert_active(
+            claimed["task_id"],
+            "verifier-a",
+            claimed["lease_token"],
+            claimed["fencing_generation"],
+            now_epoch=1767225605,
+        )
+        == 1767225661
+    )
 
 
 def test_expired_child_lease_is_refenced_and_stale_worker_is_rejected(tmp_path):
@@ -172,3 +204,69 @@ def test_claim_limits_lease_duration_and_attempts(tmp_path):
         queue.claim_next(
             "verify-lab", "verifier-a", now_epoch=1767225604, lease_seconds=301
         )
+
+
+def test_child_claim_is_cancelled_when_parent_run_is_terminal(tmp_path):
+    store, parent_queue, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+    task = _enqueue(queue, parent, lease, fingerprint)
+    parent_queue.finish(
+        parent["run_id"],
+        "verify-lab",
+        "parent-worker",
+        lease["lease_token"],
+        "cancelled",
+        "none",
+        {"reason": "parent_cancelled"},
+        now_epoch=1767225604,
+    )
+
+    assert queue.claim_next("verify-lab", "verifier-a", now_epoch=1767225605) is None
+    assert queue.get_task(task["task_id"])["state"] == "cancelled"
+
+
+def test_child_claim_is_blocked_after_parent_lease_expiry(tmp_path):
+    store, _, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+    task = _enqueue(queue, parent, lease, fingerprint)
+
+    assert queue.claim_next("verify-lab", "verifier-a", now_epoch=1767225662) is None
+    assert queue.get_task(task["task_id"])["state"] == "queued"
+
+
+def test_child_completion_is_rejected_after_parent_termination(tmp_path):
+    store, parent_queue, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+    task = _enqueue(queue, parent, lease, fingerprint)
+    claimed = queue.claim_next("verify-lab", "verifier-a", now_epoch=1767225604)
+    assert claimed is not None
+
+    parent_queue.finish(
+        parent["run_id"],
+        "verify-lab",
+        "parent-worker",
+        lease["lease_token"],
+        "cancelled",
+        "none",
+        {"reason": "parent_cancelled"},
+        now_epoch=1767225605,
+    )
+
+    with pytest.raises(ValueError, match="parent monitoring run is no longer active"):
+        queue.assert_active(
+            task["task_id"],
+            "verifier-a",
+            claimed["lease_token"],
+            claimed["fencing_generation"],
+            now_epoch=1767225606,
+        )
+    with pytest.raises(ValueError, match="parent monitoring run is no longer active"):
+        queue.complete(
+            task["task_id"],
+            "verifier-a",
+            claimed["lease_token"],
+            claimed["fencing_generation"],
+            {"status": "confirmed"},
+            now_epoch=1767225606,
+        )
+    assert queue.get_task(task["task_id"])["state"] == "running"

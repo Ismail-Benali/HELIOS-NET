@@ -237,6 +237,45 @@ class VerificationQueue:
             "updated_at": row["updated_at"],
         }
 
+    @staticmethod
+    def _parent_lease_expiry(
+        connection: Any, task_row: Any, now_epoch: int | float
+    ) -> float | None:
+        """Return the live parent lease expiry, or None when the parent is inactive."""
+        parent = connection.execute(
+            """
+            SELECT r.state, r.claimed_owner, r.claimed_lease_hash,
+                   l.owner_id AS lease_owner, l.lease_token AS lease_token,
+                   l.expires_at AS lease_expires_at
+            FROM monitoring_runs AS r
+            LEFT JOIN monitoring_leases AS l
+              ON l.monitoring_id = r.monitoring_id
+            WHERE r.run_id = ? AND r.monitoring_id = ?
+            """,
+            (task_row["parent_run_id"], task_row["monitoring_id"]),
+        ).fetchone()
+        if parent is None or parent["state"] != "running":
+            return None
+        token = parent["lease_token"]
+        if not isinstance(token, str):
+            return None
+        if (
+            parent["claimed_owner"] is None
+            or parent["claimed_owner"] != parent["lease_owner"]
+            or parent["claimed_lease_hash"]
+            != hashlib.sha256(token.encode("ascii")).hexdigest()
+            or parent["lease_expires_at"] is None
+            or float(parent["lease_expires_at"]) <= float(now_epoch)
+        ):
+            return None
+        return float(parent["lease_expires_at"])
+
+    @classmethod
+    def _parent_is_active(
+        cls, connection: Any, task_row: Any, now_epoch: int | float
+    ) -> bool:
+        return cls._parent_lease_expiry(connection, task_row, now_epoch) is not None
+
     def claim_next(
         self,
         monitoring_id: str,
@@ -245,7 +284,7 @@ class VerificationQueue:
         now_epoch: int | float,
         lease_seconds: int = 30,
     ) -> dict[str, Any] | None:
-        """Claim one child task with an independent lease and fencing generation."""
+        """Claim one child task only while its parent run and lease are active."""
         monitoring_id = _validate_monitoring_id(monitoring_id)
         if (
             not isinstance(worker_id, str)
@@ -270,6 +309,22 @@ class VerificationQueue:
         with self.store._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
+                # Terminal parents permanently retire their outstanding child
+                # work. The transaction serializes this with parent completion.
+                connection.execute(
+                    """
+                    UPDATE verification_tasks
+                    SET state = 'cancelled', updated_at = ?, lease_owner = NULL,
+                        lease_token_hash = NULL, lease_expires_at = NULL
+                    WHERE monitoring_id = ? AND state IN ('queued', 'running')
+                      AND parent_run_id IN (
+                          SELECT run_id FROM monitoring_runs
+                          WHERE monitoring_id = ?
+                            AND state IN ('succeeded', 'partial', 'failed', 'cancelled')
+                      )
+                    """,
+                    (now_text, monitoring_id, monitoring_id),
+                )
                 connection.execute(
                     """
                     UPDATE verification_tasks
@@ -281,16 +336,26 @@ class VerificationQueue:
                     """,
                     (now_text, monitoring_id, float(now_epoch)),
                 )
-                row = connection.execute(
+                rows = connection.execute(
                     """
                     SELECT * FROM verification_tasks
                     WHERE monitoring_id = ? AND attempt_count < max_attempts
                       AND (state = 'queued' OR
                            (state = 'running' AND lease_expires_at <= ?))
-                    ORDER BY created_at, task_id LIMIT 1
+                    ORDER BY created_at, task_id
                     """,
                     (monitoring_id, float(now_epoch)),
-                ).fetchone()
+                ).fetchall()
+                row = next(
+                    (
+                        candidate
+                        for candidate in rows
+                        if self._parent_is_active(
+                            connection, candidate, float(now_epoch)
+                        )
+                    ),
+                    None,
+                )
                 if row is None:
                     connection.commit()
                     return None
@@ -321,6 +386,65 @@ class VerificationQueue:
                 result["lease_token"] = token
                 connection.commit()
                 return result
+            except Exception:
+                connection.rollback()
+                raise
+
+    def assert_active(
+        self,
+        task_id: str,
+        worker_id: str,
+        lease_token: str,
+        fencing_generation: int,
+        *,
+        now_epoch: int | float,
+    ) -> float:
+        """Revalidate child and parent leases before each verification operation.
+
+        Executors must call this at every network-operation boundary. It does
+        not renew either lease; it only returns the current child lease expiry.
+        """
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("task_id must be non-empty")
+        if not isinstance(worker_id, str) or not worker_id.strip():
+            raise ValueError("worker_id must be non-empty")
+        if not isinstance(lease_token, str) or len(lease_token) != 32:
+            raise ValueError("lease_token must be a 32-character token")
+        if (
+            isinstance(fencing_generation, bool)
+            or not isinstance(fencing_generation, int)
+            or fencing_generation < 1
+        ):
+            raise ValueError("fencing_generation must be a positive integer")
+        _timestamp(now_epoch)
+        with self.store._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = connection.execute(
+                    "SELECT * FROM verification_tasks WHERE task_id = ?",
+                    (task_id,),
+                ).fetchone()
+                if row is None:
+                    raise KeyError("verification task does not exist")
+                if (
+                    row["state"] != "running"
+                    or row["lease_owner"] != worker_id.strip()
+                    or row["lease_token_hash"] != _digest(lease_token)
+                    or row["fencing_generation"] != fencing_generation
+                    or row["lease_expires_at"] is None
+                    or row["lease_expires_at"] <= float(now_epoch)
+                ):
+                    raise ValueError("verification lease or fencing generation changed")
+                parent_expires_at = self._parent_lease_expiry(
+                    connection, row, float(now_epoch)
+                )
+                if parent_expires_at is None:
+                    raise ValueError(
+                        "parent monitoring run is no longer active under its current lease"
+                    )
+                expires_at = min(float(row["lease_expires_at"]), parent_expires_at)
+                connection.commit()
+                return expires_at
             except Exception:
                 connection.rollback()
                 raise
@@ -364,6 +488,10 @@ class VerificationQueue:
                     raise KeyError("verification task does not exist")
                 if row["state"] != "running":
                     raise ValueError("verification task is not running")
+                if not self._parent_is_active(connection, row, float(now_epoch)):
+                    raise ValueError(
+                        "parent monitoring run is no longer active under its current lease"
+                    )
                 if (
                     row["lease_owner"] != worker_id.strip()
                     or row["lease_token_hash"] != _digest(lease_token)
