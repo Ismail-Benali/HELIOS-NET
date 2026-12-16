@@ -38,7 +38,10 @@ def _required_text(request: dict[str, Any], name: str) -> str:
         or not value.strip()
         or len(value.strip()) > 256
     ):
-        raise ValueError(f"verification request requires a non-empty {name} of at most 256 characters")
+        raise ValueError(
+            f"verification request requires a non-empty {name} "
+            "of at most 256 characters"
+        )
     return value.strip()
 
 
