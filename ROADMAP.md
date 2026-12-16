@@ -49,22 +49,25 @@ business logic or bypass scope enforcement.
 
 ## P3 — Continuous asset monitoring
 
-| Priority | Work | Completion evidence |
-|---|---|---|
-| P3 | One-shot authorized monitoring | **Implemented — recurring mode disabled** | Durable parent run lifecycle, scope-fingerprinted snapshots, SQLite ledger, leases, idempotent queue, progress/recovery, bounded one-shot collector execution, typed DNS outcomes, immutable staged candidates, and lease/fencing-protected commit are implemented (including PR #148 and subsequent merged increments). This does not enable recurring scheduling. |\n| P3 | Conditional verification | **Infrastructure implemented; execution incomplete** | PR #157 adds a bounded SQLite child queue with idempotency, independent leases, fencing, reclaim, and stale-worker rejection. A network executor, immutable child evidence, parent lifecycle coupling, conflict adjudication, and parent-owned aggregation remain open. |\n| P3 | Resource governance | **Open** | Global concurrency and request budgets, backpressure, CPU/RSS limits, cancellation propagation, credential lifecycle, and retention/cleanup policies remain to be specified and tested before multi-worker or recurring operation. |
+| Priority | Work | State | Completion evidence |
+|---|---|---|---|
+| P3 | One-shot authorized monitoring | **Implemented — recurring mode disabled** | Durable parent run lifecycle, scope-fingerprinted snapshots, SQLite ledger, leases, idempotent queue, progress/recovery, bounded one-shot collector execution, typed DNS outcomes, immutable staged candidates, and lease/fencing-protected commit are implemented (including PR #148 and subsequent merged increments). This does not enable recurring scheduling. |
+| P3 | Conditional verification | **Infrastructure implemented; execution incomplete** | PR #157 adds a bounded SQLite child queue with idempotency, independent leases, fencing, reclaim, and stale-worker rejection. A network executor, immutable child evidence, parent lifecycle coupling, conflict adjudication, and parent-owned aggregation remain open. |
+| P3 | Resource governance | **Open** | Global concurrency and request budgets, backpressure, CPU/RSS limits, cancellation propagation, credential lifecycle, and retention/cleanup policies remain to be specified and tested before multi-worker or recurring operation. |
 
-**Exit gate:** monitoring must reuse the same authorization policy, rate limits,
-and evidence model as one-time campaigns. Persistent checkpoints, alert history, exclusive expiring leases, and an
-offline durable run lifecycle/recovery contract are implemented. Recurring
-network collection remains disabled until real collector integration,
-collection-completeness and partial-failure rules, credential-expiry handling,
-bounded retry/backoff and request/concurrency budgets, and
-operator-controlled archive/retention operations are implemented and tested.
+**Exit gate:** the one-shot collector must remain scope-bound and lease-fenced.
+Recurring network collection remains disabled until parent/child lifecycle
+coupling, independent verification execution and aggregation, collection
+completeness, credential-expiry handling, global request/concurrency budgets,
+bounded retry/backoff, cancellation, and operator-controlled retention are
+implemented and tested.
 
 Offline snapshot and drift contracts live in `engine/monitoring.py`; durable
-SQLite persistence and checkpoints live in `engine/monitoring_store.py`. Both
-are specified in `docs/CONTINUOUS-MONITORING.md`. They do not enable scheduling
-or discovery.
+SQLite persistence and checkpoints live in `engine/monitoring_store.py`. The
+one-shot collector/worker lives in `engine/monitoring_collector.py` and
+`engine/monitoring_worker.py`. The verification child queue lives in
+`engine/verification_queue.py`. These components do not enable recurring
+scheduling or unrestricted discovery.
 
 ## Current implementation notes
 
