@@ -1,6 +1,6 @@
 # Monitoring Execution Contracts: DNS, Dual Stack, and Conditional Verification
 
-**Status (verified 2026-12-17):** DNS/dual-stack transport, the one-shot authorized collector, parent-owned verification orchestration, and shared-database verification backpressure/retention are merged (PRs #149, #148, #163, #165, and #169). Child execution remains bounded and one-shot; recurring scheduling, evidence adjudication, CPU/RSS and request-rate budgets, credential lifecycle, source-reference lineage validation, and broader end-to-end/report validation remain incomplete.  
+**Status (verified 2026-12-17):** DNS/dual-stack transport, the one-shot authorized collector, parent-owned verification orchestration, shared-database verification backpressure/retention, and source-evidence lineage validation are merged (PRs #149, #148, #163, #165, #169, and #170). Child execution remains bounded and one-shot; recurring scheduling, evidence adjudication, CPU/RSS and request-rate budgets, credential lifecycle, and broader end-to-end/report validation remain incomplete.  
 **Parent work:** Issue #111  
 **Branch:** `feat/dual-stack-verification-contracts`  
 **Base:** `master`
@@ -568,27 +568,35 @@ TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation
 algorithm changed.
 
 
-## Source evidence lineage — implementation pending CI (2026-12-17)
+## Source evidence lineage — merged 2026-12-17 (PR #170)
 
-Verification requests must identify source observations that are present in the
-exact staged parent candidate, not arbitrary caller-supplied strings.
+PR #170 is merged into `master` as
+`7ccb1bbbd4770c6e40e9ec4a03c5305fc413a562`. Its exact head
+`c3d26660aa7b091f068530a17f226fd9c321a44c` passed all six CI workflows:
+Build Pipeline (Linux/Windows), Coverage (1,450 tests passed), Lint,
+Security, Docker, and SQLite Persistence Baseline.
 
-The implementation branch `fix/verification-source-evidence-lineage` adds a
-shared validation boundary that:
-- walks evidence records attached to parent baseline and candidate snapshot graph assets and
-  relationships;
-- recomputes each evidence ID from the canonical source, observation time,
+Verification requests identify source observations present in the immutable
+parent baseline or staged candidate snapshot, rather than arbitrary
+caller-supplied strings. The implementation:
+- walks evidence records attached to graph assets and relationships in both
+  snapshots;
+- recomputes each evidence ID from canonical source, observation time,
   reference, and attributes using the existing `Evidence.evidence_id`
-  contract, rejecting malformed or forged IDs;
+  contract, rejecting malformed or forged records;
 - rejects missing, duplicate, malformed, or unlinked source IDs before parent
   task enqueue and repeats the check in the child executor before collection;
 - persists the matched original evidence ID, source, timestamp, reference, and
   graph subject occurrences with the immutable child observation;
-- rechecks the stored lineage during parent-owned summary generation against
-  the same baseline/candidate snapshot pair.
+- rechecks stored lineage during parent-owned summary generation against the
+  same baseline/candidate snapshot pair.
 
 This is provenance validation only. It does not infer source independence
 from labels, compare evidence, resolve conflicts, or promote child outcomes:
-all child outcomes remain `UNRESOLVED`. The change does not alter scoring,
-graph, anomaly, ranking, or evidence-correlation algorithms, and does not
-enable recurring scheduling. Merge remains gated on exact-head CI.
+all child outcomes remain `UNRESOLVED`. No scoring, graph, anomaly, ranking,
+or evidence-correlation algorithm changed. Recurring scheduling remains
+disabled.
+
+Remaining work includes broader end-to-end/report/reference-dataset scenarios,
+deployment CPU/RSS enforcement, per-host request-rate budgets, credential
+lifecycle, and independent WAL cryptographic review.
