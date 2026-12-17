@@ -657,4 +657,14 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - Child observations persist compact source-evidence lineage: evidence ID, source, timestamp, reference, and the exact graph occurrences (monitoring ID, sequence, asset IDs, relationship IDs). The observation digest binds these references.
 - This is provenance validation only. It does not infer source independence from labels, compare observations, adjudicate conflicts, or promote child outcomes; child results remain `UNRESOLVED`.
 - No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithm changed. Scope enforcement, lease/fencing, immutable evidence, and DNS timeout semantics remain unchanged. Recurring scheduling remains disabled.
-- Next action: broaden the end-to-end/report and reference-dataset scenarios, then complete the independent WAL cryptographic review. Deployment CPU/RSS controls, per-host request-rate budgets, and credential lifecycle remain open.
+- Next action: broaden reference-dataset scenarios, then complete the independent WAL cryptographic review. PR #171 added one monitoring-to-campaign-report integration scenario. Deployment CPU/RSS controls, per-host request-rate budgets, and credential lifecycle remain open.
+
+
+### 2026-12-17 — monitoring-to-campaign risk-report integration (PR #171) merged
+
+- PR #171 merged into `master` as `7903ebee83e737dfff83b42caf302b1ace453598`. Exact PR head: `f2aa6a255170a90773fa9ba45d92062cd8b573b0`; branch: `test/monitoring-to-campaign-report-e2e`.
+- All five exact-head workflows passed: Build Pipeline run 852 (`50137422121`), Coverage run 508 (`50137422240`), Lint run 772 (`50137422511`), Security run 520 (`50137422135`), and Docker run 600 (`50137422352`). Coverage reported 1,450 passed tests. Linux/Windows full suites, strict Mypy, native wheels, Polyglot core tests, Linux performance/reliability benchmark, smoke tests, Ruff, CodeQL, Trivy, and Docker passed. Optional release publishing and platform-conditional steps were skipped.
+- Extended the offline parent-owned monitoring integration test through `build_campaign_risk_report()`: baseline, parent, and child observations are assembled into a campaign report; the test checks service-state flapping, evidence-correlation retention, anomaly-linked risk rationale, and JSON serialization.
+- The monitoring verification summary remains `UNRESOLVED`; report assembly does not adjudicate child observations or promote their status.
+- This is test-only coverage. No production code, RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithm changed. No recurring scheduler or live network execution was enabled.
+- Next: expand reference-dataset and failure/recovery scenarios, then complete the independent WAL cryptographic review. Deployment CPU/RSS limits, per-host request-rate budgets, and credential lifecycle remain open.
