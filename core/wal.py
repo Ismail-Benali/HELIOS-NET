@@ -16,6 +16,7 @@ import logging
 import os
 import struct
 import threading
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -73,6 +74,7 @@ class TransactionalWAL:
         self._lsn = 0
         self._active_txn = False
         self._txn_buffer: list[bytes] = []
+        self._txn_id: str | None = None
         self._lock = threading.Lock()
         self._init_lsn()
 
@@ -350,7 +352,10 @@ class TransactionalWAL:
 
     def begin(self) -> None:
         with self._lock:
+            if self._active_txn:
+                raise RuntimeError("a WAL transaction is already active")
             self._active_txn = True
+            self._txn_id = uuid.uuid4().hex
             self._txn_buffer = []
 
     def append(self, op: str, data: dict[str, Any]) -> int:
@@ -366,12 +371,16 @@ class TransactionalWAL:
                 raise ValueError(
                     f"WAL record exceeds maximum size of {_MAX_RECORD_BYTES} bytes"
                 )
-            encrypted_payload = self._encrypt(raw)
-            if len(encrypted_payload) > _MAX_RECORD_BYTES:
-                raise ValueError(
-                    f"WAL record exceeds maximum size of {_MAX_RECORD_BYTES} bytes"
-                )
-            frame = struct.pack("!I", len(encrypted_payload)) + encrypted_payload
+            if self._active_txn:
+                if self._txn_id is None:
+                    raise RuntimeError("active WAL transaction has no identifier")
+                stored_payload = {
+                    "_wal": {"kind": "record", "transaction_id": self._txn_id},
+                    "record": payload,
+                }
+            else:
+                stored_payload = payload
+            frame = self._encode_frame(stored_payload)
             if self._active_txn:
                 self._txn_buffer.append(frame)
             else:
@@ -380,19 +389,48 @@ class TransactionalWAL:
             return self._lsn
 
     def commit(self) -> None:
-        # Do not append staged frames after an invalid or externally modified tail.
+        # Revalidate before writing. Data frames are made durable before the
+        # commit marker, so a crash cannot expose a transaction prefix as committed.
         self.replay()
         with self._lock:
             if not self._active_txn:
                 return
-            self._write_disk(self._txn_buffer)
+            if self._txn_id is None:
+                raise RuntimeError("active WAL transaction has no identifier")
+
+            begin_frame = self._encode_frame(
+                {"_wal": {"kind": "begin", "transaction_id": self._txn_id}}
+            )
+            commit_frame = self._encode_frame(
+                {"_wal": {"kind": "commit", "transaction_id": self._txn_id}}
+            )
+            # Phase 1: durable begin + all transaction records.
+            self._write_disk([begin_frame, *self._txn_buffer])
+            # Phase 2: the commit marker is a separate durability barrier.
+            self._write_disk([commit_frame])
             self._active_txn = False
+            self._txn_id = None
             self._txn_buffer = []
 
     def rollback(self) -> None:
         with self._lock:
             self._active_txn = False
+            self._txn_id = None
             self._txn_buffer = []
+
+    def _encode_frame(self, payload: dict[str, Any]) -> bytes:
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        overhead = 48 if self._v3 or not self._legacy else 52
+        if len(raw) + overhead > _MAX_RECORD_BYTES:
+            raise ValueError(
+                f"WAL record exceeds maximum size of {_MAX_RECORD_BYTES} bytes"
+            )
+        encrypted_payload = self._encrypt(raw)
+        if len(encrypted_payload) > _MAX_RECORD_BYTES:
+            raise ValueError(
+                f"WAL record exceeds maximum size of {_MAX_RECORD_BYTES} bytes"
+            )
+        return struct.pack("!I", len(encrypted_payload)) + encrypted_payload
 
     def _write_disk(self, items: list[bytes]) -> None:
         with self.path.open("ab") as fh:
@@ -406,6 +444,7 @@ class TransactionalWAL:
             return []
 
         valid_records: list[dict[str, Any]] = []
+        pending_transaction: dict[str, Any] | None = None
         with self._lock, self.path.open("rb") as fh:
             head = fh.read(_V3_HEADER_LEN)
             if head.startswith(_MAGIC_V3):
@@ -452,5 +491,49 @@ class TransactionalWAL:
                     ) from exc
                 if not isinstance(record, dict):
                     raise WALIntegrityError("WAL record payload is not an object")
-                valid_records.append(record)
+
+                envelope = record.get("_wal")
+                if envelope is None:
+                    if pending_transaction is not None:
+                        raise WALIntegrityError(
+                            "unframed record encountered inside a WAL transaction"
+                        )
+                    valid_records.append(record)
+                    continue
+                if not isinstance(envelope, dict):
+                    raise WALIntegrityError("invalid WAL transaction envelope")
+
+                kind = envelope.get("kind")
+                transaction_id = envelope.get("transaction_id")
+                if not isinstance(transaction_id, str) or not transaction_id:
+                    raise WALIntegrityError("WAL transaction marker has no identifier")
+
+                if kind == "begin":
+                    if pending_transaction is not None:
+                        raise WALIntegrityError("nested WAL transactions are invalid")
+                    pending_transaction = {"id": transaction_id, "records": []}
+                elif kind == "record":
+                    if (
+                        pending_transaction is None
+                        or pending_transaction["id"] != transaction_id
+                    ):
+                        raise WALIntegrityError(
+                            "WAL transaction record has no matching begin marker"
+                        )
+                    wrapped_record = record.get("record")
+                    if not isinstance(wrapped_record, dict):
+                        raise WALIntegrityError("invalid wrapped WAL record")
+                    pending_transaction["records"].append(wrapped_record)
+                elif kind == "commit":
+                    if (
+                        pending_transaction is None
+                        or pending_transaction["id"] != transaction_id
+                    ):
+                        raise WALIntegrityError(
+                            "WAL commit marker has no matching begin marker"
+                        )
+                    valid_records.extend(pending_transaction["records"])
+                    pending_transaction = None
+                else:
+                    raise WALIntegrityError("unknown WAL transaction marker")
         return valid_records
