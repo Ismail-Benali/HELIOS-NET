@@ -645,3 +645,17 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - Remaining gaps: deployment-level CPU/RSS controls, request-rate budgets, credential lifecycle, broader end-to-end/report and reference-dataset scenarios, source-reference lineage validation against originating evidence, and independent WAL cryptographic review. Recurring scheduling remains disabled.
 - No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithms changed. Scope enforcement, lease/fencing, immutable evidence, and timeout semantics remain required.
 - Next action: perform the next P1 end-to-end/report and source-reference-lineage review; do not activate recurring scheduling or change protected algorithms without explicit approval.
+
+
+### 2026-12-17 — source evidence lineage validation (implementation branch)
+
+- Started branch `fix/verification-source-evidence-lineage` from the post-PR-169 master state.
+- Added `engine/verification_lineage.py` to resolve every requested source observation ID to an evidence record actually present in the exact staged parent snapshot graph. Evidence IDs are recomputed from source, timestamp, reference, and attributes using the existing `Evidence.evidence_id` contract; malformed or forged records fail closed.
+- Parent orchestration validates source IDs against the staged candidate before enqueuing child tasks. The one-shot child executor repeats the validation after loading and checking the immutable candidate and before invoking the collector.
+- Child observation documents now persist compact source-evidence lineage: original evidence ID, source, timestamp, reference, and graph asset/relationship occurrences. Parent summary generation revalidates these references against the same staged snapshot and rejects missing or altered lineage.
+- No source independence is inferred from source/vantage labels. No conflict adjudication or status promotion is introduced; child results remain `UNRESOLVED`.
+- Updated offline fixtures to use real evidence IDs and added tests for valid lineage, absent IDs, forged evidence IDs, duplicates, and fail-closed behavior before collection.
+- Current implementation commits: helper `951156473219bf50189c7e1d2c1a637acf260c79`; executor `ed50f991ddbe78486fdb0f5f990dd172d21677db`; parent boundary `55fe2ed338feb0062d7c9f9792abb008c21fcc2e`; metadata `04bf46359d49415f8e9217eccd0183404a340c13`; tests `ac1f1bb25a6d12d499ee5f332c28d6247989440f`, `22ec677e591fd31bccc6a823b9e3f55ca54671ff`, and `6396fc4167977a7e9c7336e1ec20acbf66fb488b`; lineage tests `05e2bcd33af986a98edf8b3fe2ecced5ea7270ca`.
+- Validation is pending exact-head CI. Do not merge until Linux/Windows tests, native builds, strict typing, lint, security, coverage, and Docker checks pass on the latest PR head.
+- Next: run exact-head CI, repair only demonstrated failures, then extend end-to-end/report scenarios and reference-dataset coverage. WAL cryptographic review remains independent and open.
+- No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithm changed. Scope enforcement and timeout semantics remain unchanged; recurring scheduling remains disabled.
