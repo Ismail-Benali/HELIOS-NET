@@ -10,6 +10,7 @@ from engine.monitoring import build_snapshot, compare_snapshots
 from engine.monitoring_runs import MonitoringRunQueue
 from engine.monitoring_store import MonitoringStore
 from engine.monitoring_worker import run_next_monitoring_cycle
+from engine.verification_queue import VerificationQueue
 
 
 def _scope() -> ScopeEnforcer:
@@ -101,6 +102,12 @@ def test_parent_worker_executes_explicit_child_verification_before_commit(tmp_pa
     store = MonitoringStore(tmp_path)
     baseline = _baseline(store)
     queue = MonitoringRunQueue(store)
+    source_evidence = Evidence(
+        source="fixture:parent-resolver",
+        observed_at="2026-01-01T00:00:03Z",
+        reference="fixture:parent-observation",
+        attributes={"answer": "10.0.0.5"},
+    )
     request = {
         "target": "app.example.test",
         "verification_worker_id": "verifier-child-a",
@@ -108,7 +115,7 @@ def test_parent_worker_executes_explicit_child_verification_before_commit(tmp_pa
             {
                 "idempotency_key": "verification:material-conflict:1",
                 "request": {
-                    "source_observation_ids": ["source-observation-a"],
+                    "source_observation_ids": [source_evidence.evidence_id],
                     "trigger": "material_conflict",
                     "source_id": "resolver:independent-a",
                     "vantage_id": "region:lab-a",
@@ -139,7 +146,7 @@ def test_parent_worker_executes_explicit_child_verification_before_commit(tmp_pa
     def parent_collector(*, scope, target, pace, **kwargs):
         pace()
         graph = TypedAssetGraph()
-        graph.add_asset("host", target)
+        graph.add_asset("host", target, evidence=source_evidence)
         graph.add_asset("ip", "10.0.0.5")
         return {
             "scope_fingerprint": baseline["scope_fingerprint"],
@@ -200,9 +207,87 @@ def test_parent_worker_executes_explicit_child_verification_before_commit(tmp_pa
     assert verification["source_independence"] == "not_inferred_from_labels"
     observation = verification["observations"][0]
     assert observation["worker_id"] == "verifier-child-a"
-    assert observation["source_observation_ids"] == ["source-observation-a"]
+    assert observation["source_observation_ids"] == [source_evidence.evidence_id]
+    assert observation["source_evidence_refs"][0]["id"] == source_evidence.evidence_id
+    assert observation["source_evidence_refs"][0]["occurrences"][0]["asset_ids"]
     assert observation["complete"] is True
     assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 2
+
+
+def test_parent_worker_rejects_unlinked_source_reference_before_enqueue(tmp_path):
+    store = MonitoringStore(tmp_path)
+    baseline = _baseline(store)
+    queue = MonitoringRunQueue(store)
+    queued = queue.enqueue(
+        "lab-monitor-01",
+        "operator:one-shot:invalid-source-reference",
+        {
+            "target": "app.example.test",
+            "verification_worker_id": "verifier-child-invalid",
+            "verification_requests": [
+                {
+                    "idempotency_key": "verification:invalid-source:1",
+                    "request": {
+                        "source_observation_ids": ["ev:not-in-parent"],
+                        "trigger": "material_conflict",
+                        "source_id": "resolver:independent-a",
+                        "vantage_id": "region:lab-a",
+                        "method": "dns_http_recheck",
+                        "address_family": "dns",
+                        "web_ports": [80],
+                        "max_hosts": 2,
+                        "max_requests": 4,
+                        "deadline_seconds": 5.0,
+                    },
+                }
+            ],
+        },
+        now_epoch=1767225600,
+    )
+    lease = store.acquire_lease(
+        "lab-monitor-01", "operator-a", now_epoch=1767225601, lease_seconds=60
+    )
+    assert lease["acquired"] is True
+
+    def parent_collector(*, scope, target, pace, **kwargs):
+        pace()
+        graph = TypedAssetGraph()
+        graph.add_asset("host", target)
+        graph.add_asset("ip", "10.0.0.5")
+        return {
+            "scope_fingerprint": baseline["scope_fingerprint"],
+            "observed_at": "2026-01-01T00:00:03Z",
+            "complete": True,
+            "completeness": "complete",
+            "termination_reasons": [],
+            "dns_observations": {},
+            "graph": graph,
+        }
+
+    child_collector_called = False
+
+    def forbidden_child_collector(**kwargs):
+        nonlocal child_collector_called
+        child_collector_called = True
+        raise AssertionError("unlinked source evidence must not reach child collection")
+
+    with pytest.raises(ValueError, match="not present in parent baseline/candidate"):
+        run_next_monitoring_cycle(
+            queue=queue,
+            monitoring_id="lab-monitor-01",
+            owner_id="operator-a",
+            lease_token=lease["lease_token"],
+            scope=_scope(),
+            now_epoch=1767225602,
+            clock=lambda: 0.0,
+            collector=parent_collector,
+            verification_collector=forbidden_child_collector,
+            pace=lambda: None,
+        )
+
+    assert child_collector_called is False
+    assert VerificationQueue(store).list_tasks(queued["run_id"]) == []
+    assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 1
 
 
 def test_partial_collection_finishes_without_committing_or_removing_assets(tmp_path):

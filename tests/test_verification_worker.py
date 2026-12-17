@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from core.scope import ScopeEnforcer
-from engine.graph.model import TypedAssetGraph
+from engine.graph.model import Evidence, TypedAssetGraph
 from engine.monitoring import build_snapshot, compare_snapshots
 from engine.monitoring_runs import MonitoringRunQueue
 from engine.monitoring_store import MonitoringStore
@@ -21,7 +21,7 @@ def _scope() -> ScopeEnforcer:
     )
 
 
-def _parent_with_candidate(tmp_path):
+def _parent_with_candidate(tmp_path, *, source_observation_ids=None):
     store = MonitoringStore(tmp_path)
     scope = _scope()
     baseline_graph = TypedAssetGraph()
@@ -51,8 +51,20 @@ def _parent_with_candidate(tmp_path):
     assert claimed is not None
 
     candidate_graph = TypedAssetGraph()
-    candidate_graph.add_asset("host", "app.example.test")
-    candidate_graph.add_asset("ip", "10.0.0.5")
+    source_evidence_a = Evidence(
+        source="fixture:primary-resolver",
+        observed_at="2026-01-01T00:00:03Z",
+        reference="fixture:source-a",
+        attributes={"answer": "10.0.0.5"},
+    )
+    source_evidence_b = Evidence(
+        source="fixture:secondary-resolver",
+        observed_at="2026-01-01T00:00:03Z",
+        reference="fixture:source-b",
+        attributes={"answer": "10.0.0.6"},
+    )
+    candidate_graph.add_asset("host", "app.example.test", evidence=source_evidence_a)
+    candidate_graph.add_asset("ip", "10.0.0.5", evidence=source_evidence_b)
     candidate = build_snapshot(
         monitoring_id="verify-lab",
         sequence=2,
@@ -74,7 +86,11 @@ def _parent_with_candidate(tmp_path):
     request = {
         "target": "app.example.test",
         "candidate_digest": staged["candidate_digest"],
-        "source_observation_ids": ["source-observation-a", "source-observation-b"],
+        "source_observation_ids": (
+            source_observation_ids
+            if source_observation_ids is not None
+            else [source_evidence_a.evidence_id, source_evidence_b.evidence_id]
+        ),
         "trigger": "material_conflict",
         "source_id": "resolver:independent-1",
         "vantage_id": "region:lab-a",
@@ -167,10 +183,13 @@ def test_verification_worker_persists_immutable_observation_and_returns_unresolv
         == task["request"]["candidate_digest"]
     )
     assert observation["observation"]["context"]["worker_id"] == "verifier-a"
-    assert observation["observation"]["execution"]["source_observation_ids"] == [
-        "source-observation-a",
-        "source-observation-b",
-    ]
+    assert (
+        observation["observation"]["execution"]["source_observation_ids"]
+        == (task["request"]["source_observation_ids"])
+    )
+    assert [
+        item["id"] for item in observation["observation"]["source_evidence_refs"]
+    ] == task["request"]["source_observation_ids"]
     assert observation["observation"]["collection"]["complete"] is True
     assert result["result"]["evidence_digest"] == observation["evidence_digest"]
     assert (
@@ -215,6 +234,50 @@ def test_partial_verification_is_stored_but_never_confirmed(tmp_path):
         "dns_resolution_incomplete"
     ]
     assert parent["run_id"] == observation["parent_run_id"]
+
+
+def test_verification_worker_rejects_unlinked_source_ids_before_collection(
+    tmp_path,
+):
+    (
+        _,
+        _,
+        _,
+        _,
+        queue,
+        _,
+        _,
+        scope,
+    ) = _parent_with_candidate(
+        tmp_path, source_observation_ids=["ev:not-in-parent-candidate"]
+    )
+    collector_called = False
+
+    def forbidden_collector(**kwargs):
+        nonlocal collector_called
+        collector_called = True
+        raise AssertionError("collector must not run for unlinked evidence IDs")
+
+    result = run_next_verification_task(
+        queue=queue,
+        monitoring_id="verify-lab",
+        worker_id="verifier-a",
+        scope=scope,
+        now_epoch=1767225605,
+        clock=lambda: 0.0,
+        collector=forbidden_collector,
+        pace=lambda: None,
+    )
+
+    assert result is not None
+    assert result["state"] == "completed"
+    assert result["result"]["status"] == "unresolved"
+    assert result["result"]["rationale_code"] == (
+        "verification_request_or_collection_invalid"
+    )
+    assert result["result"]["error_type"] == "ValueError"
+    assert collector_called is False
+    assert queue.list_observations(result["parent_run_id"]) == []
 
 
 def test_verification_worker_rejects_candidate_digest_mismatch_before_collection(

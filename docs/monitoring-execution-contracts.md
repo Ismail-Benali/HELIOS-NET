@@ -406,7 +406,7 @@ No recurring scheduler or live network execution is enabled by this change.
   over OS `getaddrinfo(AF_UNSPEC)` without a portable hard timeout. It is no
   longer the standard campaign asset-runner default.
 - PR #163 is merged as `f87e8c07831206fa8502f75414723b869b99779b`. The
-  one-shot child executor loads the exact staged parent candidate under the
+  one-shot child executor loads the parent baseline and staged candidate snapshots under the
   child lease, validates its digest and scope, rechecks both leases at
   collection boundaries, persists immutable child observations with provenance,
   and returns `UNRESOLVED`. It does not automatically enqueue tasks or
@@ -566,3 +566,29 @@ evidence adjudication, or source-reference lineage validation. No recurring
 scheduler or live continuous collection is enabled. No RiskScorer,
 TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation
 algorithm changed.
+
+
+## Source evidence lineage — implementation pending CI (2026-12-17)
+
+Verification requests must identify source observations that are present in the
+exact staged parent candidate, not arbitrary caller-supplied strings.
+
+The implementation branch `fix/verification-source-evidence-lineage` adds a
+shared validation boundary that:
+- walks evidence records attached to parent baseline and candidate snapshot graph assets and
+  relationships;
+- recomputes each evidence ID from the canonical source, observation time,
+  reference, and attributes using the existing `Evidence.evidence_id`
+  contract, rejecting malformed or forged IDs;
+- rejects missing, duplicate, malformed, or unlinked source IDs before parent
+  task enqueue and repeats the check in the child executor before collection;
+- persists the matched original evidence ID, source, timestamp, reference, and
+  graph subject occurrences with the immutable child observation;
+- rechecks the stored lineage during parent-owned summary generation against
+  the same baseline/candidate snapshot pair.
+
+This is provenance validation only. It does not infer source independence
+from labels, compare evidence, resolve conflicts, or promote child outcomes:
+all child outcomes remain `UNRESOLVED`. The change does not alter scoring,
+graph, anomaly, ranking, or evidence-correlation algorithms, and does not
+enable recurring scheduling. Merge remains gated on exact-head CI.

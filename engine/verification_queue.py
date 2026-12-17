@@ -700,6 +700,7 @@ class VerificationQueue:
                             "scope_fingerprint": payload.get("scope_fingerprint"),
                             "context": payload.get("context"),
                             "execution": payload.get("execution"),
+                            "source_evidence_refs": payload.get("source_evidence_refs"),
                             "collection": payload.get("collection"),
                             "evidence": payload.get("evidence"),
                         },
