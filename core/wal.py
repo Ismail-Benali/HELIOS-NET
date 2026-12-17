@@ -352,6 +352,11 @@ class TransactionalWAL:
                 self._lsn = max(r.get("lsn", 0) for r in records)
 
     def begin(self) -> None:
+        self.replay()
+        if self._incomplete_transaction:
+            raise WALIntegrityError(
+                "WAL ends with an uncommitted transaction; refusing new transactions"
+            )
         with self._lock:
             if self._active_txn:
                 raise RuntimeError("a WAL transaction is already active")
