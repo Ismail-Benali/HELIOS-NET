@@ -680,3 +680,40 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - The report contains line-level code references, severity, impact, test gaps, and a staged remediation/migration plan. This is static inspection only; no cryptanalysis, Windows ACL experiment, crash injection, or concurrency stress test was run.
 - Production gate: do not enable recurring monitoring or treat the WAL as production-ready until fail-closed integrity handling, torn-tail/transaction recovery, key durability/ACLs, and cross-process serialization are addressed. A versioned standard-AEAD format and offline v1/v2/v3 migration tool are required before changing the existing on-disk format.
 - Next: implement immediate fail-closed hardening and recovery tests in a separate code PR; keep format migration separate and versioned. No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithm changed.
+
+
+
+### 2026-12-17 — WAL fail-closed integrity hardening (PR #173 in review)
+
+- PR #172 (static WAL cryptographic/recovery review) merged into master as
+  `5cb333dec34bcac627ee8196238ea1edaa36e805`. Its exact head
+  `df9b380a1475604529a22d0fe060da9bdc631893` passed Build Pipeline
+  (run 860, `50139653796`), Coverage (run 516, `50139653450`), Security
+  (run 528, `50139653422`), Lint (run 780, `50139653397`), and Docker
+  (run 608, `50139653388`).
+- Opened PR #173 on `fix/wal-fail-closed-integrity` for immediate integrity
+  hardening only. It introduces `WALIntegrityError`; replay now raises on
+  authentication failure, malformed/partial v3 headers, truncated frame
+  headers or payloads, invalid frame lengths, and authenticated invalid JSON.
+  It no longer returns a silently partial/empty log for these failures.
+- Append and transaction commit revalidate the existing log before writing,
+  so a damaged tail is not extended. The write path now enforces the same
+  64 MiB frame ceiling used by replay. LSN assignment occurs only after a
+  record is accepted into the transaction buffer or written.
+- Tests now use the same WAL path for wrong-key validation, require tampering
+  to raise, cover a tampered middle record, truncated tail/append refusal,
+  partial v3 header, and oversized write rejection. Removed the tautological
+  `or True` assertion and replaced it with a check that the actual master key
+  bytes do not appear in the log.
+- This PR does not truncate or repair damaged tails; it refuses replay/write
+  and preserves the bytes for operator-led recovery. It does not add durable
+  transaction commit markers, inter-process writer locking, key-file
+  provisioning/DACL changes, or a new encryption format. These remain separate
+  high-priority work and production gates.
+- No v1/v2/v3 record layout was changed; no automatic migration or rewrite is
+  performed. No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or
+  evidence-correlation algorithm changed. Recurring monitoring remains disabled.
+- Validation status: CI must pass on the exact latest PR #173 head before
+  merge. Do not claim WAL production readiness while transaction atomicity,
+  cross-process serialization, key lifecycle/ACLs, and versioned AEAD
+  migration remain unresolved.
