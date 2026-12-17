@@ -208,7 +208,7 @@ algorithm changes are authorized by this documentation update.
 
 - PR #165 integrated explicit parent-owned verification requests and summaries. Parent commits remain blocked while child tasks are queued/running; complete and partial observations remain UNRESOLVED pending a future approved adjudication policy.
 - PR #166 synchronized the handoff and roadmap with that integration.
-- PR #167 adds a global pending-task ceiling (500), a shared four-worker active-lease ceiling, one active child lease per worker identity, and cross-monitor retirement of tasks whose parent is no longer active.
-- PR #167 also adds operator-invoked terminal-observation retention: dry-run by default, bounded batches, and no automatic scheduler. CPU/RSS controls, request-rate budgets, credential lifecycle, end-to-end report validation, and independent WAL cryptographic review remain open.
-- PR #167 is still under CI validation on its latest head; do not treat this checkpoint as merged or production-ready until the exact-head workflows pass and the PR is merged.
+- PR #168 adds a global pending-task ceiling (500), a shared four-worker active-lease ceiling, one active child lease per worker identity, and cross-monitor retirement of tasks whose parent is no longer active.
+- PR #168 also adds operator-invoked terminal-observation retention: dry-run by default, bounded batches, and no automatic scheduler. CPU/RSS controls, request-rate budgets, credential lifecycle, end-to-end report validation, and independent WAL cryptographic review remain open.
+- PR #168 is still under CI validation on its latest head; do not treat this checkpoint as merged or production-ready until the exact-head workflows pass and the PR is merged.
 - No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithms changed. Recurring scheduling remains disabled.
