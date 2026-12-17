@@ -9,8 +9,8 @@ from engine.graph.model import Evidence, TypedAssetGraph
 from engine.monitoring import build_snapshot, compare_snapshots
 from engine.monitoring_runs import MonitoringRunQueue
 from engine.monitoring_store import MonitoringStore
-from engine.verification_queue import VerificationQueue
 from engine.monitoring_worker import run_next_monitoring_cycle
+from engine.verification_queue import VerificationQueue
 
 
 def _scope() -> ScopeEnforcer:
