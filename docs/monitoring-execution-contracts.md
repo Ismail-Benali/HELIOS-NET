@@ -536,7 +536,7 @@ The parent-owned orchestration and one-shot independent executor described above
 
 The global task/worker limits do not impose CPU/RSS limits, per-host request-rate budgets, or credential lifecycle controls. Those remain deployment/operator responsibilities and are not implied by this queue change. Observation retention is a deliberate data-lifecycle operation; operators must review the dry-run count and preserve any evidence required by their retention policy before applying deletion.
 
-This governance increment is delivered via the replacement branch feat/verification-resource-governance-rebased (PR #168's original branch conflicted with the master documentation synchronization and never ran CI on its final head; it was closed as superseded). It remains a draft until the latest head passes the full Linux/Windows build-and-test/native-wheel pipeline, strict typing, lint, security, coverage, and Docker workflows. No scoring, graph, anomaly, ranking, or evidence-correlation algorithm is changed.
+This governance increment was delivered via replacement PR #169 after the original PR #168 branch conflicted with the master documentation synchronization and had no CI on its final head. PR #169 is merged to master as 5918c7fd8f6bbd793c6a591fed8717c41f275382 after all five exact-head workflows passed. Remaining resource work is deployment CPU/RSS enforcement, per-host request-rate budgets, and credential lifecycle. No scoring, graph, anomaly, ranking, or evidence-correlation algorithm is changed.
 
 
 ## Resource governance — merged 2026-12-17 (PR #169)
