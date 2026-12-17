@@ -261,10 +261,10 @@ scoring, graph, anomaly, ranking, or evidence-correlation algorithms changed.
 
 **In progress — exact-head CI pending.** Branch
 `fix/verification-source-evidence-lineage` validates requested source
-observation IDs against the immutable parent candidate's graph evidence.
+observation IDs against the immutable parent baseline and candidate graph evidence.
 Evidence IDs are recomputed from their canonical content; references are
 checked before enqueue, again before child collection, and during parent
-summary generation. Child observations retain the matched original evidence
+summary generation across the baseline/candidate pair. Child observations retain the matched original evidence
 IDs and graph occurrences. This is provenance validation, not evidence
 adjudication or source-independence inference.
 
