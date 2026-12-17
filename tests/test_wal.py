@@ -301,7 +301,6 @@ def test_a_legacy_v2_log_stays_readable(tmp_path):
     assert b"HWL2" in wal_path.read_bytes()
 
 
-
 def test_a_bad_middle_record_does_not_return_a_partial_log(tmp_path):
     wal_path = tmp_path / "middle-tamper.wal"
     wal = TransactionalWAL(wal_path)
@@ -312,7 +311,9 @@ def test_a_bad_middle_record_does_not_return_a_partial_log(tmp_path):
 
     data = bytearray(wal_path.read_bytes())
     first_frame_offset = 20
-    first_length = struct.unpack("!I", data[first_frame_offset:first_frame_offset + 4])[0]
+    first_length = struct.unpack(
+        "!I", data[first_frame_offset : first_frame_offset + 4]
+    )[0]
     assert first_length > 48
     data[first_frame_offset + 4 + 48] ^= 0x01
     wal_path.write_bytes(data)
@@ -341,7 +342,7 @@ def test_a_truncated_tail_blocks_replay_and_future_append(tmp_path):
 
 def test_a_partial_v3_header_is_rejected(tmp_path):
     wal_path = tmp_path / "partial-header.wal"
-    wal_path.write_bytes(b"HWL3" + b"\\x00" * 7)
+    wal_path.write_bytes(b"HWL3" + b"\x00" * 7)
 
     with pytest.raises(WALIntegrityError, match="truncated WAL v3 header"):
         TransactionalWAL(wal_path)
