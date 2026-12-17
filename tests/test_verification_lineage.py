@@ -89,7 +89,7 @@ def test_unlinked_source_id_is_rejected():
         reference="fixture:observation-1",
     )
 
-    with pytest.raises(ValueError, match="not present in the parent candidate"):
+    with pytest.raises(ValueError, match="not present in parent baseline/candidate"):
         validate_source_observation_ids(
             _snapshot(evidence), ["ev:not-in-parent-candidate"]
         )
