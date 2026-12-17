@@ -209,7 +209,7 @@ def test_parent_worker_executes_explicit_child_verification_before_commit(tmp_pa
     assert observation["worker_id"] == "verifier-child-a"
     assert observation["source_observation_ids"] == [source_evidence.evidence_id]
     assert observation["source_evidence_refs"][0]["id"] == source_evidence.evidence_id
-    assert observation["source_evidence_refs"][0]["asset_ids"]
+    assert observation["source_evidence_refs"][0]["occurrences"][0]["asset_ids"]
     assert observation["complete"] is True
     assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 2
 
