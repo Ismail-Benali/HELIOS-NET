@@ -486,3 +486,17 @@ PR #163 merged after its final Build Pipeline (Linux/Windows and native
 wheels), Coverage, Lint, Security, and Docker workflows all passed on the exact
 head `0953bf76c27d1b9efe774c1864fd494f630cb70d`. No recurring scheduler or
 live verification mode is enabled by this executor.
+
+
+## Resource governance implementation — PR #167
+
+The parent-owned orchestration and one-shot independent executor described above are now integrated (PRs #163 and #165). PR #167 adds shared-database resource governance:
+
+- At most 500 queued/running verification tasks globally, in addition to the existing per-monitoring ceiling.
+- At most four unexpired child leases across the shared SQLite database, and at most one active child lease per worker identity.
+- Before global capacity is counted or a child is claimed, queued/running tasks whose parent is terminal, whose current monitoring lease is missing/expired/replaced, or whose staged candidate is committed are retired across all monitorings. This prevents orphan tasks from another monitoring from consuming global capacity.
+- Terminal observation retention is an explicit operator call. It is read-only by default (dry_run=True) and deletes no more than the requested batch (default 1,000; maximum 10,000) from observations whose parent and child tasks are terminal. No scheduled or automatic pruning is enabled.
+
+The global task/worker limits do not impose CPU/RSS limits, per-host request-rate budgets, or credential lifecycle controls. Those remain deployment/operator responsibilities and are not implied by this queue change. Observation retention is a deliberate data-lifecycle operation; operators must review the dry-run count and preserve any evidence required by their retention policy before applying deletion.
+
+PR #167 remains a draft until the latest head passes the full Linux/Windows build-and-test/native-wheel pipeline, strict typing, lint, security, coverage, and Docker workflows. No scoring, graph, anomaly, ranking, or evidence-correlation algorithm is changed.
