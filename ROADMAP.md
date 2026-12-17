@@ -51,7 +51,7 @@ business logic or bypass scope enforcement.
 
 | Priority | Work | State | Completion evidence |
 |---|---|---|---|
-| P2 | WAL cryptographic review | **Static review complete — remediation required before production use** | `docs/WAL-CRYPTOGRAPHIC-REVIEW.md` records high-severity integrity/recovery, key provisioning, transaction atomicity, and cross-process writer findings. Implement fail-closed recovery and secure key provisioning first; plan a versioned standard-AEAD migration with transaction framing and an offline v1/v2/v3 migration tool. Do not modify existing records in place. |
+| P2 | WAL cryptographic review | **Static review complete; fail-closed hardening in review** | PR #172 records the static findings. PR #173 makes wrong-key/authentication failures, malformed headers, truncated frames, invalid payloads, and oversized writes fail closed; fixes the wrong-key and tautological tests. Transaction commit framing, cross-process writer locking, secure Windows DACL provisioning, durable key creation, and versioned AEAD migration remain open production gates. Existing v1/v2/v3 records are not rewritten. |
 | P2 | Resource governance | **Partially implemented — PR #169 merged** | Shared SQLite global pending cap (500), four active child leases, one lease per worker, cross-monitor orphan retirement, and bounded dry-run-first terminal-observation retention are implemented. Deployment CPU/RSS limits, per-host request-rate budgets, credential lifecycle, and broader cancellation/resource measurements remain open. Recurring monitoring remains disabled. |
 
 ## P3 — Continuous asset monitoring
