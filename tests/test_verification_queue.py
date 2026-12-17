@@ -138,12 +138,15 @@ def test_per_monitoring_capacity_retires_inactive_parent_tasks_first(tmp_path):
         {"target": "app.example.test"},
         now_epoch=1767225605,
     )
-    assert parent_queue.claim_next(
-        "verify-lab",
-        "parent-worker",
-        lease["lease_token"],
-        now_epoch=1767225606,
-    ) is not None
+    assert (
+        parent_queue.claim_next(
+            "verify-lab",
+            "parent-worker",
+            lease["lease_token"],
+            now_epoch=1767225606,
+        )
+        is not None
+    )
 
     accepted = _enqueue(
         queue,
