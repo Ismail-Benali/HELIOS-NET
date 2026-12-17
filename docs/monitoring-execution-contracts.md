@@ -566,3 +566,29 @@ evidence adjudication, or source-reference lineage validation. No recurring
 scheduler or live continuous collection is enabled. No RiskScorer,
 TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation
 algorithm changed.
+
+
+## Source evidence lineage — implementation pending CI (2026-12-17)
+
+Verification requests must identify source observations that are present in the
+exact staged parent candidate, not arbitrary caller-supplied strings.
+
+The implementation branch `fix/verification-source-evidence-lineage` adds a
+shared validation boundary that:
+- walks evidence records attached to parent snapshot graph assets and
+  relationships;
+- recomputes each evidence ID from the canonical source, observation time,
+  reference, and attributes using the existing `Evidence.evidence_id`
+  contract, rejecting malformed or forged IDs;
+- rejects missing, duplicate, malformed, or unlinked source IDs before parent
+  task enqueue and repeats the check in the child executor before collection;
+- persists the matched original evidence ID, source, timestamp, reference, and
+  graph subject occurrences with the immutable child observation;
+- rechecks the stored lineage during parent-owned summary generation against
+  the same staged parent snapshot.
+
+This is provenance validation only. It does not infer source independence
+from labels, compare evidence, resolve conflicts, or promote child outcomes:
+all child outcomes remain `UNRESOLVED`. The change does not alter scoring,
+graph, anomaly, ranking, or evidence-correlation algorithms, and does not
+enable recurring scheduling. Merge remains gated on exact-head CI.
