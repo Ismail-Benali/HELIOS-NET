@@ -650,7 +650,7 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 ### 2026-12-17 — source evidence lineage validation (implementation branch)
 
 - Started branch `fix/verification-source-evidence-lineage` from the post-PR-169 master state.
-- Added `engine/verification_lineage.py` to resolve every requested source observation ID to an evidence record actually present in the exact staged parent snapshot graph. Evidence IDs are recomputed from source, timestamp, reference, and attributes using the existing `Evidence.evidence_id` contract; malformed or forged records fail closed.
+- Added `engine/verification_lineage.py` to resolve every requested source observation ID to an evidence record actually present in the parent baseline and staged candidate snapshot graphs. Evidence IDs are recomputed from source, timestamp, reference, and attributes using the existing `Evidence.evidence_id` contract; malformed or forged records fail closed.
 - Parent orchestration validates source IDs against the staged candidate before enqueuing child tasks. The one-shot child executor repeats the validation after loading and checking the immutable candidate and before invoking the collector.
 - Child observation documents now persist compact source-evidence lineage: original evidence ID, source, timestamp, reference, and graph asset/relationship occurrences. Parent summary generation revalidates these references against the same staged snapshot and rejects missing or altered lineage.
 - No source independence is inferred from source/vantage labels. No conflict adjudication or status promotion is introduced; child results remain `UNRESOLVED`.
