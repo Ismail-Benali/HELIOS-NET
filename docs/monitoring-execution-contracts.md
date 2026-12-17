@@ -1,6 +1,6 @@
 # Monitoring Execution Contracts: DNS, Dual Stack, and Conditional Verification
 
-**Status (2026-12-16):** DNS/dual-stack transport, the one-shot authorized collector path, and the bounded SQLite child-task queue are merged (PRs #149, #148, and #157 respectively). The child queue is implemented infrastructure only: independent network execution, immutable child-evidence persistence, evidence comparison, parent-owned aggregation, recurring scheduling, and full resource governance remain incomplete.  
+**Status (verified 2026-12-17):** DNS/dual-stack transport, the one-shot authorized collector, parent-owned verification orchestration, and shared-database verification backpressure/retention are merged (PRs #149, #148, #163, #165, and #169). Child execution remains bounded and one-shot; recurring scheduling, evidence adjudication, CPU/RSS and request-rate budgets, credential lifecycle, source-reference lineage validation, and broader end-to-end/report validation remain incomplete.  
 **Parent work:** Issue #111  
 **Branch:** `feat/dual-stack-verification-contracts`  
 **Base:** `master`
@@ -126,8 +126,8 @@ operation to receive the same mid-collection stop guarantee.
 3. **Done for the monitoring path:** extend the existing resolver with a cancellable async transport, per-host deadline, and one collection-wide deadline spanning all seeds, DNS/retries, pacing, and HTTP probes. The worker clamps the budget to the remaining lease minus a five-second commit reserve. The legacy list-returning `resolve()` API also delegates to this bounded transport; use `resolve_typed()` when outcome distinctions and provenance are required.
 4. **Done as contracts only:** add conditional verification parent/child execution contracts and immutable evidence linkage. Scheduling, evidence comparison, and parent aggregation remain open.
 5. **Done for the one-shot worker:** derive fresh lease time from an injected monotonic clock, check it at collector pacing boundaries, and revalidate at every durable queue/commit boundary. No automatic lease renewal is enabled.
-6. **Open:** add bounded concurrency/resource limits and benchmark the existing C engine boundary before moving any responsibility into C.
-7. **Open:** run the full CI matrix and compare resource/performance measurements against the same baseline.
+6. **Partially done (PR #169):** shared SQLite global pending/active-worker caps, cross-monitor orphan retirement, and bounded dry-run-first terminal-observation retention are implemented. Deployment CPU/RSS limits, per-host request-rate budgets, credential lifecycle, and measurement of the existing C engine boundary remain open.
+7. **Done for PR #169 integration:** the exact final head passed Build Pipeline (Linux/Windows and native wheels), Coverage, Lint, Security, and Docker. Continue reproducible resource/performance measurements against the same baseline before expanding worker counts.
 
 ## Required safety invariants
 
@@ -537,3 +537,32 @@ The parent-owned orchestration and one-shot independent executor described above
 The global task/worker limits do not impose CPU/RSS limits, per-host request-rate budgets, or credential lifecycle controls. Those remain deployment/operator responsibilities and are not implied by this queue change. Observation retention is a deliberate data-lifecycle operation; operators must review the dry-run count and preserve any evidence required by their retention policy before applying deletion.
 
 This governance increment is delivered via the replacement branch feat/verification-resource-governance-rebased (PR #168's original branch conflicted with the master documentation synchronization and never ran CI on its final head; it was closed as superseded). It remains a draft until the latest head passes the full Linux/Windows build-and-test/native-wheel pipeline, strict typing, lint, security, coverage, and Docker workflows. No scoring, graph, anomaly, ranking, or evidence-correlation algorithm is changed.
+
+
+## Resource governance — merged 2026-12-17 (PR #169)
+
+The shared-database resource-governance increment is merged to `master` as
+`5918c7fd8f6bbd793c6a591fed8717c41f275382`. PR #169's exact head
+`f337cdc97f05cc6184e3081bb37de67bd1c418fe` passed all five CI workflows:
+Build Pipeline (Linux/Windows and native wheels), Coverage, Lint, Security,
+and Docker. Optional code-signing, release-image publishing, benchmark, and
+some platform-specific steps were skipped by workflow conditions.
+
+Implemented boundaries:
+- 500 queued/running verification tasks globally by default, in addition to
+  the per-monitoring limit.
+- Four unexpired child leases across the shared SQLite database.
+- One active child lease per worker identity.
+- Cross-monitor retirement of queued/running tasks whose parent is terminal,
+  no longer owns a valid monitoring lease, or has a committed staged candidate,
+  before enqueue capacity accounting and before child claim accounting.
+- Operator-invoked terminal-observation retention, read-only by default,
+  bounded to 1,000 rows per call by default and 10,000 maximum, and limited to
+  observations whose parent and child are terminal.
+
+Not implemented by this increment: deployment CPU/RSS enforcement,
+per-host request-rate budgets, credential lifecycle, automatic scheduling,
+evidence adjudication, or source-reference lineage validation. No recurring
+scheduler or live continuous collection is enabled. No RiskScorer,
+TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation
+algorithm changed.
