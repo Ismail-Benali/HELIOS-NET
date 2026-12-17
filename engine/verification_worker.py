@@ -19,6 +19,7 @@ import core.scope as core_scope
 import engine.monitoring as monitoring
 from engine.monitoring_collector import collect_authorized_assets
 from engine.monitoring_store import _canonical_json
+from engine.verification_lineage import validate_source_observation_ids
 from engine.verification_contracts import (
     EvidenceObservation,
     ObservationContext,
@@ -255,6 +256,7 @@ def run_next_verification_task(
                 "verification target or scope differs from parent candidate"
             )
         scope.check(target)
+        source_evidence_refs = validate_source_observation_ids(snapshot, source_ids)
 
         max_hosts = _bounded_int(request, "max_hosts", 10, 1, 20)
         max_requests = _bounded_int(request, "max_requests", 40, 1, 100)
@@ -364,6 +366,7 @@ def run_next_verification_task(
             "attempt_id": attempt_id,
             "execution": asdict(execution),
             "context": asdict(context),
+            "source_evidence_refs": source_evidence_refs,
             "collection": collection_document,
         }
         evidence_digest = hashlib.sha256(
@@ -433,6 +436,7 @@ def summarize_parent_verification(
     parent_run_id: str,
     candidate_digest: str,
     scope_fingerprint: str,
+    parent_snapshot: dict[str, Any],
 ) -> dict[str, Any]:
     """Build a parent-owned, non-adjudicating summary of child task outcomes.
 
@@ -475,6 +479,18 @@ def summarize_parent_verification(
         observation_evidence = document.get("evidence")
         if not isinstance(observation_evidence, dict):
             raise ValueError("child observation is missing its evidence contract")
+        expected_source_ids = _source_ids(matched_task["request"])
+        expected_source_refs = validate_source_observation_ids(
+            parent_snapshot, expected_source_ids
+        )
+        if (
+            tuple(execution.get("source_observation_ids", ()))
+            != expected_source_ids
+            or document.get("source_evidence_refs") != expected_source_refs
+        ):
+            raise ValueError(
+                "child source evidence lineage differs from the parent candidate"
+            )
         observation_summaries.append(
             {
                 "observation_id": stored["observation_id"],
@@ -489,6 +505,7 @@ def summarize_parent_verification(
                 "method": context.get("method"),
                 "address_family": context.get("address_family"),
                 "source_observation_ids": execution.get("source_observation_ids", []),
+                "source_evidence_refs": expected_source_refs,
                 "complete": collection.get("complete") is True,
                 "completeness": collection.get("completeness", "partial"),
                 "termination_reasons": collection.get("termination_reasons", []),
