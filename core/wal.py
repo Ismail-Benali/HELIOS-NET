@@ -75,6 +75,7 @@ class TransactionalWAL:
         self._active_txn = False
         self._txn_buffer: list[bytes] = []
         self._txn_id: str | None = None
+        self._incomplete_transaction = False
         self._lock = threading.Lock()
         self._init_lsn()
 
@@ -362,6 +363,10 @@ class TransactionalWAL:
         # Revalidate the on-disk prefix before every append. A damaged log is
         # never treated as empty or extended.
         self.replay()
+        if self._incomplete_transaction:
+            raise WALIntegrityError(
+                "WAL ends with an uncommitted transaction; refusing further writes"
+            )
         with self._lock:
             next_lsn = self._lsn + 1
             payload = {"lsn": next_lsn, "op": op, "data": data}
@@ -392,6 +397,10 @@ class TransactionalWAL:
         # Revalidate before writing. Data frames are made durable before the
         # commit marker, so a crash cannot expose a transaction prefix as committed.
         self.replay()
+        if self._incomplete_transaction:
+            raise WALIntegrityError(
+                "WAL ends with an uncommitted transaction; refusing further writes"
+            )
         with self._lock:
             if not self._active_txn:
                 return
@@ -445,6 +454,7 @@ class TransactionalWAL:
 
         valid_records: list[dict[str, Any]] = []
         pending_transaction: dict[str, Any] | None = None
+        self._incomplete_transaction = False
         with self._lock, self.path.open("rb") as fh:
             head = fh.read(_V3_HEADER_LEN)
             if head.startswith(_MAGIC_V3):
@@ -536,4 +546,5 @@ class TransactionalWAL:
                     pending_transaction = None
                 else:
                     raise WALIntegrityError("unknown WAL transaction marker")
+            self._incomplete_transaction = pending_transaction is not None
         return valid_records
