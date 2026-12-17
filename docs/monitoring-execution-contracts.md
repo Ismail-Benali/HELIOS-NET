@@ -488,9 +488,9 @@ head `0953bf76c27d1b9efe774c1864fd494f630cb70d`. No recurring scheduler or
 live verification mode is enabled by this executor.
 
 
-## Resource governance implementation — PR #167
+## Resource governance implementation — PR #168
 
-The parent-owned orchestration and one-shot independent executor described above are now integrated (PRs #163 and #165). PR #167 adds shared-database resource governance:
+The parent-owned orchestration and one-shot independent executor described above are now integrated (PRs #163 and #165). PR #168 adds shared-database resource governance:
 
 - At most 500 queued/running verification tasks globally, in addition to the existing per-monitoring ceiling.
 - At most four unexpired child leases across the shared SQLite database, and at most one active child lease per worker identity.
@@ -499,4 +499,4 @@ The parent-owned orchestration and one-shot independent executor described above
 
 The global task/worker limits do not impose CPU/RSS limits, per-host request-rate budgets, or credential lifecycle controls. Those remain deployment/operator responsibilities and are not implied by this queue change. Observation retention is a deliberate data-lifecycle operation; operators must review the dry-run count and preserve any evidence required by their retention policy before applying deletion.
 
-PR #167 remains a draft until the latest head passes the full Linux/Windows build-and-test/native-wheel pipeline, strict typing, lint, security, coverage, and Docker workflows. No scoring, graph, anomaly, ranking, or evidence-correlation algorithm is changed.
+PR #168 remains a draft until the latest head passes the full Linux/Windows build-and-test/native-wheel pipeline, strict typing, lint, security, coverage, and Docker workflows. No scoring, graph, anomaly, ranking, or evidence-correlation algorithm is changed.
