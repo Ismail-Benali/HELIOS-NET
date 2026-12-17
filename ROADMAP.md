@@ -251,24 +251,30 @@ Optional signing, release-image publishing, benchmark, and conditional
 platform-specific steps were skipped, not passed.
 
 Still open: deployment CPU/RSS limits, per-host request-rate budgets,
-credential lifecycle, source-reference lineage validation, broader
+credential lifecycle, broader
 end-to-end/report/reference-dataset scenarios, and independent WAL
 cryptographic review. Recurring scheduling remains disabled. No protected
 scoring, graph, anomaly, ranking, or evidence-correlation algorithms changed.
 
 
-## Source evidence lineage checkpoint — implementation branch (2026-12-17)
+## Source evidence lineage — merged (PR #170)
 
-**In progress — exact-head CI pending.** Branch
-`fix/verification-source-evidence-lineage` validates requested source
-observation IDs against the immutable parent baseline and candidate graph evidence.
-Evidence IDs are recomputed from their canonical content; references are
-checked before enqueue, again before child collection, and during parent
-summary generation across the baseline/candidate pair. Child observations retain the matched original evidence
-IDs and graph occurrences. This is provenance validation, not evidence
-adjudication or source-independence inference.
+<badge color="success">Done</badge>
+
+Merged to `master` as
+`7ccb1bbbd4770c6e40e9ec4a03c5305fc413a562`. PR #170 exact head
+`c3d26660aa7b091f068530a17f226fd9c321a44c` passed Build Pipeline
+(Linux/Windows), Coverage (1,450 tests), Lint, Security, Docker, and SQLite
+Persistence Baseline.
+
+Source observation IDs are validated against evidence in the parent baseline
+and candidate graphs before enqueue, before child collection, and during
+parent summary generation. Evidence IDs are recomputed from their canonical
+content, and child observations retain source metadata and graph occurrences.
+This does not infer source independence or adjudicate conflicts; child results
+remain `UNRESOLVED`.
 
 Remaining work: broader end-to-end/report/reference-dataset scenarios,
-deployment CPU/RSS and per-host request-rate budgets, credential lifecycle,
-and independent WAL cryptographic review. Recurring scheduling remains
+deployment CPU/RSS limits, per-host request-rate budgets, credential lifecycle,
+and independent WAL cryptographic review. Recurring monitoring remains
 disabled; protected analysis algorithms remain unchanged.
