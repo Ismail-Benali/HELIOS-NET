@@ -63,9 +63,7 @@ def _parent_with_candidate(tmp_path, *, source_observation_ids=None):
         reference="fixture:source-b",
         attributes={"answer": "10.0.0.6"},
     )
-    candidate_graph.add_asset(
-        "host", "app.example.test", evidence=source_evidence_a
-    )
+    candidate_graph.add_asset("host", "app.example.test", evidence=source_evidence_a)
     candidate_graph.add_asset("ip", "10.0.0.5", evidence=source_evidence_b)
     candidate = build_snapshot(
         monitoring_id="verify-lab",
@@ -185,8 +183,9 @@ def test_verification_worker_persists_immutable_observation_and_returns_unresolv
         == task["request"]["candidate_digest"]
     )
     assert observation["observation"]["context"]["worker_id"] == "verifier-a"
-    assert observation["observation"]["execution"]["source_observation_ids"] == (
-        task["request"]["source_observation_ids"]
+    assert (
+        observation["observation"]["execution"]["source_observation_ids"]
+        == (task["request"]["source_observation_ids"])
     )
     assert [
         item["id"] for item in observation["observation"]["source_evidence_refs"]
