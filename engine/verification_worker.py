@@ -19,13 +19,13 @@ import core.scope as core_scope
 import engine.monitoring as monitoring
 from engine.monitoring_collector import collect_authorized_assets
 from engine.monitoring_store import _canonical_json
-from engine.verification_lineage import validate_source_observation_ids
 from engine.verification_contracts import (
     EvidenceObservation,
     ObservationContext,
     VerificationExecution,
     VerificationResult,
 )
+from engine.verification_lineage import validate_source_observation_ids
 from engine.verification_queue import VerificationQueue
 
 
@@ -256,7 +256,16 @@ def run_next_verification_task(
                 "verification target or scope differs from parent candidate"
             )
         scope.check(target)
-        source_evidence_refs = validate_source_observation_ids(snapshot, source_ids)
+        checkpoint = queue.store.get_checkpoint(monitoring_id)
+        if checkpoint is None:
+            raise ValueError("parent monitoring baseline does not exist")
+        baseline_snapshot = queue.store.load_snapshot(
+            monitoring_id, int(checkpoint["last_sequence"])
+        )
+        monitoring.validate_snapshot(baseline_snapshot, scope=scope)
+        source_evidence_refs = validate_source_observation_ids(
+            [baseline_snapshot, snapshot], source_ids
+        )
 
         max_hosts = _bounded_int(request, "max_hosts", 10, 1, 20)
         max_requests = _bounded_int(request, "max_requests", 40, 1, 100)
@@ -436,7 +445,7 @@ def summarize_parent_verification(
     parent_run_id: str,
     candidate_digest: str,
     scope_fingerprint: str,
-    parent_snapshot: dict[str, Any],
+    parent_snapshots: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Build a parent-owned, non-adjudicating summary of child task outcomes.
 
@@ -481,7 +490,7 @@ def summarize_parent_verification(
             raise ValueError("child observation is missing its evidence contract")
         expected_source_ids = _source_ids(matched_task["request"])
         expected_source_refs = validate_source_observation_ids(
-            parent_snapshot, expected_source_ids
+            parent_snapshots, expected_source_ids
         )
         if (
             tuple(execution.get("source_observation_ids", ()))
