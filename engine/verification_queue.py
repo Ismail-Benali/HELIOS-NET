@@ -25,6 +25,7 @@ from engine.monitoring_store import (
 _MAX_REQUEST_BYTES = 65536
 _MAX_RESULT_BYTES = 65536
 _MAX_ATTEMPTS = 5
+_MAX_ACTIVE_CHILD_WORKERS = 4
 
 
 def _digest(value: str) -> str:
@@ -35,8 +36,11 @@ class VerificationQueue:
     """A bounded child-task queue with per-task leases and stale-worker fencing.
 
     The parent run must be actively claimed under its current monitoring lease
-    when a task is enqueued. Child claims then use independent random lease
-    tokens and monotonically increasing fencing generations.
+    when a task is enqueued. Child claims use independent random lease tokens
+    and monotonically increasing fencing generations. A SQLite transaction
+    enforces a global pending ceiling and at most four active child workers;
+    each worker may own only one live child lease. Observation retention is
+    operator-invoked and dry-run by default.
     """
 
     def __init__(
@@ -44,6 +48,7 @@ class VerificationQueue:
         store: MonitoringStore,
         *,
         max_pending_per_monitoring: int = 100,
+        max_pending_global: int = 500,
     ) -> None:
         if (
             isinstance(max_pending_per_monitoring, bool)
@@ -51,10 +56,17 @@ class VerificationQueue:
             or not 1 <= max_pending_per_monitoring <= 10000
         ):
             raise ValueError("max_pending_per_monitoring must be between 1 and 10000")
+        if (
+            isinstance(max_pending_global, bool)
+            or not isinstance(max_pending_global, int)
+            or not 1 <= max_pending_global <= 500
+        ):
+            raise ValueError("max_pending_global must be between 1 and 500")
         self.store = store
         # Ensure the parent run table exists before creating its foreign key.
         MonitoringRunQueue(store)
         self.max_pending_per_monitoring = max_pending_per_monitoring
+        self.max_pending_global = max_pending_global
         with self.store._session() as connection:
             connection.execute(
                 """
@@ -116,6 +128,37 @@ class VerificationQueue:
                 ON verification_observations(parent_run_id, created_at, observation_id)
                 """
             )
+
+    def _retire_inactive_parent_tasks(
+        self, connection: Any, now_text: str, now_epoch: int | float
+    ) -> int:
+        """Retire orphaned work across every monitoring before global accounting.
+
+        The global queue/worker limits span the shared database, so cleanup
+        must span it too; otherwise stale tasks from another monitoring can
+        consume global capacity indefinitely.
+        """
+        rows = connection.execute(
+            """
+            SELECT * FROM verification_tasks
+            WHERE state IN ('queued', 'running')
+            """
+        ).fetchall()
+        retired = 0
+        for row in rows:
+            if self._parent_is_active(connection, row, float(now_epoch)):
+                continue
+            cursor = connection.execute(
+                """
+                UPDATE verification_tasks
+                SET state = 'cancelled', updated_at = ?, lease_owner = NULL,
+                    lease_token_hash = NULL, lease_expires_at = NULL
+                WHERE task_id = ? AND state IN ('queued', 'running')
+                """,
+                (now_text, row["task_id"]),
+            )
+            retired += max(0, int(cursor.rowcount))
+        return retired
 
     def enqueue(
         self,
@@ -200,6 +243,9 @@ class VerificationQueue:
                         )
                     connection.commit()
                     return self._row_to_dict(existing)
+                self._retire_inactive_parent_tasks(
+                    connection, now_text, float(now_epoch)
+                )
                 count = connection.execute(
                     """
                     SELECT COUNT(*) AS count FROM verification_tasks
@@ -209,6 +255,14 @@ class VerificationQueue:
                 ).fetchone()["count"]
                 if count >= self.max_pending_per_monitoring:
                     raise OverflowError("verification queue is at capacity")
+                global_count = connection.execute(
+                    """
+                    SELECT COUNT(*) AS count FROM verification_tasks
+                    WHERE state IN ('queued', 'running')
+                    """
+                ).fetchone()["count"]
+                if global_count >= self.max_pending_global:
+                    raise OverflowError("global verification queue is at capacity")
                 task_id = uuid.uuid4().hex
                 connection.execute(
                     """
@@ -653,6 +707,86 @@ class VerificationQueue:
                 )
         return summaries
 
+    def prune_terminal_observations(
+        self,
+        *,
+        before_epoch: int | float,
+        dry_run: bool = True,
+        batch_size: int = 1000,
+    ) -> dict[str, Any]:
+        """Preview or prune a bounded batch of old, terminal observations.
+
+        The default is a read-only dry run. Applying retention is explicitly
+        operator-invoked and deletes at most batch_size rows per call.
+        """
+        if not isinstance(dry_run, bool):
+            raise TypeError("dry_run must be a boolean")
+        if (
+            isinstance(batch_size, bool)
+            or not isinstance(batch_size, int)
+            or not 1 <= batch_size <= 10000
+        ):
+            raise ValueError("batch_size must be between 1 and 10000")
+        cutoff = _timestamp(before_epoch)
+        with self.store._session() as connection:
+            if not dry_run:
+                connection.execute("BEGIN IMMEDIATE")
+            try:
+                count = connection.execute(
+                    """
+                    SELECT COUNT(*) AS count
+                    FROM verification_observations AS o
+                    JOIN monitoring_runs AS r
+                      ON r.run_id = o.parent_run_id
+                     AND r.monitoring_id = o.monitoring_id
+                    JOIN verification_tasks AS t
+                      ON t.task_id = o.task_id
+                    WHERE o.created_at < ?
+                      AND r.state IN ('succeeded', 'partial', 'failed', 'cancelled')
+                      AND t.state IN ('completed', 'failed', 'cancelled')
+                    """,
+                    (cutoff,),
+                ).fetchone()["count"]
+                deleted = 0
+                if not dry_run and count:
+                    cursor = connection.execute(
+                        """
+                        DELETE FROM verification_observations
+                        WHERE observation_id IN (
+                            SELECT o.observation_id
+                            FROM verification_observations AS o
+                            JOIN monitoring_runs AS r
+                              ON r.run_id = o.parent_run_id
+                             AND r.monitoring_id = o.monitoring_id
+                            JOIN verification_tasks AS t
+                              ON t.task_id = o.task_id
+                            WHERE o.created_at < ?
+                              AND r.state IN (
+                                  'succeeded', 'partial', 'failed', 'cancelled'
+                              )
+                              AND t.state IN ('completed', 'failed', 'cancelled')
+                            ORDER BY o.created_at, o.observation_id
+                            LIMIT ?
+                        )
+                        """,
+                        (cutoff, batch_size),
+                    )
+                    deleted = max(0, int(cursor.rowcount))
+                    connection.commit()
+                elif not dry_run:
+                    connection.commit()
+                return {
+                    "dry_run": dry_run,
+                    "eligible_observations": int(count),
+                    "deleted_observations": deleted,
+                    "batch_size": batch_size,
+                    "cutoff": cutoff,
+                }
+            except Exception:
+                if not dry_run:
+                    connection.rollback()
+                raise
+
     def claim_next(
         self,
         monitoring_id: str,
@@ -691,6 +825,11 @@ class VerificationQueue:
         with self.store._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
+                # Global accounting requires stale work from every monitoring
+                # to be retired, not only tasks in the requested monitoring.
+                self._retire_inactive_parent_tasks(
+                    connection, now_text, float(now_epoch)
+                )
                 # Terminal parents permanently retire their outstanding child
                 # work. The transaction serializes this with parent completion.
                 connection.execute(
@@ -700,13 +839,47 @@ class VerificationQueue:
                         lease_token_hash = NULL, lease_expires_at = NULL
                     WHERE monitoring_id = ? AND state IN ('queued', 'running')
                       AND parent_run_id IN (
-                          SELECT run_id FROM monitoring_runs
-                          WHERE monitoring_id = ?
-                            AND state IN ('succeeded', 'partial', 'failed', 'cancelled')
+                          SELECT r.run_id
+                          FROM monitoring_runs AS r
+                          LEFT JOIN monitoring_leases AS l
+                            ON l.monitoring_id = r.monitoring_id
+                          LEFT JOIN monitoring_run_candidates AS c
+                            ON c.run_id = r.run_id
+                           AND c.monitoring_id = r.monitoring_id
+                          WHERE r.monitoring_id = ?
+                            AND (
+                                r.state != 'running'
+                                OR c.committed = 1
+                                OR r.claimed_owner IS NULL
+                                OR r.claimed_owner != l.owner_id
+                                OR l.expires_at IS NULL
+                                OR l.expires_at <= ?
+                            )
                       )
                     """,
-                    (now_text, monitoring_id, monitoring_id),
+                    (now_text, monitoring_id, monitoring_id, float(now_epoch)),
                 )
+                stale_tasks = connection.execute(
+                    """
+                    SELECT * FROM verification_tasks
+                    WHERE monitoring_id = ? AND state IN ('queued', 'running')
+                    """,
+                    (monitoring_id,),
+                ).fetchall()
+                for stale_task in stale_tasks:
+                    if not self._parent_is_active(
+                        connection, stale_task, float(now_epoch)
+                    ):
+                        connection.execute(
+                            """
+                            UPDATE verification_tasks
+                            SET state = 'cancelled', updated_at = ?,
+                                lease_owner = NULL, lease_token_hash = NULL,
+                                lease_expires_at = NULL
+                            WHERE task_id = ? AND state IN ('queued', 'running')
+                            """,
+                            (now_text, stale_task["task_id"]),
+                        )
                 connection.execute(
                     """
                     UPDATE verification_tasks
@@ -751,7 +924,26 @@ class VerificationQueue:
                     ),
                     None,
                 )
-                if row is None:
+                active_count = connection.execute(
+                    """
+                    SELECT COUNT(*) AS count FROM verification_tasks
+                    WHERE state = 'running' AND lease_expires_at > ?
+                    """,
+                    (float(now_epoch),),
+                ).fetchone()["count"]
+                worker_active = connection.execute(
+                    """
+                    SELECT COUNT(*) AS count FROM verification_tasks
+                    WHERE state = 'running' AND lease_owner = ?
+                      AND lease_expires_at > ?
+                    """,
+                    (worker_id.strip(), float(now_epoch)),
+                ).fetchone()["count"]
+                if (
+                    row is None
+                    or active_count >= _MAX_ACTIVE_CHILD_WORKERS
+                    or worker_active > 0
+                ):
                     connection.commit()
                     return None
                 generation = int(row["fencing_generation"]) + 1

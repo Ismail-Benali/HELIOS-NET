@@ -525,3 +525,15 @@ Security, and the full Linux/Windows Build Pipeline all passed on head
 `69458ed0491e8fd6055ff452be177d0ab931d04a`. The Linux reliability benchmark
 and both platform pytest suites passed. No local tests were run in this
 environment.
+## Resource governance implementation — PR #168
+
+The parent-owned orchestration and one-shot independent executor described above are now integrated (PRs #163 and #165). PR #168 adds shared-database resource governance:
+
+- At most 500 queued/running verification tasks globally, in addition to the existing per-monitoring ceiling.
+- At most four unexpired child leases across the shared SQLite database, and at most one active child lease per worker identity.
+- Before global capacity is counted or a child is claimed, queued/running tasks whose parent is terminal, whose current monitoring lease is missing/expired/replaced, or whose staged candidate is committed are retired across all monitorings. This prevents orphan tasks from another monitoring from consuming global capacity.
+- Terminal observation retention is an explicit operator call. It is read-only by default (dry_run=True) and deletes no more than the requested batch (default 1,000; maximum 10,000) from observations whose parent and child tasks are terminal. No scheduled or automatic pruning is enabled.
+
+The global task/worker limits do not impose CPU/RSS limits, per-host request-rate budgets, or credential lifecycle controls. Those remain deployment/operator responsibilities and are not implied by this queue change. Observation retention is a deliberate data-lifecycle operation; operators must review the dry-run count and preserve any evidence required by their retention policy before applying deletion.
+
+This governance increment is delivered via the replacement branch feat/verification-resource-governance-rebased (PR #168's original branch conflicted with the master documentation synchronization and never ran CI on its final head; it was closed as superseded). It remains a draft until the latest head passes the full Linux/Windows build-and-test/native-wheel pipeline, strict typing, lint, security, coverage, and Docker workflows. No scoring, graph, anomaly, ranking, or evidence-correlation algorithm is changed.

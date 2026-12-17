@@ -223,3 +223,11 @@ algorithm changes are authorized by this documentation update.
   independent WAL cryptographic review remain open. Recurring scheduling stays
   disabled; no scoring, graph, anomaly, ranking, or correlation algorithms
   changed.
+## Resource governance checkpoint — 2026-12-16
+
+- PR #165 integrated explicit parent-owned verification requests and summaries. Parent commits remain blocked while child tasks are queued/running; complete and partial observations remain UNRESOLVED pending a future approved adjudication policy.
+- PR #166 synchronized the handoff and roadmap with that integration.
+- PR #168 adds a global pending-task ceiling (500), a shared four-worker active-lease ceiling, one active child lease per worker identity, and cross-monitor retirement of tasks whose parent is no longer active.
+- PR #168 also adds operator-invoked terminal-observation retention: dry-run by default, bounded batches, and no automatic scheduler. CPU/RSS controls, request-rate budgets, credential lifecycle, end-to-end report validation, and independent WAL cryptographic review remain open.
+- The increment is delivered via the replacement branch feat/verification-resource-governance-rebased: PR #168's original branch conflicted with the master documentation synchronization, had no CI on its final head, and was closed as superseded. Do not treat this checkpoint as merged or production-ready until the exact-head workflows pass on the replacement PR and it is merged.
+- No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithms changed. Recurring scheduling remains disabled.
