@@ -668,3 +668,15 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - The monitoring verification summary remains `UNRESOLVED`; report assembly does not adjudicate child observations or promote their status.
 - This is test-only coverage. No production code, RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithm changed. No recurring scheduler or live network execution was enabled.
 - Next: expand reference-dataset and failure/recovery scenarios, then complete the independent WAL cryptographic review. Deployment CPU/RSS limits, per-host request-rate budgets, and credential lifecycle remain open.
+
+
+### 2026-12-17 — WAL cryptographic/recovery static review completed
+
+- Added `docs/WAL-CRYPTOGRAPHIC-REVIEW.md` on branch `audit/wal-cryptographic-review`.
+- Static review covered `core/wal.py` and `tests/test_wal.py`; no WAL code or on-disk format was changed.
+- High-severity findings: replay silently skips authentication failures and can treat a wrong key as an empty log; truncated/corrupt tails are not repaired or quarantined before append; transaction batches have no durable commit marker; key-file creation is not securely/durably provisioned across POSIX and Windows; and there is no cross-process writer lock.
+- Medium findings: write path does not enforce the replay size limit; custom HMAC-counter/XOR encryption should be migrated to a standard AEAD; KDF parameters and key rotation metadata are not self-describing.
+- Test gaps include a wrong-key test that opens a different path, a tautological assertion, no partial-header/torn-tail/transaction-crash/concurrent-writer tests, and no Windows DACL validation.
+- The report contains line-level code references, severity, impact, test gaps, and a staged remediation/migration plan. This is static inspection only; no cryptanalysis, Windows ACL experiment, crash injection, or concurrency stress test was run.
+- Production gate: do not enable recurring monitoring or treat the WAL as production-ready until fail-closed integrity handling, torn-tail/transaction recovery, key durability/ACLs, and cross-process serialization are addressed. A versioned standard-AEAD format and offline v1/v2/v3 migration tool are required before changing the existing on-disk format.
+- Next: implement immediate fail-closed hardening and recovery tests in a separate code PR; keep format migration separate and versioned. No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithm changed.
