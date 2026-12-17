@@ -358,6 +358,9 @@ def run_next_monitoring_cycle(
                 raise ValueError(
                     "verification request target differs from staged parent target"
                 )
+            verification_worker.validate_source_observation_ids(
+                staged["snapshot"], child_request.get("source_observation_ids")
+            )
             child_request["candidate_digest"] = candidate_digest
             child_request["target"] = candidate_target
             if idempotency_key in idempotency_keys:
@@ -423,6 +426,7 @@ def run_next_monitoring_cycle(
             parent_run_id=run_id,
             candidate_digest=candidate_digest,
             scope_fingerprint=candidate_scope,
+            parent_snapshot=staged["snapshot"],
         )
         if verification_summary["pending_task_count"]:
             raise RuntimeError(
