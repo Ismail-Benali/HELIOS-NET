@@ -752,3 +752,13 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
   durability/Windows DACL validation, torn-tail recovery, and versioned AEAD
   migration remain open production gates. No protected analysis algorithm or
   recurring monitoring behavior changed.
+
+### 2026-12-17 — WAL transaction atomicity merged (PR #176)
+
+- PR #176 merged into `master` as `33e017f2743aea9dc66492505879d0c7aedaeb29` from exact head `bd2ae5a44e5911b3530897d3da8550003fd27c8c`.
+- All five required exact-head workflows passed: Build Pipeline run 873 (`50171808784`), Coverage run 529 (`50171808470`), Security run 541 (`50171809130`), Lint run 793 (`50171809312`), and Docker run 621 (`50171808440`). Windows and Ubuntu build/test jobs both completed successfully; CodeQL and Trivy reported no new alerts.
+- Transaction framing uses authenticated begin/record/commit envelopes within existing encrypted frames. Data frames are fsynced before a separate commit-marker fsync; replay exposes only committed transaction records and refuses writes after an incomplete transaction tail. Legacy unframed v1/v2/v3 records remain readable; no on-disk header migration was performed.
+- `AutonomousDaemon.run_mission_cycle()` now catches WAL begin failures inside the guarded cycle; a regression test covers the fail-closed boundary.
+- PR #174 was superseded and closed; PR #176 is the merged replacement based on the post-PR-175 master.
+- Next: implement cross-process WAL writer locking and LSN serialization around the complete validate/replay/allocate/write sequence, with multi-process contention/crash tests. Keep secure key provisioning/Windows DACL, operator recovery for incomplete tails, and versioned standard-AEAD migration as separate production gates.
+- No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithms changed. Recurring monitoring remains disabled.
