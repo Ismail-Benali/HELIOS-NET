@@ -101,6 +101,12 @@ def test_parent_worker_executes_explicit_child_verification_before_commit(tmp_pa
     store = MonitoringStore(tmp_path)
     baseline = _baseline(store)
     queue = MonitoringRunQueue(store)
+    source_evidence = Evidence(
+        source="fixture:parent-resolver",
+        observed_at="2026-01-01T00:00:03Z",
+        reference="fixture:parent-observation",
+        attributes={"answer": "10.0.0.5"},
+    )
     request = {
         "target": "app.example.test",
         "verification_worker_id": "verifier-child-a",
@@ -108,7 +114,7 @@ def test_parent_worker_executes_explicit_child_verification_before_commit(tmp_pa
             {
                 "idempotency_key": "verification:material-conflict:1",
                 "request": {
-                    "source_observation_ids": ["source-observation-a"],
+                    "source_observation_ids": [source_evidence.evidence_id],
                     "trigger": "material_conflict",
                     "source_id": "resolver:independent-a",
                     "vantage_id": "region:lab-a",
@@ -139,7 +145,7 @@ def test_parent_worker_executes_explicit_child_verification_before_commit(tmp_pa
     def parent_collector(*, scope, target, pace, **kwargs):
         pace()
         graph = TypedAssetGraph()
-        graph.add_asset("host", target)
+        graph.add_asset("host", target, evidence=source_evidence)
         graph.add_asset("ip", "10.0.0.5")
         return {
             "scope_fingerprint": baseline["scope_fingerprint"],
@@ -200,7 +206,9 @@ def test_parent_worker_executes_explicit_child_verification_before_commit(tmp_pa
     assert verification["source_independence"] == "not_inferred_from_labels"
     observation = verification["observations"][0]
     assert observation["worker_id"] == "verifier-child-a"
-    assert observation["source_observation_ids"] == ["source-observation-a"]
+    assert observation["source_observation_ids"] == [source_evidence.evidence_id]
+    assert observation["source_evidence_refs"][0]["id"] == source_evidence.evidence_id
+    assert observation["source_evidence_refs"][0]["asset_ids"]
     assert observation["complete"] is True
     assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 2
 
