@@ -19,6 +19,7 @@ import engine.monitoring_store as monitoring_store
 import engine.verification_queue as verification_queue
 import engine.verification_worker as verification_worker
 from engine.dns_resolution import DNSResolution
+from engine.verification_lineage import validate_source_observation_ids
 
 
 Collector = Callable[..., dict[str, Any]]
@@ -366,7 +367,7 @@ def run_next_monitoring_cycle(
                 raise ValueError(
                     "verification request target differs from staged parent target"
                 )
-            verification_worker.validate_source_observation_ids(
+            validate_source_observation_ids(
                 parent_snapshots, child_request.get("source_observation_ids")
             )
             child_request["candidate_digest"] = candidate_digest
