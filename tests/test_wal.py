@@ -310,12 +310,12 @@ def test_a_bad_middle_record_does_not_return_a_partial_log(tmp_path):
     wal.commit()
 
     data = bytearray(wal_path.read_bytes())
-    first_frame_offset = 20
-    first_length = struct.unpack(
-        "!I", data[first_frame_offset : first_frame_offset + 4]
-    )[0]
-    assert first_length > 48
-    data[first_frame_offset + 4 + 48] ^= 0x01
+    frame_offset = 20  # v3 file header
+    begin_length = struct.unpack("!I", data[frame_offset : frame_offset + 4])[0]
+    frame_offset += 4 + begin_length
+    first_record_length = struct.unpack("!I", data[frame_offset : frame_offset + 4])[0]
+    assert first_record_length > 48
+    data[frame_offset + 4 + 48] ^= 0x01
     wal_path.write_bytes(data)
 
     with pytest.raises(WALIntegrityError, match="authentication failed"):
@@ -356,3 +356,53 @@ def test_wal_write_enforces_the_replay_record_size_limit(tmp_path, monkeypatch):
 
     with pytest.raises(ValueError, match="maximum size"):
         wal.append("TOO_LARGE", {"payload": "x" * 256})
+
+
+def test_interrupted_transaction_is_not_exposed_or_appended(tmp_path, monkeypatch):
+    wal_path = tmp_path / "interrupted-transaction.wal"
+    wal = TransactionalWAL(wal_path)
+    wal.begin()
+    wal.append("STABLE", {"value": 1})
+    wal.commit()
+
+    wal.begin()
+    wal.append("UNCOMMITTED", {"value": 2})
+    write_disk = wal._write_disk
+    calls = 0
+
+    def fail_before_commit_marker(items):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("simulated crash before durable commit marker")
+        write_disk(items)
+
+    monkeypatch.setattr(wal, "_write_disk", fail_before_commit_marker)
+    with pytest.raises(OSError, match="simulated crash"):
+        wal.commit()
+
+    recovered = TransactionalWAL(wal_path)
+    assert [record["op"] for record in recovered.replay()] == ["STABLE"]
+    with pytest.raises(WALIntegrityError, match="uncommitted transaction"):
+        recovered.append("MUST_NOT_APPEND", {})
+
+
+def test_committed_transaction_markers_are_hidden_from_replay(tmp_path):
+    wal_path = tmp_path / "markers-hidden.wal"
+    wal = TransactionalWAL(wal_path)
+    wal.begin()
+    wal.append("FIRST", {"value": 1})
+    wal.append("SECOND", {"value": 2})
+    wal.commit()
+
+    records = TransactionalWAL(wal_path).replay()
+    assert [record["op"] for record in records] == ["FIRST", "SECOND"]
+    assert all("_wal" not in record for record in records)
+
+
+def test_nested_wal_transactions_are_rejected(tmp_path):
+    wal = TransactionalWAL(tmp_path / "nested.wal")
+    wal.begin()
+    with pytest.raises(RuntimeError, match="already active"):
+        wal.begin()
+    wal.rollback()
