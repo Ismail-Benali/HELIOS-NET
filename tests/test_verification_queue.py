@@ -140,12 +140,15 @@ def test_global_capacity_retires_orphan_tasks_from_other_monitorings(tmp_path):
     other_lease = store.acquire_lease(
         "other-lab", "other-worker", now_epoch=1767225601, lease_seconds=60
     )
-    assert parent_queue.claim_next(
-        "other-lab",
-        "other-worker",
-        other_lease["lease_token"],
-        now_epoch=1767225602,
-    ) is not None
+    assert (
+        parent_queue.claim_next(
+            "other-lab",
+            "other-worker",
+            other_lease["lease_token"],
+            now_epoch=1767225602,
+        )
+        is not None
+    )
     with store._session() as connection:
         other_fingerprint = connection.execute(
             "SELECT scope_fingerprint FROM monitoring_state WHERE monitoring_id = ?",
