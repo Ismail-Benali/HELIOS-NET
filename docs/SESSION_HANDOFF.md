@@ -594,10 +594,10 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
   correlation algorithms changed.
 
 
-### 2026-12-16 — global verification resource governance (PR #167 in review)
+### 2026-12-16 — global verification resource governance (PR #168 in review)
 
 - Verified the live master checkpoint before this increment: 6adeda8bc48a6a13bab43d46eacc0ca12ebfbc9b (PR #166 documentation synchronization). PRs #147–#165 are historical/merged; PR #166 is merged.
-- PR #167 (feat/verification-resource-governance) adds a global pending verification-task ceiling (default 500), a maximum of four live child leases across the shared SQLite database, and one live child lease per worker identity.
+- PR #168 (feat/verification-resource-governance) adds a global pending verification-task ceiling (default 500), a maximum of four live child leases across the shared SQLite database, and one live child lease per worker identity.
 - Review found that stale child tasks belonging to another monitoring could otherwise remain counted against global capacity after their parent ended. Added _retire_inactive_parent_tasks() and call it before enqueue capacity accounting and before claim/worker accounting. It checks the current parent state, monitoring lease ownership/expiry, and staged-candidate commit state, then cancels inactive queued/running child tasks across all monitorings.
 - Added an offline regression test that terminates a parent in a second monitoring and proves its orphan task is retired so a live monitoring can still enqueue under a global capacity of one.
 - Added explicit terminal-observation retention: dry-run by default; operator-invoked bounded deletion (default 1,000, max 10,000) only after both parent and child are terminal. No automatic retention scheduler is enabled.
@@ -605,4 +605,4 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - Code commits on PR branch: 575dfcbd966133b32258016244c984d61478435f (global orphan retirement) and 03abaece5231cc1d9de393c240ee5747a9d10c2f (cross-monitor regression test). The PR description and contract/roadmap docs are being synchronized.
 - Latest-head CI for 03abaece5231cc1d9de393c240ee5747a9d10c2f is running; earlier head cc7ce761cf3046331e11347ffbfecd8509b88c5a passed all five workflows, but those results do not validate the new fix. Do not merge until all five workflows pass on the exact latest head and the PR is reviewed.
 - No local test execution is claimed. No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithm changed. Recurring scheduling remains disabled.
-- Next action: inspect exact-head CI and review the complete diff; merge PR #167 only after all checks pass. Then update this handoff with the actual merge SHA and final workflow IDs.
+- Next action: inspect exact-head CI and review the complete diff; merge PR #168 only after all checks pass. Then update this handoff with the actual merge SHA and final workflow IDs.
