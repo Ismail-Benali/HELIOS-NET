@@ -33,6 +33,10 @@ _KEYSTREAM_LABEL_V3 = b"helios-wal-v3-keystream"
 _MAX_RECORD_BYTES = 64 * 1024 * 1024
 
 
+class WALIntegrityError(RuntimeError):
+    """Raised when a WAL cannot be replayed without losing integrity."""
+
+
 class TransactionalWAL:
     """Secure encrypted transactional WAL.
 
@@ -178,18 +182,18 @@ class TransactionalWAL:
         self._enc_key, self._mac_key = self._derive_keys(salt)
 
     def _load_v3_header(self) -> None:
-        """Reads the per-file salt from an existing v3 log.
-
-        Doing this once at construction means every record in the file shares a
-        single key derivation instead of paying PBKDF2 per record.
-        """
-        if not self.path.exists() or self.path.stat().st_size < _V3_HEADER_LEN:
+        """Read the v3 salt, rejecting a visibly torn v3 header."""
+        if not self.path.exists() or self.path.stat().st_size == 0:
             return
         with self.path.open("rb") as handle:
             header = handle.read(_V3_HEADER_LEN)
-        if len(header) == _V3_HEADER_LEN and header[:4] == _MAGIC_V3:
+        if header.startswith(_MAGIC_V3):
+            if len(header) != _V3_HEADER_LEN:
+                raise WALIntegrityError("truncated WAL v3 header")
             self._install_salt(header[4:])
             self._v3 = True
+        elif header.startswith(b"HWL"):
+            raise WALIntegrityError("corrupt or unsupported WAL header")
         else:
             self._legacy = True
 
@@ -350,21 +354,34 @@ class TransactionalWAL:
             self._txn_buffer = []
 
     def append(self, op: str, data: dict[str, Any]) -> int:
+        # Revalidate the on-disk prefix before every append. A damaged log is
+        # never treated as empty or extended.
+        self.replay()
         with self._lock:
-            self._lsn += 1
-            payload = {"lsn": self._lsn, "op": op, "data": data}
+            next_lsn = self._lsn + 1
+            payload = {"lsn": next_lsn, "op": op, "data": data}
             raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            overhead = 48 if self._v3 or not self._legacy else 52
+            if len(raw) + overhead > _MAX_RECORD_BYTES:
+                raise ValueError(
+                    f"WAL record exceeds maximum size of {_MAX_RECORD_BYTES} bytes"
+                )
             encrypted_payload = self._encrypt(raw)
-
-            header = struct.pack("!I", len(encrypted_payload))
-
+            if len(encrypted_payload) > _MAX_RECORD_BYTES:
+                raise ValueError(
+                    f"WAL record exceeds maximum size of {_MAX_RECORD_BYTES} bytes"
+                )
+            frame = struct.pack("!I", len(encrypted_payload)) + encrypted_payload
             if self._active_txn:
-                self._txn_buffer.append(header + encrypted_payload)
+                self._txn_buffer.append(frame)
             else:
-                self._write_disk([header + encrypted_payload])
+                self._write_disk([frame])
+            self._lsn = next_lsn
             return self._lsn
 
     def commit(self) -> None:
+        # Do not append staged frames after an invalid or externally modified tail.
+        self.replay()
         with self._lock:
             if not self._active_txn:
                 return
@@ -388,38 +405,52 @@ class TransactionalWAL:
         if not self.path.exists():
             return []
 
-        valid_records = []
+        valid_records: list[dict[str, Any]] = []
         with self._lock, self.path.open("rb") as fh:
             head = fh.read(_V3_HEADER_LEN)
-            v3 = len(head) == _V3_HEADER_LEN and head[:4] == _MAGIC_V3
-            if v3:
+            if head.startswith(_MAGIC_V3):
+                if len(head) != _V3_HEADER_LEN:
+                    raise WALIntegrityError("truncated WAL v3 header")
                 salt = head[4:]
                 if self._salt != salt:
                     self._install_salt(salt)
                 self._v3 = True
+                v3 = True
             else:
+                if head.startswith(b"HWL"):
+                    raise WALIntegrityError("corrupt or unsupported WAL header")
                 fh.seek(0)
+                v3 = False
 
             while True:
-                header = fh.read(4)
-                if len(header) < 4:
+                frame_header = fh.read(4)
+                if not frame_header:
                     break
-                length = struct.unpack("!I", header)[0]
+                if len(frame_header) != 4:
+                    raise WALIntegrityError("truncated WAL frame header")
+                length = struct.unpack("!I", frame_header)[0]
                 if length == 0 or length > _MAX_RECORD_BYTES:
-                    break
+                    raise WALIntegrityError(f"invalid WAL frame length: {length}")
                 encrypted_payload = fh.read(length)
-                if len(encrypted_payload) < length:
-                    break
+                if len(encrypted_payload) != length:
+                    raise WALIntegrityError("truncated WAL record payload")
 
                 plain = (
                     self._decrypt_v3(encrypted_payload)
                     if v3
                     else self._decrypt(encrypted_payload)
                 )
-                if plain:
-                    try:
-                        record = json.loads(plain.decode("utf-8"))
-                        valid_records.append(record)
-                    except json.JSONDecodeError:
-                        continue
+                if plain is None:
+                    raise WALIntegrityError(
+                        "WAL record authentication failed; refusing partial replay"
+                    )
+                try:
+                    record = json.loads(plain.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise WALIntegrityError(
+                        "authenticated WAL record contains invalid payload"
+                    ) from exc
+                if not isinstance(record, dict):
+                    raise WALIntegrityError("WAL record payload is not an object")
+                valid_records.append(record)
         return valid_records
