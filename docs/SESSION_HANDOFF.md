@@ -742,6 +742,9 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - PR #176 tests simulate failure between data fsync and commit-marker fsync,
   verify uncommitted operations are not returned, verify append is blocked
   afterward, and verify marker records are hidden from the public replay API.
+  The daemon now catches `begin()` failures inside its cycle guard, so a
+  fail-closed WAL error is logged as a failed cycle rather than escaping and
+  terminating the daemon loop; a regression test covers this boundary.
 - PR #176 validation is pending on its exact latest head. Do not merge until
   Build Pipeline, Coverage, Lint, Security, and Docker pass.
 - Cross-process writer locking and LSN allocation are intentionally not yet
