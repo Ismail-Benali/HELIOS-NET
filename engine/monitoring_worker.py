@@ -329,6 +329,14 @@ def run_next_monitoring_cycle(
 
     if verification_requests:
         child_queue = verification_queue.VerificationQueue(store)
+        checkpoint = store.get_checkpoint(monitoring_id)
+        if checkpoint is None:
+            raise ValueError("parent monitoring baseline does not exist")
+        baseline_snapshot = store.load_snapshot(
+            monitoring_id, int(checkpoint["last_sequence"])
+        )
+        monitoring.validate_snapshot(baseline_snapshot, scope=scope)
+        parent_snapshots = [baseline_snapshot, staged["snapshot"]]
         candidate_digest = staged["candidate_digest"]
         idempotency_keys: set[str] = set()
         candidate_target = staged["snapshot"]["target"]
@@ -359,7 +367,7 @@ def run_next_monitoring_cycle(
                     "verification request target differs from staged parent target"
                 )
             verification_worker.validate_source_observation_ids(
-                staged["snapshot"], child_request.get("source_observation_ids")
+                parent_snapshots, child_request.get("source_observation_ids")
             )
             child_request["candidate_digest"] = candidate_digest
             child_request["target"] = candidate_target
@@ -426,7 +434,7 @@ def run_next_monitoring_cycle(
             parent_run_id=run_id,
             candidate_digest=candidate_digest,
             scope_fingerprint=candidate_scope,
-            parent_snapshot=staged["snapshot"],
+            parent_snapshots=parent_snapshots,
         )
         if verification_summary["pending_task_count"]:
             raise RuntimeError(
