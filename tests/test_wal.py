@@ -16,7 +16,7 @@ import tempfile
 
 import pytest
 
-from core.wal import TransactionalWAL
+from core.wal import TransactionalWAL, WALIntegrityError
 
 
 def test_wal_encryption_and_replay():
@@ -107,7 +107,7 @@ def test_the_key_is_never_written_into_the_log(tmp_path):
     raw = wal_path.read_bytes()
     assert b"SECRET_OP" not in raw
     assert b"hunter2" not in raw
-    assert b"op" not in raw.split(b"\x00")[0] or True  # header/ciphertext, not JSON
+    assert wal._key not in raw
 
 
 def test_the_key_file_is_owner_only_on_posix(tmp_path):
@@ -197,8 +197,8 @@ def test_a_different_key_cannot_read_the_log(tmp_path):
     _commit_with.append("PRIVATE", {})
     _commit_with.commit()
 
-    impostor = TransactionalWAL(tmp_path / "other.wal", master_key=b"b" * 32)
-    assert impostor.replay() == []
+    with pytest.raises(WALIntegrityError, match="authentication failed"):
+        TransactionalWAL(wal_path, master_key=b"b" * 32)
 
 
 def test_a_key_whose_bytes_look_like_whitespace_survives_a_restart(tmp_path):
@@ -244,16 +244,15 @@ def test_many_generated_keys_all_recover(tmp_path):
         assert records[0]["data"] == {"i": index}
 
 
-def test_tampered_ciphertext_is_dropped_not_raised(tmp_path):
+def test_tampered_ciphertext_fails_closed(tmp_path):
     wal_path = tmp_path / "tamper.wal"
     _commit(wal_path, "ORIGINAL")
     data = bytearray(wal_path.read_bytes())
     data[-1] ^= 0xFF
     wal_path.write_bytes(bytes(data))
 
-    assert TransactionalWAL(wal_path).replay() == [], (
-        "a modified record must fail its HMAC and be skipped"
-    )
+    with pytest.raises(WALIntegrityError, match="authentication failed"):
+        TransactionalWAL(wal_path)
 
 
 def test_a_new_log_uses_the_v3_header(tmp_path):
@@ -300,3 +299,59 @@ def test_a_legacy_v2_log_stays_readable(tmp_path):
 
     assert [record["op"] for record in records] == ["OLD"]
     assert b"HWL2" in wal_path.read_bytes()
+
+
+
+def test_a_bad_middle_record_does_not_return_a_partial_log(tmp_path):
+    wal_path = tmp_path / "middle-tamper.wal"
+    wal = TransactionalWAL(wal_path)
+    wal.begin()
+    wal.append("FIRST", {"value": "one"})
+    wal.append("SECOND", {"value": "two"})
+    wal.commit()
+
+    data = bytearray(wal_path.read_bytes())
+    first_frame_offset = 20
+    first_length = struct.unpack("!I", data[first_frame_offset:first_frame_offset + 4])[0]
+    assert first_length > 48
+    data[first_frame_offset + 4 + 48] ^= 0x01
+    wal_path.write_bytes(data)
+
+    with pytest.raises(WALIntegrityError, match="authentication failed"):
+        TransactionalWAL(wal_path)
+
+
+def test_a_truncated_tail_blocks_replay_and_future_append(tmp_path):
+    wal_path = tmp_path / "truncated-tail.wal"
+    wal = TransactionalWAL(wal_path)
+    wal.begin()
+    wal.append("ORIGINAL", {"value": "durable"})
+    wal.commit()
+
+    wal_path.write_bytes(wal_path.read_bytes()[:-1])
+    damaged_size = wal_path.stat().st_size
+
+    with pytest.raises(WALIntegrityError, match="truncated WAL record payload"):
+        wal.replay()
+    with pytest.raises(WALIntegrityError, match="truncated WAL record payload"):
+        wal.append("MUST_NOT_APPEND", {})
+
+    assert wal_path.stat().st_size == damaged_size
+
+
+def test_a_partial_v3_header_is_rejected(tmp_path):
+    wal_path = tmp_path / "partial-header.wal"
+    wal_path.write_bytes(b"HWL3" + b"\\x00" * 7)
+
+    with pytest.raises(WALIntegrityError, match="truncated WAL v3 header"):
+        TransactionalWAL(wal_path)
+
+
+def test_wal_write_enforces_the_replay_record_size_limit(tmp_path, monkeypatch):
+    import core.wal as wal_module
+
+    monkeypatch.setattr(wal_module, "_MAX_RECORD_BYTES", 128)
+    wal = TransactionalWAL(tmp_path / "oversized.wal")
+
+    with pytest.raises(ValueError, match="maximum size"):
+        wal.append("TOO_LARGE", {"payload": "x" * 256})
