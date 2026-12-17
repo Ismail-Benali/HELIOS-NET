@@ -243,6 +243,9 @@ class VerificationQueue:
                         )
                     connection.commit()
                     return self._row_to_dict(existing)
+                self._retire_inactive_parent_tasks(
+                    connection, now_text, float(now_epoch)
+                )
                 count = connection.execute(
                     """
                     SELECT COUNT(*) AS count FROM verification_tasks
@@ -252,9 +255,6 @@ class VerificationQueue:
                 ).fetchone()["count"]
                 if count >= self.max_pending_per_monitoring:
                     raise OverflowError("verification queue is at capacity")
-                self._retire_inactive_parent_tasks(
-                    connection, now_text, float(now_epoch)
-                )
                 global_count = connection.execute(
                     """
                     SELECT COUNT(*) AS count FROM verification_tasks
