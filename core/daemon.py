@@ -65,10 +65,12 @@ class AutonomousDaemon:
             f"[DAEMON] Initiating autonomous mission cycle against target: {self.target}"
         )
 
-        # 1. Transactional WAL logging start
-        self.wal.begin()
-
         try:
+            # Begin inside the guarded cycle: a fail-closed WAL can reject a
+            # damaged/incomplete tail before the mission starts, and that must
+            # be reported as a failed cycle rather than escaping the daemon loop.
+            self.wal.begin()
+
             # Resolve each cycle and connect only to addresses authorized by
             # the same scope. The returned IPs are passed to the dialer directly,
             # so a second DNS lookup cannot move the connection out of scope.

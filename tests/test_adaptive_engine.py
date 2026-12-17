@@ -562,6 +562,19 @@ def test_a_failing_cycle_does_not_propagate(tmp_path, monkeypatch, services):
     asyncio.run(daemon.run_mission_cycle())  # must not raise
 
 
+def test_a_wal_begin_failure_does_not_escape_the_daemon_cycle(tmp_path, services):
+    """A damaged/incomplete WAL must fail closed without killing the daemon loop."""
+    from core.wal import WALIntegrityError
+
+    daemon = AutonomousDaemon("10.0.0.1", tmp_path, scope=_daemon_scope())
+
+    def reject_begin() -> None:
+        raise WALIntegrityError("WAL ends with an uncommitted transaction")
+
+    daemon.wal.begin = reject_begin  # type: ignore[method-assign]
+    asyncio.run(daemon.run_mission_cycle())  # must be handled like other cycle failures
+
+
 def test_the_pacer_is_built_from_the_interval(tmp_path, services):
     daemon = AutonomousDaemon(
         "10.0.0.1", tmp_path, scope=_daemon_scope(), interval_seconds=5.0
