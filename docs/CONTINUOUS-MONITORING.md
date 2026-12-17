@@ -239,11 +239,13 @@ an explicit follow-up; scheduled network collection stays disabled.
 Run:
 
 ```bash
-python -m pytest tests/test_monitoring.py tests/test_scope.py tests/test_typed_asset_graph.py
+python -m pytest tests/test_monitoring.py tests/test_monitoring_worker.py tests/test_scope.py tests/test_typed_asset_graph.py
 ```
 
 The fixture tests exercise deterministic baselines, authorized and denied
 scope, no-network rejection, additions, service-state changes, unchanged
 snapshots, alert deduplication, scope changes, sequence replay, clock rollback,
 digest tampering, durable restart/checkpoint behavior, transaction rollback,
-idempotent cycle retries, symlink rejection, and database-size limits.
+idempotent cycle retries, symlink rejection, and database-size limits. The
+monitoring worker tests also cover parent/child verification, source-evidence
+lineage, unresolved summaries, and offline campaign risk-report integration.
