@@ -726,7 +726,7 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
   and oversized writes. Damaged tails are preserved, not truncated. Wrong-key
   and tautological tests were corrected. No v1/v2/v3 frame layout or
   cryptographic construction changed.
-- PR #174 (branch `fix/wal-transaction-commit-markers`) adds transaction
+- PR #176 (branch `fix/wal-transaction-commit-markers`) adds transaction
   begin/record/commit envelopes inside the existing encrypted frame payload.
   Commit writes and fsyncs begin+data first, then writes and fsyncs a separate
   commit marker. Replay exposes transaction records only after a matching
@@ -739,13 +739,13 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
   guaranteed to hide the new transaction envelopes; do not roll back the
   application version after writing new-format transaction payloads without
   an explicit compatibility plan.
-- PR #174 tests simulate failure between data fsync and commit-marker fsync,
+- PR #176 tests simulate failure between data fsync and commit-marker fsync,
   verify uncommitted operations are not returned, verify append is blocked
   afterward, and verify marker records are hidden from the public replay API.
-- PR #174 validation is pending on its exact latest head. Do not merge until
+- PR #176 validation is pending on its exact latest head. Do not merge until
   Build Pipeline, Coverage, Lint, Security, and Docker pass.
 - Cross-process writer locking and LSN allocation are intentionally not yet
-  addressed in PR #174; separate instances/processes can still race. Key-file
+  addressed in PR #176; separate instances/processes can still race. Key-file
   durability/Windows DACL validation, torn-tail recovery, and versioned AEAD
   migration remain open production gates. No protected analysis algorithm or
   recurring monitoring behavior changed.
