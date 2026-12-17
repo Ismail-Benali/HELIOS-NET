@@ -26,9 +26,7 @@ def validate_source_observation_ids(
         or not source_observation_ids
         or len(source_observation_ids) > 10
         or any(
-            not isinstance(value, str)
-            or not value.strip()
-            or len(value.strip()) > 128
+            not isinstance(value, str) or not value.strip() or len(value.strip()) > 128
             for value in source_observation_ids
         )
     ):
