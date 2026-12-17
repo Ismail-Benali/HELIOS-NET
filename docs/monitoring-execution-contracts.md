@@ -600,3 +600,27 @@ disabled.
 Remaining work includes broader end-to-end/report/reference-dataset scenarios,
 deployment CPU/RSS enforcement, per-host request-rate budgets, credential
 lifecycle, and independent WAL cryptographic review.
+
+
+## Monitoring-to-campaign report integration — merged 2026-12-17 (PR #171)
+
+PR #171 is merged as `7903ebee83e737dfff83b42caf302b1ace453598`.
+Its exact head `f2aa6a255170a90773fa9ba45d92062cd8b573b0` passed Build Pipeline
+(Linux/Windows), Coverage (1,450 tests), Lint, Security, and Docker.
+
+The offline integration test in `tests/test_monitoring_worker.py` now carries
+a complete fixture through:
+1. a persisted monitoring baseline;
+2. a parent collection and staged candidate;
+3. an explicitly requested one-shot child verification;
+4. the parent-owned unresolved verification summary;
+5. offline `build_campaign_risk_report()` assembly using baseline, parent,
+   and child observations.
+
+Assertions cover service-state flapping, retained evidence correlation,
+anomaly-linked risk rationale, and JSON serialization. The verification
+summary remains `UNRESOLVED`; this report integration does not adjudicate
+conflicts or promote child status. This is an integration-test extension,
+not a new automatic production coupling between monitoring and campaigns.
+
+No production algorithm or recurring network execution changed.
