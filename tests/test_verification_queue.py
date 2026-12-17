@@ -117,6 +117,47 @@ def test_global_pending_capacity_applies_across_queue_instances(tmp_path):
         )
 
 
+def test_per_monitoring_capacity_retires_inactive_parent_tasks_first(tmp_path):
+    store, parent_queue, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store, max_pending_per_monitoring=1)
+    stale = _enqueue(queue, parent, lease, fingerprint, key="verify:stale")
+
+    parent_queue.finish(
+        parent["run_id"],
+        "verify-lab",
+        "parent-worker",
+        lease["lease_token"],
+        "cancelled",
+        "none",
+        {"reason": "test_parent_terminated"},
+        now_epoch=1767225604,
+    )
+    next_parent = parent_queue.enqueue(
+        "verify-lab",
+        "parent-after-termination",
+        {"target": "app.example.test"},
+        now_epoch=1767225605,
+    )
+    assert parent_queue.claim_next(
+        "verify-lab",
+        "parent-worker",
+        lease["lease_token"],
+        now_epoch=1767225606,
+    ) is not None
+
+    accepted = _enqueue(
+        queue,
+        next_parent,
+        lease,
+        fingerprint,
+        key="verify:after-stale",
+        now=1767225607,
+    )
+
+    assert accepted["state"] == "queued"
+    assert queue.get_task(stale["task_id"])["state"] == "cancelled"
+
+
 def test_global_capacity_retires_orphan_tasks_from_other_monitorings(tmp_path):
     store, parent_queue, parent, lease, fingerprint = _parent(tmp_path)
     scope = _scope()
