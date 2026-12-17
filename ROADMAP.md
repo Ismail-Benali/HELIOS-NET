@@ -51,7 +51,7 @@ business logic or bypass scope enforcement.
 
 | Priority | Work | State | Completion evidence |
 |---|---|---|---|
-| P2 | WAL cryptographic review | **Open — review required before production use** | Review key derivation and provisioning, key-file permissions on POSIX and Windows, authenticated-record failure semantics, nonce/key lifecycle, and recovery compatibility. Evaluate migration to a standard AEAD construction with explicit format versioning; do not change the on-disk format without a migration and recovery plan. |
+| P2 | WAL cryptographic review | **Static review complete — remediation required before production use** | `docs/WAL-CRYPTOGRAPHIC-REVIEW.md` records high-severity integrity/recovery, key provisioning, transaction atomicity, and cross-process writer findings. Implement fail-closed recovery and secure key provisioning first; plan a versioned standard-AEAD migration with transaction framing and an offline v1/v2/v3 migration tool. Do not modify existing records in place. |
 | P2 | Resource governance | **Partially implemented — PR #169 merged** | Shared SQLite global pending cap (500), four active child leases, one lease per worker, cross-monitor orphan retirement, and bounded dry-run-first terminal-observation retention are implemented. Deployment CPU/RSS limits, per-host request-rate budgets, credential lifecycle, and broader cancellation/resource measurements remain open. Recurring monitoring remains disabled. |
 
 ## P3 — Continuous asset monitoring
