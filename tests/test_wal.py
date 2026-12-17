@@ -360,7 +360,6 @@ def test_wal_write_enforces_the_replay_record_size_limit(tmp_path, monkeypatch):
         wal.append("TOO_LARGE", {"payload": "x" * 256})
 
 
-
 def test_interrupted_transaction_is_not_exposed_or_appended(tmp_path, monkeypatch):
     wal_path = tmp_path / "interrupted-transaction.wal"
     wal = TransactionalWAL(wal_path)
