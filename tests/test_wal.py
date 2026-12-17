@@ -313,9 +313,7 @@ def test_a_bad_middle_record_does_not_return_a_partial_log(tmp_path):
     frame_offset = 20  # v3 file header
     begin_length = struct.unpack("!I", data[frame_offset : frame_offset + 4])[0]
     frame_offset += 4 + begin_length
-    first_record_length = struct.unpack(
-        "!I", data[frame_offset : frame_offset + 4]
-    )[0]
+    first_record_length = struct.unpack("!I", data[frame_offset : frame_offset + 4])[0]
     assert first_record_length > 48
     data[frame_offset + 4 + 48] ^= 0x01
     wal_path.write_bytes(data)
