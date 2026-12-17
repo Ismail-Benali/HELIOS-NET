@@ -21,7 +21,7 @@ def _scope() -> ScopeEnforcer:
     )
 
 
-def _parent_with_candidate(tmp_path):
+def _parent_with_candidate(tmp_path, *, source_observation_ids=None):
     store = MonitoringStore(tmp_path)
     scope = _scope()
     baseline_graph = TypedAssetGraph()
@@ -88,10 +88,11 @@ def _parent_with_candidate(tmp_path):
     request = {
         "target": "app.example.test",
         "candidate_digest": staged["candidate_digest"],
-        "source_observation_ids": [
-            source_evidence_a.evidence_id,
-            source_evidence_b.evidence_id,
-        ],
+        "source_observation_ids": (
+            source_observation_ids
+            if source_observation_ids is not None
+            else [source_evidence_a.evidence_id, source_evidence_b.evidence_id]
+        ),
         "trigger": "material_conflict",
         "source_id": "resolver:independent-1",
         "vantage_id": "region:lab-a",
@@ -235,6 +236,50 @@ def test_partial_verification_is_stored_but_never_confirmed(tmp_path):
         "dns_resolution_incomplete"
     ]
     assert parent["run_id"] == observation["parent_run_id"]
+
+
+def test_verification_worker_rejects_unlinked_source_ids_before_collection(
+    tmp_path,
+):
+    (
+        _,
+        _,
+        _,
+        _,
+        queue,
+        _,
+        candidate,
+        scope,
+    ) = _parent_with_candidate(
+        tmp_path, source_observation_ids=["ev:not-in-parent-candidate"]
+    )
+    collector_called = False
+
+    def forbidden_collector(**kwargs):
+        nonlocal collector_called
+        collector_called = True
+        raise AssertionError("collector must not run for unlinked evidence IDs")
+
+    result = run_next_verification_task(
+        queue=queue,
+        monitoring_id="verify-lab",
+        worker_id="verifier-a",
+        scope=scope,
+        now_epoch=1767225605,
+        clock=lambda: 0.0,
+        collector=forbidden_collector,
+        pace=lambda: None,
+    )
+
+    assert result is not None
+    assert result["state"] == "completed"
+    assert result["result"]["status"] == "unresolved"
+    assert result["result"]["rationale_code"] == (
+        "verification_request_or_collection_invalid"
+    )
+    assert result["result"]["error_type"] == "ValueError"
+    assert collector_called is False
+    assert queue.list_observations(result["parent_run_id"]) == []
 
 
 def test_verification_worker_rejects_candidate_digest_mismatch_before_collection(
