@@ -185,13 +185,12 @@ def test_verification_worker_persists_immutable_observation_and_returns_unresolv
         == task["request"]["candidate_digest"]
     )
     assert observation["observation"]["context"]["worker_id"] == "verifier-a"
-    assert observation["observation"]["execution"]["source_observation_ids"] == [
-        source_evidence_a.evidence_id,
-        source_evidence_b.evidence_id,
-    ]
+    assert observation["observation"]["execution"]["source_observation_ids"] == (
+        task["request"]["source_observation_ids"]
+    )
     assert [
         item["id"] for item in observation["observation"]["source_evidence_refs"]
-    ] == [source_evidence_a.evidence_id, source_evidence_b.evidence_id]
+    ] == task["request"]["source_observation_ids"]
     assert observation["observation"]["collection"]["complete"] is True
     assert result["result"]["evidence_digest"] == observation["evidence_digest"]
     assert (
@@ -248,7 +247,7 @@ def test_verification_worker_rejects_unlinked_source_ids_before_collection(
         _,
         queue,
         _,
-        candidate,
+        _,
         scope,
     ) = _parent_with_candidate(
         tmp_path, source_observation_ids=["ev:not-in-parent-candidate"]
