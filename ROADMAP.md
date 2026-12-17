@@ -274,7 +274,26 @@ content, and child observations retain source metadata and graph occurrences.
 This does not infer source independence or adjudicate conflicts; child results
 remain `UNRESOLVED`.
 
-Remaining work: broader end-to-end/report/reference-dataset scenarios,
+Remaining work: broader reference-dataset scenarios,
 deployment CPU/RSS limits, per-host request-rate budgets, credential lifecycle,
 and independent WAL cryptographic review. Recurring monitoring remains
 disabled; protected analysis algorithms remain unchanged.
+
+
+## Monitoring-to-campaign report integration — merged (PR #171)
+
+<badge color="success">Done</badge>
+
+Merged as `7903ebee83e737dfff83b42caf302b1ace453598`. Exact PR head
+`f2aa6a255170a90773fa9ba45d92062cd8b573b0` passed Build Pipeline
+(Linux/Windows), Coverage (1,450 tests), Lint, Security, and Docker.
+
+The monitoring integration test now exercises baseline → parent collection
+→ child verification → unresolved parent summary → offline campaign risk
+report. It asserts service-state flapping, evidence correlation, anomaly-linked
+risk rationale, and serialization while preserving the child's
+`UNRESOLVED` state. Test-only change; no production algorithms changed.
+
+Remaining: broader reference-dataset/failure-recovery scenarios, deployment
+CPU/RSS and request-rate budgets, credential lifecycle, and independent WAL
+cryptographic review. Recurring monitoring remains disabled.
