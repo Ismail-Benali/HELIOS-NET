@@ -52,7 +52,7 @@ business logic or bypass scope enforcement.
 | Priority | Work | State | Completion evidence |
 |---|---|---|---|
 | P2 | WAL cryptographic review | **Open — review required before production use** | Review key derivation and provisioning, key-file permissions on POSIX and Windows, authenticated-record failure semantics, nonce/key lifecycle, and recovery compatibility. Evaluate migration to a standard AEAD construction with explicit format versioning; do not change the on-disk format without a migration and recovery plan. |
-| P2 | Resource governance | **Open** | Define global concurrency/request budgets, queue backpressure, CPU/RSS limits, cancellation propagation, credential lifecycle, and retention/cleanup policies before enabling multiple live verification workers or recurring monitoring. |
+| P2 | Resource governance | **Partially implemented — PR #169 merged** | Shared SQLite global pending cap (500), four active child leases, one lease per worker, cross-monitor orphan retirement, and bounded dry-run-first terminal-observation retention are implemented. Deployment CPU/RSS limits, per-host request-rate budgets, credential lifecycle, and broader cancellation/resource measurements remain open. Recurring monitoring remains disabled. |
 
 ## P3 — Continuous asset monitoring
 
@@ -67,9 +67,11 @@ business logic or bypass scope enforcement.
 Parent/child lifecycle checks, a one-shot executor, and explicit parent-owned
 request orchestration/summary are implemented. Recurring network collection
 remains disabled until source-reference lineage validation, global
-request/concurrency budgets, collection completeness, credential-expiry
-handling, bounded retry/backoff, cancellation, and operator-controlled
-retention are implemented and tested.
+deployment CPU/RSS and per-host request-rate budgets, collection completeness,
+credential-expiry handling, bounded retry/backoff, source-reference lineage
+validation, broader cancellation measurements, and operator policy review are
+implemented and tested. Global queue/worker caps and bounded operator-invoked
+retention are implemented by PR #169; recurring monitoring remains disabled.
 
 Offline snapshot and drift contracts live in `engine/monitoring.py`; durable
 SQLite persistence and checkpoints live in `engine/monitoring_store.py`. The
@@ -231,3 +233,25 @@ algorithm changes are authorized by this documentation update.
 - PR #168 also adds operator-invoked terminal-observation retention: dry-run by default, bounded batches, and no automatic scheduler. CPU/RSS controls, request-rate budgets, credential lifecycle, end-to-end report validation, and independent WAL cryptographic review remain open.
 - The increment is delivered via the replacement branch feat/verification-resource-governance-rebased: PR #168's original branch conflicted with the master documentation synchronization, had no CI on its final head, and was closed as superseded. Do not treat this checkpoint as merged or production-ready until the exact-head workflows pass on the replacement PR and it is merged.
 - No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithms changed. Recurring scheduling remains disabled.
+
+
+## Resource governance checkpoint — merged 2026-12-17
+
+PR #169 is merged to `master` as
+`5918c7fd8f6bbd793c6a591fed8717c41f275382`. It implements a global pending
+verification-task cap (default 500), a shared four-active-child-lease cap,
+one active child lease per worker identity, cross-monitor retirement of
+inactive-parent tasks before capacity accounting, and operator-invoked
+terminal-observation retention (dry-run by default; bounded batches of 1,000
+by default and 10,000 maximum).
+
+The exact PR head `f337cdc97f05cc6184e3081bb37de67bd1c418fe` passed Build
+Pipeline (Linux/Windows and native wheels), Coverage, Lint, Security, and Docker.
+Optional signing, release-image publishing, benchmark, and conditional
+platform-specific steps were skipped, not passed.
+
+Still open: deployment CPU/RSS limits, per-host request-rate budgets,
+credential lifecycle, source-reference lineage validation, broader
+end-to-end/report/reference-dataset scenarios, and independent WAL
+cryptographic review. Recurring scheduling remains disabled. No protected
+scoring, graph, anomaly, ranking, or evidence-correlation algorithms changed.
