@@ -74,3 +74,14 @@ helios export <campaign-id> --format json
 
 Risk scores are deterministic prioritization heuristics, not calibrated
 probabilities. Results only describe the evidence supplied to the campaign.
+
+
+## Monitoring-to-campaign integration coverage
+
+The offline integration scenario in `tests/test_monitoring_worker.py` carries
+baseline, parent collection, and child verification observations into the
+existing `build_campaign_risk_report()` pipeline. It checks service-state
+flapping, evidence-correlation records, anomaly-linked risk rationale, and
+JSON serialization. The parent verification summary remains `UNRESOLVED`;
+this is a test of the existing offline report API, not automatic report
+generation or conflict adjudication by the monitoring worker.
