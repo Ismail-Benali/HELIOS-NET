@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from core.scope import ScopeEnforcer
-from engine.graph.model import TypedAssetGraph
+from engine.graph.model import Evidence, TypedAssetGraph
 from engine.monitoring import build_snapshot, compare_snapshots
 from engine.monitoring_runs import MonitoringRunQueue
 from engine.monitoring_store import MonitoringStore
@@ -51,8 +51,22 @@ def _parent_with_candidate(tmp_path):
     assert claimed is not None
 
     candidate_graph = TypedAssetGraph()
-    candidate_graph.add_asset("host", "app.example.test")
-    candidate_graph.add_asset("ip", "10.0.0.5")
+    source_evidence_a = Evidence(
+        source="fixture:primary-resolver",
+        observed_at="2026-01-01T00:00:03Z",
+        reference="fixture:source-a",
+        attributes={"answer": "10.0.0.5"},
+    )
+    source_evidence_b = Evidence(
+        source="fixture:secondary-resolver",
+        observed_at="2026-01-01T00:00:03Z",
+        reference="fixture:source-b",
+        attributes={"answer": "10.0.0.6"},
+    )
+    candidate_graph.add_asset(
+        "host", "app.example.test", evidence=source_evidence_a
+    )
+    candidate_graph.add_asset("ip", "10.0.0.5", evidence=source_evidence_b)
     candidate = build_snapshot(
         monitoring_id="verify-lab",
         sequence=2,
@@ -74,7 +88,10 @@ def _parent_with_candidate(tmp_path):
     request = {
         "target": "app.example.test",
         "candidate_digest": staged["candidate_digest"],
-        "source_observation_ids": ["source-observation-a", "source-observation-b"],
+        "source_observation_ids": [
+            source_evidence_a.evidence_id,
+            source_evidence_b.evidence_id,
+        ],
         "trigger": "material_conflict",
         "source_id": "resolver:independent-1",
         "vantage_id": "region:lab-a",
@@ -168,9 +185,12 @@ def test_verification_worker_persists_immutable_observation_and_returns_unresolv
     )
     assert observation["observation"]["context"]["worker_id"] == "verifier-a"
     assert observation["observation"]["execution"]["source_observation_ids"] == [
-        "source-observation-a",
-        "source-observation-b",
+        source_evidence_a.evidence_id,
+        source_evidence_b.evidence_id,
     ]
+    assert [
+        item["id"] for item in observation["observation"]["source_evidence_refs"]
+    ] == [source_evidence_a.evidence_id, source_evidence_b.evidence_id]
     assert observation["observation"]["collection"]["complete"] is True
     assert result["result"]["evidence_digest"] == observation["evidence_digest"]
     assert (
