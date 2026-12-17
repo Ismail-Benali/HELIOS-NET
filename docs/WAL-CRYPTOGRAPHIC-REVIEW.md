@@ -29,13 +29,14 @@ This is a data-integrity failure mode, not merely an inconvenient error message.
 
 ### WAL-02 — High: a truncated or corrupt tail is not repaired or quarantined before append
 
-**Code locations:** `core/wal.py:403-425`, `append()`, `_write_disk()`.
+**Code locations:** `core/wal.py:180-194`, `240-255`, `393-425`, `append()`, `_write_disk()`.
 
 - `replay()` stops at an incomplete frame header, an invalid record length, or a truncated encrypted payload.
 - It does not record the last verified offset, truncate the invalid tail, or mark the log as requiring recovery.
 - A later append writes at EOF, after the corrupt bytes. Future replay reaches the same bad frame and stops before the newly appended records.
+- A partial v3 header (shorter than 20 bytes) is not recognized by `_load_v3_header()`; a full but corrupted v3 header is classified as legacy. In either case, `_encrypt()` can append v2 frames behind the invalid v3 header, while `replay()` interprets the initial bytes as a frame length and stops before those records.
 
-A single interrupted write can therefore make all later writes permanently unreachable during replay.
+A single interrupted write or header corruption can therefore make later writes permanently unreachable during replay.
 
 **Required remediation:** distinguish a recoverable torn final frame from a mid-stream integrity failure. Under an explicit recovery procedure, truncate only an incomplete final tail to the last verified committed boundary; quarantine and fail closed on a mid-stream authentication failure. Never append behind an unrecovered corrupt tail.
 
