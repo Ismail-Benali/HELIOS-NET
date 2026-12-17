@@ -106,7 +106,7 @@ def test_parent_worker_executes_explicit_child_verification_before_commit(tmp_pa
         source="fixture:parent-resolver",
         observed_at="2026-01-01T00:00:03Z",
         reference="fixture:parent-observation",
-        attributes={"answer": "10.0.0.5"},
+        attributes={"answer": "10.0.0.5", "open": False},
     )
     request = {
         "target": "app.example.test",
@@ -148,6 +148,7 @@ def test_parent_worker_executes_explicit_child_verification_before_commit(tmp_pa
         graph = TypedAssetGraph()
         graph.add_asset("host", target, evidence=source_evidence)
         graph.add_asset("ip", "10.0.0.5")
+        graph.add_asset("service", "tcp/443/https", evidence=source_evidence)
         return {
             "scope_fingerprint": baseline["scope_fingerprint"],
             "observed_at": "2026-01-01T00:00:03Z",
@@ -158,11 +159,19 @@ def test_parent_worker_executes_explicit_child_verification_before_commit(tmp_pa
             "graph": graph,
         }
 
+    child_evidence = Evidence(
+        source="fixture:child-verifier",
+        observed_at="2026-01-01T00:00:05Z",
+        reference="fixture:child-verification",
+        attributes={"answer": "10.0.0.5", "open": True},
+    )
+
     def child_collector(*, scope, target, pace, **kwargs):
         pace()
         graph = TypedAssetGraph()
-        graph.add_asset("host", target)
-        graph.add_asset("ip", "10.0.0.9")
+        graph.add_asset("host", target, evidence=child_evidence)
+        graph.add_asset("ip", "10.0.0.5")
+        graph.add_asset("service", "tcp/443/https", evidence=child_evidence)
         return {
             "scope_fingerprint": baseline["scope_fingerprint"],
             "observed_at": "2026-01-01T00:00:05Z",
@@ -173,7 +182,7 @@ def test_parent_worker_executes_explicit_child_verification_before_commit(tmp_pa
                 target: {
                     "resolver_id": "test-resolver",
                     "complete": True,
-                    "a": {"outcome": "resolved", "addresses": ["10.0.0.9"]},
+                    "a": {"outcome": "resolved", "addresses": ["10.0.0.5"]},
                     "aaaa": {"outcome": "nodata", "addresses": []},
                 }
             },
@@ -212,6 +221,82 @@ def test_parent_worker_executes_explicit_child_verification_before_commit(tmp_pa
     assert observation["source_evidence_refs"][0]["occurrences"][0]["asset_ids"]
     assert observation["complete"] is True
     assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 2
+
+    from engine.campaign_pipeline import build_campaign_risk_report
+
+    baseline_evidence = next(
+        evidence
+        for asset in baseline["graph"]["assets"]
+        for evidence in asset["evidence"]
+        if evidence["reference"] == "fixture:baseline-service"
+    )
+
+    def report_observation(evidence, *, is_open):
+        return {
+            "observed_at": evidence["observed_at"],
+            "reference": evidence["reference"],
+            "summary": {
+                "source": evidence["source"],
+                "findings": [
+                    {
+                        "host": "app.example.test",
+                        "ip": "10.0.0.5",
+                        "port": 443,
+                        "protocol": "tcp",
+                        "service": "https",
+                        "open": is_open,
+                        "source": evidence["source"],
+                    }
+                ],
+            },
+        }
+
+    report = build_campaign_risk_report(
+        campaign_id="e" * 32,
+        target="app.example.test",
+        scope=_scope(),
+        findings=[
+            {
+                "host": "app.example.test",
+                "ip": "10.0.0.5",
+                "port": 443,
+                "protocol": "tcp",
+                "service": "https",
+                "open": True,
+                "confidence": 1.0,
+            }
+        ],
+        observation_summaries=[
+            report_observation(baseline_evidence, is_open=True),
+            report_observation(
+                {
+                    "source": source_evidence.source,
+                    "observed_at": source_evidence.observed_at,
+                    "reference": source_evidence.reference,
+                },
+                is_open=False,
+            ),
+            report_observation(
+                {
+                    "source": child_evidence.source,
+                    "observed_at": child_evidence.observed_at,
+                    "reference": child_evidence.reference,
+                },
+                is_open=True,
+            ),
+        ],
+    )
+    anomalies = report["analysis"]["anomaly_result"]["anomalies"]
+    assert any(item["rule"] == "service_state_flapping" for item in anomalies)
+    assert report["analysis"]["observation_count"] == 3
+    assert report["analysis"]["evidence_correlation"]["evidence_records"] >= 3
+    assessment = report["risk_assessments"][0]["assessment"]
+    assert assessment["score"] > 0
+    assert any(factor.get("anomaly_ids") for factor in assessment["factors"])
+    assert verification["status"] == "unresolved"
+    import json
+
+    json.dumps(report)
 
 
 def test_parent_worker_rejects_unlinked_source_reference_before_enqueue(tmp_path):
