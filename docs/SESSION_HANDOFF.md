@@ -683,37 +683,30 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 
 
 
-### 2026-12-17 — WAL fail-closed integrity hardening (PR #173 in review)
+### 2026-12-17 — WAL fail-closed integrity hardening (PR #173 merged)
 
-- PR #172 (static WAL cryptographic/recovery review) merged into master as
-  `5cb333dec34bcac627ee8196238ea1edaa36e805`. Its exact head
-  `df9b380a1475604529a22d0fe060da9bdc631893` passed Build Pipeline
-  (run 860, `50139653796`), Coverage (run 516, `50139653450`), Security
-  (run 528, `50139653422`), Lint (run 780, `50139653397`), and Docker
-  (run 608, `50139653388`).
-- Opened PR #173 on `fix/wal-fail-closed-integrity` for immediate integrity
-  hardening only. It introduces `WALIntegrityError`; replay now raises on
-  authentication failure, malformed/partial v3 headers, truncated frame
-  headers or payloads, invalid frame lengths, and authenticated invalid JSON.
-  It no longer returns a silently partial/empty log for these failures.
-- Append and transaction commit revalidate the existing log before writing,
-  so a damaged tail is not extended. The write path now enforces the same
-  64 MiB frame ceiling used by replay. LSN assignment occurs only after a
-  record is accepted into the transaction buffer or written.
-- Tests now use the same WAL path for wrong-key validation, require tampering
-  to raise, cover a tampered middle record, truncated tail/append refusal,
-  partial v3 header, and oversized write rejection. Removed the tautological
-  `or True` assertion and replaced it with a check that the actual master key
-  bytes do not appear in the log.
-- This PR does not truncate or repair damaged tails; it refuses replay/write
-  and preserves the bytes for operator-led recovery. It does not add durable
-  transaction commit markers, inter-process writer locking, key-file
-  provisioning/DACL changes, or a new encryption format. These remain separate
-  high-priority work and production gates.
-- No v1/v2/v3 record layout was changed; no automatic migration or rewrite is
-  performed. No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or
-  evidence-correlation algorithm changed. Recurring monitoring remains disabled.
-- Validation status: CI must pass on the exact latest PR #173 head before
-  merge. Do not claim WAL production readiness while transaction atomicity,
-  cross-process serialization, key lifecycle/ACLs, and versioned AEAD
-  migration remain unresolved.
+- PR #173 merged into `master` as
+  `4bf5cff9e34a60b7d4e9ff949a02cdb7c1a8af5b`; exact tested head:
+  `3e312d666d20aa31c14b5c62f12dc6108095987e`.
+- The merged change introduces `WALIntegrityError` and fails closed for
+  authentication failures, malformed/partial v3 headers, truncated frame
+  headers/payloads, invalid frame lengths, and authenticated invalid payloads.
+- Append and commit validate the existing WAL before extending it; writes
+  enforce the 64 MiB replay frame ceiling. Regression tests cover wrong-key
+  validation on the same file, tampered records, truncated tails, partial v3
+  headers, and oversized writes. The tautological `or True` assertion was
+  removed.
+- No existing v1/v2/v3 layout was changed; damaged tails are preserved and
+  rejected, not automatically truncated or repaired. No protected analysis
+  algorithms changed; recurring monitoring remains disabled.
+- Remaining production gates: durable transaction commit/recovery semantics,
+  cross-process writer serialization and LSN allocation, robust key-file
+  creation and Windows DACL verification, and versioned standard-AEAD
+  migration. Do not claim production readiness until these are addressed.
+- Next implementation step: design and test transaction framing/recovery
+  semantics before modifying the WAL write path. A committed transaction must
+  be replayed in full or not exposed; an incomplete transaction must never
+  leak partial operations. Add crash-injection tests at every frame boundary.
+  Then add a cross-platform process lock around the complete
+  validate/allocate/write critical section, with concurrent-process tests.
+  Keep the AEAD format migration separate and versioned.
