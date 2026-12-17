@@ -59,12 +59,6 @@ def validate_source_observation_ids(
         if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 0:
             raise ValueError("parent snapshot sequence must be a non-negative integer")
 
-        occurrence = {
-            "monitoring_id": monitoring_id,
-            "sequence": sequence,
-            "asset_ids": [],
-            "relationship_ids": [],
-        }
         for collection_name, records, occurrence_key in (
             ("assets", assets, "asset_ids"),
             ("relationships", relationships, "relationship_ids"),
@@ -128,10 +122,25 @@ def validate_source_observation_ids(
                         raise ValueError(
                             "one evidence ID maps to conflicting provenance"
                         )
+                    occurrence = next(
+                        (
+                            item
+                            for item in entry["occurrences"]
+                            if item["monitoring_id"] == monitoring_id
+                            and item["sequence"] == sequence
+                        ),
+                        None,
+                    )
+                    if occurrence is None:
+                        occurrence = {
+                            "monitoring_id": monitoring_id,
+                            "sequence": sequence,
+                            "asset_ids": [],
+                            "relationship_ids": [],
+                        }
+                        entry["occurrences"].append(occurrence)
                     if record["id"] not in occurrence[occurrence_key]:
                         occurrence[occurrence_key].append(record["id"])
-                    if occurrence not in entry["occurrences"]:
-                        entry["occurrences"].append(occurrence)
 
     missing = [value for value in requested if value not in indexed]
     if missing:
