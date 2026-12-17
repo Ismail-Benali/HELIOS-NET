@@ -493,8 +493,7 @@ def summarize_parent_verification(
             parent_snapshots, expected_source_ids
         )
         if (
-            tuple(execution.get("source_observation_ids", ()))
-            != expected_source_ids
+            tuple(execution.get("source_observation_ids", ())) != expected_source_ids
             or document.get("source_evidence_refs") != expected_source_refs
         ):
             raise ValueError(
