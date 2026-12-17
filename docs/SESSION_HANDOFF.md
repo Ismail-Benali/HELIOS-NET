@@ -717,3 +717,43 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
   merge. Do not claim WAL production readiness while transaction atomicity,
   cross-process serialization, key lifecycle/ACLs, and versioned AEAD
   migration remain unresolved.
+
+
+
+### 2026-12-17 — WAL fail-closed hardening merged; transaction atomicity in review
+
+- PR #173 merged into `master` as
+  `4bf5cff9e34a60b7d4e9ff949a02cdb7c1a8af5b`. Exact head:
+  `3e312d666d20aa31c14b5c62f12dc6108095987e`.
+- All five exact-head workflows passed: Build Pipeline run 862
+  (`50143169409`), Coverage run 518 (`50143169426`), Security run 530
+  (`50143169413`), Lint run 782 (`50143169394`), and Docker run 610
+  (`50143169592`). No PR reviews or inline review threads were present.
+- PR #173 added fail-closed WAL replay and append behavior for authentication
+  failures, malformed/partial v3 headers, truncated frames, invalid payloads,
+  and oversized writes. Damaged tails are preserved, not truncated. Wrong-key
+  and tautological tests were corrected. No v1/v2/v3 frame layout or
+  cryptographic construction changed.
+- PR #174 (branch `fix/wal-transaction-commit-markers`) adds transaction
+  begin/record/commit envelopes inside the existing encrypted frame payload.
+  Commit writes and fsyncs begin+data first, then writes and fsyncs a separate
+  commit marker. Replay exposes transaction records only after a matching
+  commit marker; a complete but unterminated transaction is hidden and marks
+  the log incomplete. New begin/append/commit calls refuse to extend such a
+  log, preserving the incomplete bytes for operator recovery.
+- Existing unframed v1/v2/v3 records remain readable as already-committed
+  records. The binary frame/header layout is unchanged and no automatic
+  migration or rewrite occurs. A downgrade to older application code is not
+  guaranteed to hide the new transaction envelopes; do not roll back the
+  application version after writing new-format transaction payloads without
+  an explicit compatibility plan.
+- PR #174 tests simulate failure between data fsync and commit-marker fsync,
+  verify uncommitted operations are not returned, verify append is blocked
+  afterward, and verify marker records are hidden from the public replay API.
+- PR #174 validation is pending on its exact latest head. Do not merge until
+  Build Pipeline, Coverage, Lint, Security, and Docker pass.
+- Cross-process writer locking and LSN allocation are intentionally not yet
+  addressed in PR #174; separate instances/processes can still race. Key-file
+  durability/Windows DACL validation, torn-tail recovery, and versioned AEAD
+  migration remain open production gates. No protected analysis algorithm or
+  recurring monitoring behavior changed.
