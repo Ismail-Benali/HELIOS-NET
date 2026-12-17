@@ -3,7 +3,7 @@
 > **Purpose:** This file is the durable source of truth for resuming HELIOS-NET work in any new ChatGPT session. Read it before making repository changes, then verify live GitHub state because PRs, commits, and CI results can change.
 
 **Repository:** https://github.com/Ismail-Benali/HELIOS-NET  
-**Last checkpoint:** 2026-12-16  
+**Last checkpoint:** 2026-12-17  
 **Default branch:** `master`
 
 ## 1. Mandatory collaboration rules
@@ -30,7 +30,7 @@ Keep the current polyglot division unless measured evidence justifies a reviewed
 
 Do not move work into C/Rust/Go merely for language variety. Measure CPU, peak RSS, throughput, queue latency, context switching and cancellation latency first.
 
-## 3. Current repository state (verified 2026-12-16)
+## 3. Current repository state (verified 2026-12-17)
 
 The PR chain recorded below in older session logs is historical, not pending work.
 PRs #147, #148, #149, #153, #154, #155, #156, and #157 are merged. The latest verified master checkpoint for this follow-up includes the
@@ -64,9 +64,7 @@ merge of PR #161; verify the live default-branch SHA before additional changes.
   collection remain disabled.
 - The external scanner workflow's HTTP 402/no-credit result is an unavailable
   external service result, not evidence of a repository security failure.
-- Remaining engineering gates: broader end-to-end/report scenarios, global
-  resource governance, and independent WAL cryptographic review. The basic
-  parent-owned child-execution and unresolved-summary path is implemented.
+- Remaining engineering gates: broader end-to-end/report scenarios, CPU/RSS and request-rate budgets, credential lifecycle, source-reference lineage validation, and independent WAL cryptographic review. Global queue/worker backpressure and bounded operator-invoked observation retention are implemented in PR #169.
 
 ## 4. Engineering findings and required follow-through
 
@@ -633,3 +631,17 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - Replacement record: PR #168's original branch (feat/verification-resource-governance-final, final head 5880e30861d6729f73a9be35b6b2ef1f229b485b) conflicted with master in the three documentation files after the PR #166 synchronization, no workflow had ever run on that final head, and the sandbox has no git push credentials to merge master into the branch (a plain content-synchronize commit does not clear a three-way merge conflict). PR #168 was closed and superseded by branch feat/verification-resource-governance-rebased built directly on master 6adeda8bc48a6a13bab43d46eacc0ca12ebfbc9b. The three code/test files are byte-identical to 5880e30 (verified via blob SHAs 004b076c48287de394ea462e2d18d0b7cd2ee268, 57d4118fb0e4fecea99f7caac62ffc535426c40a, and f552f1c8c5652c1085bfad5432468efa7507a33b); the documentation sections were re-applied in chronological order after the master sections. Local validation before push: 22 verification-queue/worker tests and 43 monitoring tests passed; ruff format/check passed on the three changed files; strict mypy passed on engine/verification_queue.py.
 - No local test execution is claimed for CI substitution: exact-head CI remains the merge gate. No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithm changed. Recurring scheduling remains disabled.
 - Next action: exact-head CI must pass on the replacement PR (Linux/Windows build, native builds, strict Mypy, Ruff, Security, Coverage, Docker) before merge. After merge, update this handoff with the actual merge SHA and final workflow run IDs.
+
+
+### 2026-12-17 — global verification resource governance merged
+
+- PR #168 was closed unmerged and superseded because its final head had no exact-head CI and its documentation diff conflicted with the synchronized master state.
+- PR #169 replaced it on branch `feat/verification-resource-governance-rebased`, based directly on master `6adeda8bc48a6a13bab43d46eacc0ca12ebfbc9b`. The code/test files were byte-identical to PR #168's final code/test blobs; documentation was reapplied after the current master sections.
+- Merged PR #169 by squash into master. Merge commit: `5918c7fd8f6bbd793c6a591fed8717c41f275382`. PR: https://github.com/Ismail-Benali/HELIOS-NET/pull/169.
+- Exact PR head validated: `f337cdc97f05cc6184e3081bb37de67bd1c418fe`. All five workflows passed: Build Pipeline run 829 (run ID `49944925072`), Docker run 577 (`49944925096`), Lint run 749 (`49944925115`), Coverage run 485 (`49944925080`), Security run 497 (`49944925066`). Linux/Windows build-and-test and native-wheel jobs passed. Optional signing, release-image publishing, benchmark, and some platform-specific steps were skipped by workflow conditions; do not describe those skipped steps as executed.
+- PR review query returned no submitted reviews and no inline review threads. The PR was mergeable and all five reported workflows completed successfully on the exact head before merge.
+- Integrated behavior: global queued/running task cap defaults to 500; at most four unexpired child leases across the shared SQLite database; one active lease per worker identity; inactive-parent queued/running tasks are retired across monitorings before enqueue capacity accounting and before claim/worker accounting; observation retention is operator-invoked, dry-run by default, bounded to 1,000 rows by default and 10,000 maximum per call, and only applies when parent and child are terminal.
+- Regression coverage added for global capacity across queue instances/monitorings, stale-task retirement before local/global capacity checks, active worker limits, and dry-run/bounded retention.
+- Remaining gaps: deployment-level CPU/RSS controls, request-rate budgets, credential lifecycle, broader end-to-end/report and reference-dataset scenarios, source-reference lineage validation against originating evidence, and independent WAL cryptographic review. Recurring scheduling remains disabled.
+- No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithms changed. Scope enforcement, lease/fencing, immutable evidence, and timeout semantics remain required.
+- Next action: perform the next P1 end-to-end/report and source-reference-lineage review; do not activate recurring scheduling or change protected algorithms without explicit approval.
