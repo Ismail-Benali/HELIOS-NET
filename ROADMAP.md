@@ -66,7 +66,7 @@ business logic or bypass scope enforcement.
 **Exit gate:** the one-shot collector must remain scope-bound and lease-fenced.
 Parent/child lifecycle checks, a one-shot executor, and explicit parent-owned
 request orchestration/summary are implemented. Recurring network collection
-remains disabled until source-reference lineage validation, global
+remains disabled until global
 deployment CPU/RSS and per-host request-rate budgets, collection completeness,
 credential-expiry handling, bounded retry/backoff, source-reference lineage
 validation, broader cancellation measurements, and operator policy review are
@@ -255,3 +255,20 @@ credential lifecycle, source-reference lineage validation, broader
 end-to-end/report/reference-dataset scenarios, and independent WAL
 cryptographic review. Recurring scheduling remains disabled. No protected
 scoring, graph, anomaly, ranking, or evidence-correlation algorithms changed.
+
+
+## Source evidence lineage checkpoint — implementation branch (2026-12-17)
+
+**In progress — exact-head CI pending.** Branch
+`fix/verification-source-evidence-lineage` validates requested source
+observation IDs against the immutable parent candidate's graph evidence.
+Evidence IDs are recomputed from their canonical content; references are
+checked before enqueue, again before child collection, and during parent
+summary generation. Child observations retain the matched original evidence
+IDs and graph occurrences. This is provenance validation, not evidence
+adjudication or source-independence inference.
+
+Remaining work: broader end-to-end/report/reference-dataset scenarios,
+deployment CPU/RSS and per-host request-rate budgets, credential lifecycle,
+and independent WAL cryptographic review. Recurring scheduling remains
+disabled; protected analysis algorithms remain unchanged.
