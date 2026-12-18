@@ -342,17 +342,18 @@ authorized by this checkpoint.
 
 ## WAL key provisioning — PR #179 (2026-12-18)
 
-Issue #178 is under implementation in PR
-https://github.com/Ismail-Benali/HELIOS-NET/pull/179. The change serializes
-key resolution under the WAL process lock, creates the key exclusively, verifies
-POSIX mode/ownership or a protected Windows owner+SYSTEM DACL, handles short
-writes, fsyncs the key and POSIX parent directory where supported, and fails
-closed on permission or durability errors. Malformed keys are atomically
-replaced only when the WAL is empty; non-empty WALs fail closed. It includes fault-injection,
-symlink, concurrent-initializer, and Windows DACL tests plus
-`docs/WAL-KEY-SECURITY.md`.
+Issue #178 and PR #179 are complete. PR #179 was merged to
+`master` as `f8f0e9b86c305f58d2d41a5474ba38f3f89d4986`. Exact-head CI and
+all five post-merge workflows passed, including Linux and Windows build/test
+jobs and the native Windows DACL integration test. The implementation
+serializes key resolution under the WAL process lock, creates keys exclusively,
+verifies POSIX mode/ownership or a protected Windows owner+SYSTEM DACL, handles
+short writes, fsyncs the key and POSIX parent directory where supported, and
+fails closed on permission or durability errors. Malformed keys are atomically
+replaced only when the WAL is empty; non-empty WALs fail closed.
+`docs/WAL-KEY-SECURITY.md` documents the threat model and recovery policy.
 
-Do not merge until exact-head CI passes on Linux and Windows, especially the
-Windows DACL integration test. The WAL on-disk format and encryption bytes are
-unchanged. AEAD migration, torn-tail recovery, protected algorithms, and
-recurring monitoring remain outside scope.
+The WAL on-disk format and encryption bytes are unchanged. Remaining WAL gates
+are independent cryptographic review/versioned AEAD migration and operator
+recovery for torn transaction tails. Protected algorithms remain unchanged,
+and recurring monitoring remains disabled.
