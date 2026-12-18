@@ -491,7 +491,9 @@ class TransactionalWAL:
         advapi32 = win_dll("advapi32", use_last_error=True)
         kernel32 = win_dll("kernel32", use_last_error=True)
         get_last_error = getattr(ctypes, "get_last_error", lambda: 0)
-        format_error = getattr(ctypes, "FormatError", lambda code: f"Windows error {code}")
+        format_error = getattr(
+            ctypes, "FormatError", lambda code: f"Windows error {code}"
+        )
         target_path = path or self.key_path
 
         def fail(operation: str) -> None:
@@ -625,9 +627,7 @@ class TransactionalWAL:
         sid_string = wintypes.LPWSTR()
         try:
             required = wintypes.DWORD()
-            advapi32.GetTokenInformation(
-                token, 1, None, 0, ctypes.byref(required)
-            )
+            advapi32.GetTokenInformation(token, 1, None, 0, ctypes.byref(required))
             if required.value == 0:
                 fail("GetTokenInformation(size)")
             token_buffer = ctypes.create_string_buffer(required.value)
@@ -639,16 +639,12 @@ class TransactionalWAL:
                 ctypes.byref(required),
             ):
                 fail("GetTokenInformation(TokenUser)")
-            token_user = ctypes.cast(
-                token_buffer, ctypes.POINTER(_TOKEN_USER)
-            ).contents
+            token_user = ctypes.cast(token_buffer, ctypes.POINTER(_TOKEN_USER)).contents
             owner_sid = token_user.User.Sid
             if not owner_sid:
                 raise PermissionError("current Windows token has no user SID")
 
-            if not advapi32.ConvertSidToStringSidW(
-                owner_sid, ctypes.byref(sid_string)
-            ):
+            if not advapi32.ConvertSidToStringSidW(owner_sid, ctypes.byref(sid_string)):
                 fail("ConvertSidToStringSidW(owner)")
             owner_sid_text = sid_string.value
             kernel32.LocalFree(ctypes.cast(sid_string, ctypes.c_void_p))
@@ -658,9 +654,7 @@ class TransactionalWAL:
 
             system_sid_text = "S-1-5-18"
             expected_sids = {owner_sid_text, system_sid_text}
-            sddl_aces = "".join(
-                f"(A;;FA;;;{sid})" for sid in sorted(expected_sids)
-            )
+            sddl_aces = "".join(f"(A;;FA;;;{sid})" for sid in sorted(expected_sids))
             sddl = f"D:P{sddl_aces}"
             if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 sddl, 1, ctypes.byref(security_descriptor), None
@@ -742,9 +736,7 @@ class TransactionalWAL:
                 ace_pointer = ctypes.c_void_p()
                 if not advapi32.GetAce(dacl, index, ctypes.byref(ace_pointer)):
                     fail("GetAce")
-                header = ctypes.cast(
-                    ace_pointer, ctypes.POINTER(_ACE_HEADER)
-                ).contents
+                header = ctypes.cast(ace_pointer, ctypes.POINTER(_ACE_HEADER)).contents
                 if header.AceType != 0 or header.AceFlags != 0:
                     raise PermissionError(
                         "WAL key DACL contains a non-allow or inheritable ACE"
@@ -767,7 +759,9 @@ class TransactionalWAL:
                 ace_sid = ace_sid_string.value
                 kernel32.LocalFree(ctypes.cast(ace_sid_string, ctypes.c_void_p))
                 if not ace_sid:
-                    raise PermissionError("WAL key DACL contains an unidentifiable principal")
+                    raise PermissionError(
+                        "WAL key DACL contains an unidentifiable principal"
+                    )
                 if ace_sid not in expected_sids or ace_sid in seen_sids:
                     raise PermissionError(
                         "WAL key DACL contains an unexpected or duplicate principal"
