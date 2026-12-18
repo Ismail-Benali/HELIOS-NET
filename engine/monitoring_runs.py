@@ -78,7 +78,6 @@ def _reject_sensitive_payload_fields(value: Any) -> None:
             _reject_sensitive_payload_fields(child)
 
 
-
 def _timestamp(now_epoch: int | float) -> str:
     if isinstance(now_epoch, bool) or not isinstance(now_epoch, (int, float)):
         raise ValueError("now_epoch must be a finite Unix timestamp")
