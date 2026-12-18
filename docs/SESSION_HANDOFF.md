@@ -836,7 +836,7 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 
 ### 2026-12-18 — WAL key provisioning implementation opened for CI (#179)
 
-- Issue #178 is being implemented in draft PR #179: https://github.com/Ismail-Benali/HELIOS-NET/pull/179.
+- Issue #178 is being implemented in PR #179: https://github.com/Ismail-Benali/HELIOS-NET/pull/179.
 - Current branch: `security/wal-atomic-key-provisioning`. The implementation acquires the existing process lock before key resolution; creates the adjacent key exclusively; applies POSIX mode 0600 or a protected Windows owner+SYSTEM DACL before writing bytes; handles short writes; fsyncs the key and POSIX parent directory where supported; verifies existing key ownership/permissions; rejects links/reparse points; atomically replaces a malformed key only when the WAL is empty; refuses replacement when the WAL contains bytes; and removes only the created file identity on failed initialization.
 - Added `docs/WAL-KEY-SECURITY.md` for key source precedence, threat model, backup/restore, key-loss handling, and explicit platform guarantees. Added tests for short writes, write/fsync failure cleanup, POSIX permission repair, symlink rejection, empty/non-empty WAL key recovery, concurrent process initialization, and Windows DACL verification. Windows-only branches are conditionally exercised on Windows CI without skip markers that would break the Linux coverage gate.
 - PR #179 is open for review. Exact-head CI is required before merge; Windows PowerShell/.NET DACL integration is a critical gate. Do not claim the Windows ACL policy is validated until that runner passes. Any CI failure must be fixed and revalidated on the final head.
