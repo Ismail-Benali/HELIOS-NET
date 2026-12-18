@@ -655,13 +655,13 @@ class TransactionalWAL:
             system_sid_text = "S-1-5-18"
             expected_sids = {owner_sid_text, system_sid_text}
             sddl_aces = "".join(f"(A;;FA;;;{sid})" for sid in sorted(expected_sids))
-            sddl = f"D:P{sddl_aces}"
+            sddl = f"O:{owner_sid_text}D:P{sddl_aces}"
             if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 sddl, 1, ctypes.byref(security_descriptor), None
             ):
                 fail("ConvertStringSecurityDescriptorToSecurityDescriptorW")
 
-            set_security = 0x00000004 | 0x80000000
+            set_security = 0x00000001 | 0x00000004 | 0x80000000
             if not advapi32.SetFileSecurityW(
                 str(target_path), set_security, security_descriptor
             ):
