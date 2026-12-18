@@ -129,20 +129,24 @@ class TransactionalWAL:
     def __init__(self, wal_path: str | Path, master_key: bytes | None = None):
         self.path = Path(wal_path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._process_lock = _ProcessFileLock(self.path)
         self._key = self._resolve_key(master_key)
         self._salt: bytes | None = None
         self._enc_key: bytes | None = None
         self._mac_key: bytes | None = None
         self._v3 = False
         self._legacy = False
-        self._load_v3_header()
+        self._process_lock.acquire()
+        try:
+            self._load_v3_header()
+        finally:
+            self._process_lock.release()
         self._lsn = 0
         self._active_txn = False
         self._txn_buffer: list[bytes] = []
         self._txn_id: str | None = None
         self._incomplete_transaction = False
         self._lock = threading.RLock()
-        self._process_lock = _ProcessFileLock(self.path)
         self._init_lsn()
 
     @property
