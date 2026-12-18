@@ -20,8 +20,6 @@ import pytest
 from core.wal import TransactionalWAL, WALIntegrityError
 
 
-
-
 def _multiprocess_wal_writer(wal_path: str, worker_id: int, count: int) -> None:
     """Top-level target so the test also works with Windows spawn."""
     for index in range(count):
