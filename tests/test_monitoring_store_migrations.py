@@ -124,6 +124,7 @@ def test_schema_v3_migrates_recent_alert_index_without_data_loss(tmp_path):
             )
         }
     assert "host_request_slots" in tables
+    assert "host_request_clock" in tables
     details = _plan(str(migrated.db_path))
     assert any("idx_alerts_recent_v2" in detail for detail in details)
     assert not any("USE TEMP B-TREE" in detail for detail in details)
