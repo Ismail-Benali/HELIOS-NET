@@ -187,8 +187,11 @@ shared SQLite ledger. Reservations serialize DNS and HTTP probes (including
 redirect probes) across workers and processes that use the same ledger; the
 default minimum interval is 100 ms per normalized hostname/IP. Each reservation
 is lease-checked before and after waiting, and the wait is bounded by the active
-collection deadline. A clock rollback for a host fails closed. Standalone
-collector calls and workers using different databases do not share this limit.
+collection deadline. The limiter uses the OS monotonic clock, so wall-clock
+adjustments do not change request spacing. If the monotonic epoch resets after
+an OS reboot, stale slots are cleared because no pre-reboot request can remain
+in flight. Standalone collector calls and workers using different databases do
+not share this limit.
 
 A production scheduler still needs a reviewed trigger policy, credential
 lifecycle/expiry handling, deployment CPU/RSS governance, retry/backoff and
