@@ -101,9 +101,7 @@ def test_enqueue_rejects_inline_credentials_before_persistence(tmp_path, payload
         )
 
     with store._session() as connection:
-        count = connection.execute(
-            "SELECT COUNT(*) FROM monitoring_runs"
-        ).fetchone()[0]
+        count = connection.execute("SELECT COUNT(*) FROM monitoring_runs").fetchone()[0]
     assert count == 0
 
 
@@ -121,9 +119,7 @@ def test_enqueue_rejects_credentials_in_idempotency_key(tmp_path):
         )
 
     with store._session() as connection:
-        count = connection.execute(
-            "SELECT COUNT(*) FROM monitoring_runs"
-        ).fetchone()[0]
+        count = connection.execute("SELECT COUNT(*) FROM monitoring_runs").fetchone()[0]
     assert count == 0
 
 
