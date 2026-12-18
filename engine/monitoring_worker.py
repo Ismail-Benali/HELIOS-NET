@@ -79,6 +79,36 @@ def run_next_monitoring_cycle(
 
     last_pace = [clock_started]
 
+    def guarded_host_request(host: str, deadline: float) -> None:
+        queue.assert_lease(
+            monitoring_id,
+            owner_id,
+            lease_token,
+            now_epoch=current_epoch(),
+        )
+        delay = queue.store.reserve_host_request_slot(
+            host,
+            now_epoch=current_epoch(),
+            min_interval_seconds=0.1,
+        )
+        remaining = deadline - clock()
+        if delay >= remaining:
+            raise monitoring_collector.CollectionDeadlineExceeded(
+                "global host request budget exceeds collection deadline"
+            )
+        if delay > 0:
+            sleep(delay)
+        if clock() >= deadline:
+            raise monitoring_collector.CollectionDeadlineExceeded(
+                "collection deadline exceeded while waiting for host request slot"
+            )
+        queue.assert_lease(
+            monitoring_id,
+            owner_id,
+            lease_token,
+            now_epoch=current_epoch(),
+        )
+
     def guarded_pace() -> None:
         queue.assert_lease(
             monitoring_id,
@@ -169,22 +199,25 @@ def run_next_monitoring_cycle(
                     "lease does not leave enough time for collection and commit reserve"
                 )
 
-            collection = collector(
-                scope=scope,
-                target=target,
-                seeds=payload.get("seeds"),
-                max_hosts=payload.get("max_hosts", 50),
-                max_requests=payload.get("max_requests", 200),
-                web_ports=payload.get("web_ports"),
-                timeout=payload.get("timeout", 3.0),
-                deadline_seconds=collection_budget,
-                clock=clock,
-                resolve=resolve,
-                probe=probe,
-                pace=guarded_pace,
-                observed_at=observed_at,
-                reference=f"monitoring:{monitoring_id}:{run_id}",
-            )
+            collector_kwargs: dict[str, Any] = {
+                "scope": scope,
+                "target": target,
+                "seeds": payload.get("seeds"),
+                "max_hosts": payload.get("max_hosts", 50),
+                "max_requests": payload.get("max_requests", 200),
+                "web_ports": payload.get("web_ports"),
+                "timeout": payload.get("timeout", 3.0),
+                "deadline_seconds": collection_budget,
+                "clock": clock,
+                "resolve": resolve,
+                "probe": probe,
+                "pace": guarded_pace,
+                "observed_at": observed_at,
+                "reference": f"monitoring:{monitoring_id}:{run_id}",
+            }
+            if collector is monitoring_collector.collect_authorized_assets:
+                collector_kwargs["host_request_gate"] = guarded_host_request
+            collection = collector(**collector_kwargs)
             queue.update_progress(
                 run_id,
                 monitoring_id,
@@ -425,6 +458,7 @@ def run_next_monitoring_cycle(
                 resolve=child_resolver,
                 probe=child_probe,
                 pace=guarded_pace,
+                host_request_gate=guarded_host_request,
                 parent_run_id=run_id,
             )
             if child_result is None:
