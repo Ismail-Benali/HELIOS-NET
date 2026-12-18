@@ -102,9 +102,7 @@ def test_complete_one_shot_run_commits_snapshot_and_finishes(tmp_path):
     with sqlite3.connect(store.db_path) as connection:
         gated_hosts = {
             row[0]
-            for row in connection.execute(
-                "SELECT host_key FROM host_request_slots"
-            )
+            for row in connection.execute("SELECT host_key FROM host_request_slots")
         }
     assert gated_hosts == {"app.example.test", "10.0.0.5"}
 
