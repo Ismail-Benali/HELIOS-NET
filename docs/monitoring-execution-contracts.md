@@ -1,6 +1,6 @@
 # Monitoring Execution Contracts: DNS, Dual Stack, and Conditional Verification
 
-**Status (verified 2026-12-18):** DNS/dual-stack transport, the one-shot authorized collector, parent-owned verification execution and unresolved summaries, source-evidence lineage validation, monitoring-to-campaign report integration, shared-database backpressure, and bounded operator-invoked retention are merged (PRs #148–#171, #169, and #170). Child execution remains explicitly requested, bounded, lease-fenced, and one-shot. Recurring scheduling remains disabled. Deployment CPU/RSS and global per-host request-rate governance, credential lifecycle/expiry policy, broader operational failure/clock-skew policy, production retention/archival procedures, and independent WAL cryptographic review remain open gates.  
+**Status (verified 2026-12-18):** DNS/dual-stack transport, the one-shot authorized collector, parent-owned verification execution and unresolved summaries, source-evidence lineage validation, monitoring-to-campaign report integration, shared-database backpressure, and bounded operator-invoked retention are merged (PRs #148–#171, #169, and #170). Child execution remains explicitly requested, bounded, lease-fenced, and one-shot. Recurring scheduling remains disabled. Deployment CPU/RSS governance, credential lifecycle/expiry policy, broader operational failure/clock-skew policy, production retention/archival procedures, and independent WAL cryptographic review remain open gates. PR #181 adds shared per-host request slots for one-shot workers using the same SQLite ledger; exact-head CI is pending.  
 **Parent work:** Issue #111  
 
 This document defines the first implementation boundary for the agreed monitoring architecture. It does not authorize recurring collection or change RiskScorer, TemporalAssetGraph, or other analysis algorithms.
@@ -124,7 +124,7 @@ operation to receive the same mid-collection stop guarantee.
 3. **Done for the monitoring path:** extend the existing resolver with a cancellable async transport, per-host deadline, and one collection-wide deadline spanning all seeds, DNS/retries, pacing, and HTTP probes. The worker clamps the budget to the remaining lease minus a five-second commit reserve. The legacy list-returning `resolve()` API also delegates to this bounded transport; use `resolve_typed()` when outcome distinctions and provenance are required.
 4. **Done for explicit one-shot execution:** parent-owned verification requests are enqueued idempotently, bounded child tasks execute under parent and child lease/fencing checks, source evidence lineage is validated against immutable baseline/candidate snapshots, and the parent produces an auditable `UNRESOLVED` summary. No evidence adjudication or automatic scheduling is implemented.
 5. **Done for the one-shot worker:** derive fresh lease time from an injected monotonic clock, check it at collector pacing boundaries, and revalidate at every durable queue/commit boundary. No automatic lease renewal is enabled.
-6. **Partially done (PR #169):** shared SQLite global pending/active-worker caps, cross-monitor orphan retirement, and bounded dry-run-first terminal-observation retention are implemented. Deployment CPU/RSS limits, per-host request-rate budgets, credential lifecycle, and measurement of the existing C engine boundary remain open.
+6. **Partially done (PR #169):** shared SQLite global pending/active-worker caps, cross-monitor orphan retirement, and bounded dry-run-first terminal-observation retention are implemented. PR #181 adds shared per-host request slots across workers using the same SQLite ledger. Deployment CPU/RSS limits, credential lifecycle, cross-database/fleet-wide rate governance, and measurement of the existing C engine boundary remain open.
 7. **Done for PR #169 integration:** the exact final head passed Build Pipeline (Linux/Windows and native wheels), Coverage, Lint, Security, and Docker. Continue reproducible resource/performance measurements against the same baseline before expanding worker counts.
 
 ## Required safety invariants
@@ -532,9 +532,9 @@ The parent-owned orchestration and one-shot independent executor described above
 - Before global capacity is counted or a child is claimed, queued/running tasks whose parent is terminal, whose current monitoring lease is missing/expired/replaced, or whose staged candidate is committed are retired across all monitorings. This prevents orphan tasks from another monitoring from consuming global capacity.
 - Terminal observation retention is an explicit operator call. It is read-only by default (dry_run=True) and deletes no more than the requested batch (default 1,000; maximum 10,000) from observations whose parent and child tasks are terminal. No scheduled or automatic pruning is enabled.
 
-The global task/worker limits do not impose CPU/RSS limits, per-host request-rate budgets, or credential lifecycle controls. Those remain deployment/operator responsibilities and are not implied by this queue change. Observation retention is a deliberate data-lifecycle operation; operators must review the dry-run count and preserve any evidence required by their retention policy before applying deletion.
+The global task/worker limits do not impose deployment CPU/RSS limits or credential lifecycle controls. PR #181 separately adds per-host request-slot reservations for DNS and HTTP work; these coordinate only workers sharing one SQLite ledger and do not provide fleet-wide or cross-database rate governance. Observation retention is a deliberate data-lifecycle operation; operators must review the dry-run count and preserve any evidence required by their retention policy before applying deletion.
 
-This governance increment was delivered via replacement PR #169 after the original PR #168 branch conflicted with the master documentation synchronization and had no CI on its final head. PR #169 is merged to master as 5918c7fd8f6bbd793c6a591fed8717c41f275382 after all five exact-head workflows passed. Remaining resource work is deployment CPU/RSS enforcement, per-host request-rate budgets, and credential lifecycle. No scoring, graph, anomaly, ranking, or evidence-correlation algorithm is changed.
+This governance increment was delivered via replacement PR #169 after the original PR #168 branch conflicted with the master documentation synchronization and had no CI on its final head. PR #169 is merged to master as 5918c7fd8f6bbd793c6a591fed8717c41f275382 after all five exact-head workflows passed. Remaining resource work is deployment CPU/RSS enforcement, credential lifecycle, cross-database/fleet-wide rate governance, and broader resource measurements. No scoring, graph, anomaly, ranking, or evidence-correlation algorithm is changed.
 
 
 ## Resource governance — merged 2026-12-17 (PR #169)
@@ -559,7 +559,7 @@ Implemented boundaries:
   observations whose parent and child are terminal.
 
 Not implemented by this increment: deployment CPU/RSS enforcement,
-per-host request-rate budgets, credential lifecycle, automatic scheduling,
+credential lifecycle, automatic scheduling,
 and evidence adjudication. Source-reference lineage validation was completed
 separately in PR #170. No recurring scheduler or live continuous collection is
 enabled. No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or
@@ -599,8 +599,8 @@ PR #171 subsequently added the offline monitoring-to-campaign report integration
 scenario (baseline → parent collection → child verification → unresolved summary
 → report assembly), including evidence correlation and anomaly-linked risk
 rationale assertions. Broader crash/recovery and reference-dataset evaluation
-remain open. Deployment CPU/RSS enforcement, per-host request-rate budgets,
-credential lifecycle/expiry policy, and operator-reviewed partial-failure and
+remain open. Deployment CPU/RSS enforcement, credential lifecycle/expiry policy,
+cross-database/fleet-wide request-rate governance, and operator-reviewed partial-failure and
 clock-skew procedures remain open. Independent WAL cryptographic review is a
 separate production gate documented in `docs/WAL-CRYPTOGRAPHIC-REVIEW.md`.
 
