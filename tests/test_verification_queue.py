@@ -546,7 +546,6 @@ def test_child_completion_is_rejected_after_parent_termination(tmp_path):
     assert queue.get_task(task["task_id"])["state"] == "running"
 
 
-
 @pytest.mark.parametrize(
     "request",
     [
