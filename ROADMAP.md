@@ -52,7 +52,7 @@ business logic or bypass scope enforcement.
 | Priority | Work | State | Completion evidence |
 |---|---|---|---|
 | P2 | WAL durability and cryptographic review | **Transaction atomicity and cross-process serialization merged (PRs #176–#177)** | PR #172 fail-closed review, PR #173 integrity hardening, and PR #176 durable transaction markers are merged. PR #177 added a cross-platform advisory lock held from begin through commit/rollback, locks standalone append and startup replay, refreshes LSN under the lock, and adds spawn-based multi-process contention tests. Exact head `5fd7956c179f883b125793bfdb317298fb871602` passed Build Pipeline on Ubuntu and Windows, Coverage, Security (Trivy/CodeQL/Dependency Review), Lint (Python/C/Go/Rust), and Docker. Windows DACL/key provisioning, torn-tail operator recovery, and versioned standard-AEAD migration remain open production gates. |
-| P2 | Resource governance | **Partially implemented — PRs #169 and #181 merged** | Shared SQLite pending/active-worker caps, orphan retirement, bounded operator-invoked retention, and per-host DNS/HTTP request-slot reservations across workers sharing one ledger are implemented. Monitoring run enqueue now rejects common credential-like field names before persistence; credentialed collection remains unsupported and this is not secret scanning. Deployment CPU/RSS limits, cross-database/fleet-wide rate governance, and broader cancellation/resource measurements remain open. Recurring monitoring remains disabled. |
+| P2 | Resource governance | **Partially implemented — PRs #169 and #181 merged** | Shared SQLite pending/active-worker caps, orphan retirement, bounded operator-invoked retention, and per-host DNS/HTTP request-slot reservations across workers sharing one ledger are implemented. Parent monitoring and child verification enqueue now reject common credential-like field names before persistence; credentialed collection remains unsupported and this is not secret scanning. Deployment CPU/RSS limits, cross-database/fleet-wide rate governance, and broader cancellation/resource measurements remain open. Recurring monitoring remains disabled. |
 
 ## P3 — Continuous asset monitoring
 
@@ -363,7 +363,7 @@ and recurring monitoring remains disabled.
 
 ## Monitoring credential payload boundary — 2026-12-18
 
-- Hardened `MonitoringRunQueue.enqueue()` to reject common credential-like keys recursively before serializing or persisting run payloads. Covered names include passwords, API keys, tokens, authorization headers, cookies, private keys, and nested/list equivalents.
+- Hardened both `MonitoringRunQueue.enqueue()` and `VerificationQueue.enqueue()` to reject common credential-like keys recursively before serializing or persisting run payloads. Covered names include passwords, API keys, tokens, authorization headers, cookies, private keys, and nested/list equivalents.
 - Added offline regression coverage proving rejected payloads do not create queued run records.
 - This is a field-name guard, not secret scanning: arbitrary strings may still contain sensitive text. Callers must not place secrets in payload values. Credentialed monitoring, secret storage, refresh, rotation, revocation, and expiry handling remain unsupported.
 - No scheduler, network behavior, protected algorithms, or WAL format/crypto changed.
