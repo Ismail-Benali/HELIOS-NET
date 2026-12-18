@@ -331,7 +331,9 @@ class TransactionalWAL:
     def _verify_posix_key_owner(self, file_stat: os.stat_result) -> None:
         get_effective_uid = getattr(os, "geteuid", None)
         if get_effective_uid is None:
-            raise PermissionError("cannot verify the effective owner of the WAL key file")
+            raise PermissionError(
+                "cannot verify the effective owner of the WAL key file"
+            )
         if file_stat.st_uid != get_effective_uid():
             raise PermissionError(
                 f"WAL key file {self.key_path} is not owned by the current effective user"
