@@ -291,6 +291,8 @@ def collect_authorized_assets(
 
     def host_gated_probe(host: str, ip: str, port: int, **kwargs: Any) -> dict[str, Any]:
         gate_host(host)
+        if ip != host:
+            gate_host(ip)
         return selected_probe(host, ip, port, **kwargs)
 
     summary = discover_assets(
