@@ -237,11 +237,15 @@ class TransactionalWAL:
                 try:
                     os.close(open_fd)
                 except OSError:
-                    log.exception("failed to close incomplete WAL key file %s", self.key_path)
+                    log.exception(
+                        "failed to close incomplete WAL key file %s", self.key_path
+                    )
             if created_stat is not None:
                 self._remove_created_key_if_same(created_stat)
             else:
-                log.exception("could not identify incomplete WAL key file %s", self.key_path)
+                log.exception(
+                    "could not identify incomplete WAL key file %s", self.key_path
+                )
             raise
         return fresh
 
@@ -278,7 +282,9 @@ class TransactionalWAL:
                     sync_stat.st_dev,
                     sync_stat.st_ino,
                 ):
-                    raise PermissionError("WAL key path changed while verifying durability")
+                    raise PermissionError(
+                        "WAL key path changed while verifying durability"
+                    )
                 os.fsync(sync_fd)
             finally:
                 os.close(sync_fd)
@@ -370,12 +376,18 @@ class TransactionalWAL:
         """Remove only the inode this initializer created after a failed write."""
         try:
             current = os.stat(self.key_path, follow_symlinks=False)
-            if (created_stat.st_dev, created_stat.st_ino) == (current.st_dev, current.st_ino):
+            if (created_stat.st_dev, created_stat.st_ino) == (
+                current.st_dev,
+                current.st_ino,
+            ):
                 os.unlink(self.key_path)
                 try:
                     self._fsync_parent_directory()
                 except OSError:
-                    log.exception("failed to persist cleanup of incomplete WAL key %s", self.key_path)
+                    log.exception(
+                        "failed to persist cleanup of incomplete WAL key %s",
+                        self.key_path,
+                    )
         except FileNotFoundError:
             return
         except OSError:
