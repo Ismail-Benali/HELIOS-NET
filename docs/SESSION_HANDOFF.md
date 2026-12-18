@@ -856,8 +856,8 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 
 ### 2026-12-18 — monitoring credential payload guard
 
-- Added a recursive field-name guard to `MonitoringRunQueue.enqueue()`. Common credential-like fields (passwords, API keys, tokens, authorization headers, cookies, private keys, and nested/list equivalents) are rejected before run payload serialization and SQLite persistence.
-- Added offline parameterized tests that assert rejection and verify no run row is created.
+- Added a shared recursive field-name guard to both `MonitoringRunQueue.enqueue()` and `VerificationQueue.enqueue()`. Common credential-like fields (passwords, API keys, tokens, authorization headers, cookies, private keys, and nested/list equivalents) are rejected before run payload serialization and SQLite persistence.
+- Added offline parameterized tests that assert rejection and verify neither a parent run row nor a child verification task is created.
 - Credentialed monitoring remains unsupported. The guard is not secret scanning and does not inspect arbitrary string values; callers must never put secret material in payloads. No credential provider, refresh/rotation/revocation, or expiry lifecycle exists.
 - This is storage-boundary hardening only. No network collection, recurring scheduler, protected scoring/graph/anomaly/evidence algorithms, or WAL framing/crypto changed.
 - Next: validate exact PR head across Linux/Windows, then continue deployment-level CPU/RSS governance design and operational failure/recovery tests. Keep recurring scheduling disabled.
