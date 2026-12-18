@@ -333,7 +333,7 @@ def run_next_verification_task(
                 if host_request_gate is None:
                     delay = queue.store.reserve_host_request_slot(
                         host,
-                        now_epoch=current_epoch(),
+                        now_monotonic=clock(),
                         min_interval_seconds=0.1,
                     )
                     if delay >= deadline - clock():
