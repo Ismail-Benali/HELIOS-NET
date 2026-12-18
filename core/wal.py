@@ -34,8 +34,6 @@ _KEYSTREAM_LABEL_V3 = b"helios-wal-v3-keystream"
 _MAX_RECORD_BYTES = 64 * 1024 * 1024
 
 
-
-
 _PROCESS_LOCKS_GUARD = threading.Lock()
 _PROCESS_LOCKS: dict[str, threading.RLock] = {}
 
