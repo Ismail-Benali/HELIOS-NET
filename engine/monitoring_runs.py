@@ -20,6 +20,7 @@ from core.scope import ScopeEnforcer
 from engine.monitoring_store import (
     MonitoringStore,
     _canonical_json,
+    _reject_inline_credentials,
     _validate_monitoring_id,
 )
 
@@ -251,8 +252,10 @@ class MonitoringRunQueue:
             raise ValueError(
                 "idempotency_key must be a non-empty string of at most 200 chars"
             )
+        _reject_inline_credentials(idempotency_key)
         if not isinstance(payload, dict):
             raise TypeError("payload must be an object")
+        _reject_inline_credentials(payload)
         if (
             isinstance(max_attempts, bool)
             or not isinstance(max_attempts, int)

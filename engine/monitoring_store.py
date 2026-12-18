@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
 from typing import Any, cast
+from urllib.parse import parse_qsl, urlsplit
 
 from core.scope import ScopeEnforcer
 from engine.monitoring import (
@@ -31,6 +32,141 @@ _ALERT_ID_RE = re.compile(r"alert:[0-9a-f]{24}", re.ASCII)
 _DB_SCHEMA_VERSION = 5
 _DEFAULT_MAX_DB_BYTES = 256 * 1024 * 1024
 _MAX_EVENTS_PER_CYCLE = 5000
+_INLINE_CREDENTIAL_FIELDS = {
+    "auth",
+    "authentication",
+    "authorization",
+    "proxyauthorization",
+    "header",
+    "headers",
+    "cookie",
+    "cookies",
+    "setcookie",
+    "password",
+    "passwd",
+    "passphrase",
+    "username",
+    "secret",
+    "clientsecret",
+    "apikey",
+    "accesstoken",
+    "refreshtoken",
+    "bearertoken",
+    "token",
+    "credential",
+    "credentials",
+    "privatekey",
+    "clientkey",
+    "clientcertificate",
+    "certificatekey",
+    "proxy",
+    "proxyurl",
+}
+_INLINE_CREDENTIAL_QUERY_KEYS = {
+    "auth",
+    "authorization",
+    "token",
+    "accesstoken",
+    "refreshtoken",
+    "apikey",
+    "clientsecret",
+    "password",
+    "secret",
+    "credential",
+    "credentials",
+    "signature",
+    "session",
+    "cookie",
+    "key",
+}
+_INLINE_CREDENTIAL_TEXT_RE = re.compile(
+    r"(?:\b(?:authorization|proxy-authorization|cookie|set-cookie|"
+    r"x-api-key|api-key|x-auth-token)\s*:"
+    r"|\b(?:bearer|basic)\s+[A-Za-z0-9._~+/-]{1,}={0,2}"
+    r"|\b(?:API_KEY|ACCESS_TOKEN|CLIENT_SECRET|PASSWORD)\s*=)",
+    re.IGNORECASE,
+)
+
+
+def _is_inline_credential_key(normalized: str) -> bool:
+    markers = (
+        "authorization",
+        "cookie",
+        "password",
+        "passwd",
+        "passphrase",
+        "secret",
+        "apikey",
+        "accesstoken",
+        "refreshtoken",
+        "token",
+        "credential",
+        "privatekey",
+        "clientkey",
+        "clientcertificate",
+        "certificatekey",
+        "auth",
+        "session",
+    )
+    return normalized in _INLINE_CREDENTIAL_FIELDS or any(
+        marker in normalized for marker in markers
+    )
+
+
+def _reject_inline_credentials(value: Any) -> None:
+    """Reject secret material before monitoring request data reaches SQLite.
+
+    Credentialed collection is not supported by this API. Callers must not put
+    secrets in request objects, URL userinfo, credential-bearing query strings,
+    or serialized header text; a future credential manager must use references.
+    """
+    pending = [value]
+    seen_containers: set[int] = set()
+    while pending:
+        current = pending.pop()
+        if isinstance(current, (dict, list, tuple)):
+            identity = id(current)
+            if identity in seen_containers:
+                continue
+            seen_containers.add(identity)
+        if isinstance(current, dict):
+            for key, child in current.items():
+                if isinstance(key, str):
+                    normalized = re.sub(r"[^a-z0-9]", "", key.casefold())
+                    if _is_inline_credential_key(normalized):
+                        raise ValueError(
+                            "inline credential material is not supported in monitoring requests"
+                        )
+                pending.append(child)
+        elif isinstance(current, (list, tuple)):
+            pending.extend(current)
+        elif isinstance(current, str):
+            if _INLINE_CREDENTIAL_TEXT_RE.search(current):
+                raise ValueError(
+                    "inline credential material is not supported in monitoring requests"
+                )
+            try:
+                parsed = urlsplit(current.strip())
+            except ValueError:
+                continue
+            if parsed.scheme and parsed.netloc:
+                if parsed.username is not None or parsed.password is not None:
+                    raise ValueError(
+                        "inline credential material is not supported in monitoring requests"
+                    )
+                query_keys = {
+                    re.sub(r"[^a-z0-9]", "", key.casefold())
+                    for component in (parsed.query, parsed.fragment)
+                    for key, _ in parse_qsl(component, keep_blank_values=True)
+                }
+                if any(
+                    key in _INLINE_CREDENTIAL_QUERY_KEYS
+                    or _is_inline_credential_key(key)
+                    for key in query_keys
+                ):
+                    raise ValueError(
+                        "inline credential material is not supported in monitoring requests"
+                    )
 
 
 def _canonical_json(value: Any) -> str:

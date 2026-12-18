@@ -58,13 +58,23 @@ def _parent(tmp_path):
     return store, parent_queue, parent, lease, fingerprint
 
 
-def _enqueue(queue, parent, lease, fingerprint, *, key="verify:1", now=1767225603):
+def _enqueue(
+    queue,
+    parent,
+    lease,
+    fingerprint,
+    *,
+    key="verify:1",
+    now=1767225603,
+    request=None,
+):
     return queue.enqueue(
         parent_run_id=parent["run_id"],
         monitoring_id="verify-lab",
         idempotency_key=key,
         scope_fingerprint=fingerprint,
-        request={
+        request=request
+        or {
             "source_observation_ids": ["obs-a", "obs-b"],
             "trigger": "material_conflict",
         },
@@ -85,6 +95,46 @@ def test_verification_enqueue_is_idempotent_and_capacity_bounded(tmp_path):
         # enqueue advances the lease watermark (last_now), and reusing the
         # earlier default would trip the monotonic-clock guard instead.
         _enqueue(queue, parent, lease, fingerprint, key="verify:2", now=1767225605)
+
+
+def test_verification_enqueue_rejects_inline_credentials_before_persistence(tmp_path):
+    store, _, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+
+    with pytest.raises(ValueError, match="inline credential material"):
+        _enqueue(
+            queue,
+            parent,
+            lease,
+            fingerprint,
+            request={"headers": {"Authorization": "Bearer top-secret-value"}},
+        )
+
+    with store._session() as connection:
+        count = connection.execute(
+            "SELECT COUNT(*) FROM verification_tasks"
+        ).fetchone()[0]
+    assert count == 0
+
+
+def test_verification_enqueue_rejects_credentials_in_idempotency_key(tmp_path):
+    store, _, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+
+    with pytest.raises(ValueError, match="inline credential material"):
+        _enqueue(
+            queue,
+            parent,
+            lease,
+            fingerprint,
+            key="Authorization: Bearer top-secret-value",
+        )
+
+    with store._session() as connection:
+        count = connection.execute(
+            "SELECT COUNT(*) FROM verification_tasks"
+        ).fetchone()[0]
+    assert count == 0
 
 
 def test_global_pending_capacity_applies_across_queue_instances(tmp_path):
