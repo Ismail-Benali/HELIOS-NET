@@ -9,12 +9,15 @@ Features:
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import hmac
 import json
 import logging
 import os
+import stat
 import struct
+import subprocess
 import threading
 import uuid
 from pathlib import Path
@@ -139,14 +142,17 @@ class TransactionalWAL:
         self.path = Path(wal_path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._process_lock = _ProcessFileLock(self.path)
-        self._key = self._resolve_key(master_key)
         self._salt: bytes | None = None
         self._enc_key: bytes | None = None
         self._mac_key: bytes | None = None
         self._v3 = False
         self._legacy = False
+        # Key creation/adoption and header inspection share the same process
+        # lock. This prevents cooperating initializers from observing a
+        # half-written key or pairing a log header with a different key.
         self._process_lock.acquire()
         try:
+            self._key = self._resolve_key(master_key)
             self._load_v3_header()
         finally:
             self._process_lock.release()
@@ -190,68 +196,244 @@ class TransactionalWAL:
         return self._load_or_create_key()
 
     def _load_or_create_key(self) -> bytes:
-        if not self.key_path.exists():
-            fresh = os.urandom(32)
-            try:
-                self._write_key(fresh, exclusive=True)
-            except FileExistsError:
-                return self._adopt_concurrent_key()
-            self._restrict_key_file()
-            return fresh
+        """Create or adopt a durable, owner-restricted key file.
 
-        # Read verbatim. A binary key is never stripped: os.urandom can put a
-        # byte that bytes.strip() considers whitespace (space, tab, CR, LF) at
-        # either end, and stripping it would silently shorten the key, so the
-        # next run would fail its HMAC and the log would become unreadable.
-        existing = self.key_path.read_bytes()
-        if len(existing) >= self.MIN_KEY_BYTES:
-            self._restrict_key_file()
-            return existing
-        if self.path.exists() and self.path.stat().st_size > 0:
-            raise ValueError(
-                f"key file {self.key_path} is unusable but {self.path} already "
-                "holds records. Refusing to mint a new key, which would leave "
-                "the existing log permanently unreadable. Restore the key file "
-                f"or point {self.KEY_ENV_VAR} at the original key."
-            )
-        # An unusable key with an empty log: nothing can be lost, so the key
-        # file is replaced rather than left to fail every subsequent start.
-        replacement = os.urandom(32)
-        self._write_key(replacement, exclusive=False)
-        self._restrict_key_file()
-        return replacement
-
-    def _write_key(self, key: bytes, exclusive: bool) -> None:
-        mode = "xb" if exclusive else "wb"
-        with self.key_path.open(mode) as handle:
-            handle.write(key)
-
-    def _adopt_concurrent_key(self) -> bytes:
-        raced = self.key_path.read_bytes()  # verbatim, never stripped
-        if len(raced) < self.MIN_KEY_BYTES:
-            raise ValueError(
-                f"key file {self.key_path} was created concurrently but is "
-                "unusable; refusing to overwrite a key another process may "
-                "already be writing with"
-            )
-        self._restrict_key_file()
-        return raced
-
-    def _restrict_key_file(self) -> None:
+        The caller holds the WAL's cross-process lock. Creation is exclusive,
+        permissions are established before key bytes are written, and a key
+        is not replaced automatically if an existing file is malformed.
+        """
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if hasattr(os, "O_BINARY"):
+            flags |= os.O_BINARY
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
         try:
-            os.chmod(self.key_path, 0o600)
-        except OSError:
-            return
+            fd = os.open(self.key_path, flags, 0o600)
+        except FileExistsError:
+            return self._read_existing_key()
+
+        fresh = os.urandom(32)
+        created_stat = os.fstat(fd)
+        open_fd = fd
+        try:
+            self._verify_key_file_identity(fd, created_stat)
+            if os.name == "posix":
+                # O_CREAT already limits the initial mode to 0600; fchmod
+                # makes the intended mode independent of a restrictive umask.
+                os.fchmod(fd, 0o600)
+                self._verify_posix_key_permissions(fd)
+            else:
+                # Establish and verify a protected Windows DACL before any
+                # secret bytes are written to the newly-created file.
+                self._secure_windows_key_file()
+            self._write_all(fd, fresh)
+            os.fsync(fd)
+            os.close(fd)
+            open_fd = -1
+            self._fsync_parent_directory()
+        except BaseException:
+            if open_fd >= 0:
+                try:
+                    os.close(open_fd)
+                except OSError:
+                    log.exception("failed to close incomplete WAL key file %s", self.key_path)
+            self._remove_created_key_if_same(created_stat)
+            raise
+        return fresh
+
+    def _read_existing_key(self) -> bytes:
+        """Open an existing key without following links and repair its ACL."""
+        flags = os.O_RDWR
+        if hasattr(os, "O_BINARY"):
+            flags |= os.O_BINARY
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        fd = os.open(self.key_path, flags)
+        try:
+            file_stat = os.fstat(fd)
+            self._verify_key_file_identity(fd, file_stat)
+            if os.name == "posix":
+                self._verify_posix_key_owner(file_stat)
+                os.fchmod(fd, 0o600)
+                self._verify_posix_key_permissions(fd)
+            else:
+                self._secure_windows_key_file()
+            os.fsync(fd)
+            os.lseek(fd, 0, os.SEEK_SET)
+            chunks: list[bytes] = []
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+            existing = b"".join(chunks)
+        finally:
+            os.close(fd)
+
+        if len(existing) < self.MIN_KEY_BYTES:
+            raise ValueError(
+                f"key file {self.key_path} is shorter than {self.MIN_KEY_BYTES} bytes; "
+                "refusing to replace it automatically. Restore the original key, "
+                "or verify that the WAL is empty before performing operator-led recovery."
+            )
+        return existing
+
+    def _verify_key_file_identity(self, fd: int, opened_stat: os.stat_result) -> None:
+        """Reject links, non-regular files, and path swaps around open()."""
+        if not stat.S_ISREG(opened_stat.st_mode):
+            raise PermissionError(f"WAL key path {self.key_path} is not a regular file")
+        reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+        if getattr(opened_stat, "st_file_attributes", 0) & reparse_flag:
+            raise PermissionError(f"WAL key path {self.key_path} is a reparse point")
+        current = os.stat(self.key_path, follow_symlinks=False)
+        if not stat.S_ISREG(current.st_mode):
+            raise PermissionError(f"WAL key path {self.key_path} is not a regular file")
+        if (opened_stat.st_dev, opened_stat.st_ino) != (current.st_dev, current.st_ino):
+            raise PermissionError(f"WAL key path {self.key_path} changed during open")
+
+    def _verify_posix_key_owner(self, file_stat: os.stat_result) -> None:
+        if file_stat.st_uid != os.geteuid():
+            raise PermissionError(
+                f"WAL key file {self.key_path} is not owned by the current effective user"
+            )
+
+    def _verify_posix_key_permissions(self, fd: int) -> None:
+        file_stat = os.fstat(fd)
+        self._verify_posix_key_owner(file_stat)
+        if file_stat.st_mode & 0o077:
+            raise PermissionError(
+                f"WAL key file {self.key_path} remains accessible to group/other "
+                f"(mode {stat.S_IMODE(file_stat.st_mode):04o})"
+            )
+
+    @staticmethod
+    def _write_all(fd: int, data: bytes) -> None:
+        view = memoryview(data)
+        offset = 0
+        while offset < len(view):
+            written = os.write(fd, view[offset:])
+            if written <= 0:
+                raise OSError("short write while creating WAL key file")
+            offset += written
+
+    def _fsync_parent_directory(self) -> None:
+        """Persist the key directory entry on POSIX where directory fsync exists."""
         if os.name != "posix":
             return
-        mode = self.key_path.stat().st_mode & 0o077
-        if mode:
-            log.warning(
-                "key file %s is readable by group/other (mode %o); at-rest "
-                "protection of %s depends on that being tightened",
-                self.key_path,
-                mode,
-                self.path,
+        flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+        unsupported = {
+            errno.EINVAL,
+            getattr(errno, "ENOTSUP", errno.EINVAL),
+            getattr(errno, "EOPNOTSUPP", errno.EINVAL),
+            errno.EBADF,
+        }
+        try:
+            directory_fd = os.open(self.path.parent, flags)
+        except OSError as exc:
+            if exc.errno in unsupported:
+                return
+            raise
+        try:
+            try:
+                os.fsync(directory_fd)
+            except OSError as exc:
+                if exc.errno not in unsupported:
+                    raise
+        finally:
+            os.close(directory_fd)
+
+    def _remove_created_key_if_same(self, created_stat: os.stat_result) -> None:
+        """Remove only the inode this initializer created after a failed write."""
+        try:
+            current = os.stat(self.key_path, follow_symlinks=False)
+            if (created_stat.st_dev, created_stat.st_ino) == (current.st_dev, current.st_ino):
+                os.unlink(self.key_path)
+                try:
+                    self._fsync_parent_directory()
+                except OSError:
+                    log.exception("failed to persist cleanup of incomplete WAL key %s", self.key_path)
+        except FileNotFoundError:
+            return
+        except OSError:
+            log.exception("failed to remove incomplete WAL key file %s", self.key_path)
+
+    def _secure_windows_key_file(self) -> None:
+        """Apply and verify an owner+SYSTEM-only protected NTFS DACL.
+
+        PowerShell/.NET is used only as a Windows security-descriptor API
+        surface; the executable and script are fixed, and the path is supplied
+        through an environment variable rather than interpolated into a command.
+        """
+        powershell = (
+            Path(os.environ.get("SystemRoot", r"C:\Windows"))
+            / "System32"
+            / "WindowsPowerShell"
+            / "v1.0"
+            / "powershell.exe"
+        )
+        script = r"""
+$ErrorActionPreference = 'Stop'
+$path = $env:HELIOS_WAL_KEY_PATH
+if (-not $path) { throw 'WAL key path was not supplied' }
+$owner = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+$system = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
+$acl = New-Object System.Security.AccessControl.FileSecurity
+$acl.SetAccessRuleProtection($true, $false)
+$acl.SetOwner($owner)
+$full = [System.Security.AccessControl.FileSystemRights]::FullControl
+$allow = [System.Security.AccessControl.AccessControlType]::Allow
+$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($owner, $full, $allow))
+$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($system, $full, $allow))
+Set-Acl -LiteralPath $path -AclObject $acl
+$verified = Get-Acl -LiteralPath $path
+if (-not $verified.AreAccessRulesProtected) { throw 'WAL key DACL still inherits parent permissions' }
+$verifiedOwner = $verified.Owner
+try { $verifiedOwner = ([System.Security.Principal.NTAccount]$verified.Owner).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch {}
+if ($verifiedOwner -ne $owner.Value) { throw 'WAL key owner does not match the current user' }
+$rules = @($verified.Access)
+if ($rules.Count -ne 2) { throw 'WAL key DACL must contain exactly owner and SYSTEM entries' }
+$expected = @{}
+$expected[$owner.Value] = $true
+$expected[$system.Value] = $true
+foreach ($rule in $rules) {
+    $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+    if (-not $expected.ContainsKey($sid)) { throw 'WAL key DACL contains an unexpected principal' }
+    if ($rule.AccessControlType -ne $allow -or $rule.FileSystemRights -ne $full -or $rule.IsInherited) {
+        throw 'WAL key DACL contains a non-exact or inherited access rule'
+    }
+    $expected.Remove($sid)
+}
+if ($expected.Count -ne 0) { throw 'WAL key DACL is missing an expected principal' }
+Write-Output 'WAL key DACL verified'
+"""
+        env = os.environ.copy()
+        env["HELIOS_WAL_KEY_PATH"] = str(self.key_path)
+        try:
+            result = subprocess.run(
+                [
+                    str(powershell),
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-Command",
+                    script,
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=20,
+                env=env,
+            )  # nosec B603 - fixed executable and constant script; path is passed via environment
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise PermissionError(
+                "cannot establish and verify the WAL key's Windows DACL; refusing initialization"
+            ) from exc
+        if result.returncode != 0 or "WAL key DACL verified" not in result.stdout:
+            detail = (result.stderr or result.stdout or "no diagnostic output").strip()
+            raise PermissionError(
+                "cannot establish and verify the WAL key's Windows DACL; "
+                f"refusing initialization ({detail[:500]})"
             )
 
     def _derive_keys(self, salt: bytes) -> tuple[bytes, bytes]:
