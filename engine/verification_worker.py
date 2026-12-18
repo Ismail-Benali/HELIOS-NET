@@ -320,7 +320,24 @@ def run_next_verification_task(
             "reference": f"verification:{monitoring_id}:{task_id}:{attempt_id}",
         }
         if collector is collect_authorized_assets and host_request_gate is not None:
-            collector_kwargs["host_request_gate"] = host_request_gate
+            def guarded_host_request(host: str, deadline: float) -> None:
+                queue.assert_active(
+                    task_id,
+                    worker_id,
+                    lease_token,
+                    generation,
+                    now_epoch=current_epoch(),
+                )
+                host_request_gate(host, deadline)
+                queue.assert_active(
+                    task_id,
+                    worker_id,
+                    lease_token,
+                    generation,
+                    now_epoch=current_epoch(),
+                )
+
+            collector_kwargs["host_request_gate"] = guarded_host_request
         collection = collector(**collector_kwargs)
         if not isinstance(collection, dict):
             raise TypeError("verification collector must return an object")
