@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 
 from core.scope import ScopeEnforcer
@@ -96,6 +98,15 @@ def test_complete_one_shot_run_commits_snapshot_and_finishes(tmp_path):
     assert result["run"]["outcome"]["removals_actionable"] is True
     assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 2
     assert store.load_snapshot("lab-monitor-01", 2)["target"] == "app.example.test"
+
+    with sqlite3.connect(store.db_path) as connection:
+        gated_hosts = {
+            row[0]
+            for row in connection.execute(
+                "SELECT host_key FROM host_request_slots"
+            )
+        }
+    assert gated_hosts == {"app.example.test", "10.0.0.5"}
 
 
 def test_parent_worker_executes_explicit_child_verification_before_commit(tmp_path):
