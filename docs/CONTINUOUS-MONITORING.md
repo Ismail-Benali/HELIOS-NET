@@ -195,7 +195,7 @@ query or resolver retry. Standalone collector calls and workers using different
 databases do not share this limit.
 
 Credentialed monitoring is not supported. Run payloads are persisted in the
-SQLite ledger, so `MonitoringRunQueue.enqueue()` rejects common credential-like
+SQLite ledger, so both `MonitoringRunQueue.enqueue()` and `VerificationQueue.enqueue()` reject common credential-like
 field names (passwords, API keys, tokens, authorization headers, cookies,
 private keys, and nested equivalents) before writing. This is a defensive
 field-name guard, not secret detection or a credential vault: callers must not
