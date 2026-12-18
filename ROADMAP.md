@@ -297,3 +297,26 @@ risk rationale, and serialization while preserving the child's
 Remaining: broader reference-dataset/failure-recovery scenarios, deployment
 CPU/RSS and request-rate budgets, credential lifecycle, and independent WAL
 cryptographic review. Recurring monitoring remains disabled.
+
+
+## WAL cross-process serialization — merged 2026-12-18 (PR #177)
+
+PR #177 merged to `master` as `0d691524a4f73ed9389a86cd8e81b97d318c34e4`.
+All five required exact-head workflows passed before merge, and all five
+post-merge workflows passed on the merge commit: Build Pipeline, Coverage,
+Security, Lint, and Docker. Linux Go race detection, C ASan/UBSan, Windows
+build/test, and both native-wheel jobs passed. Optional/skipped jobs are not
+counted as passing.
+
+The WAL now serializes cooperating processes through an adjacent advisory
+lock file (POSIX `flock`; Windows `msvcrt.locking`). Transaction lock lifetime
+covers validation through durable commit; standalone append and startup replay
+use the same lock. The four-process/32-transaction test verifies record
+preservation and unique contiguous LSNs. This does not protect against external
+writers that ignore the lock file.
+
+Remaining WAL production gates: atomic/durable key provisioning and verified
+Windows DACLs; operator recovery for incomplete/torn transaction tails; and a
+separately versioned standard-AEAD format plus offline migration. No existing
+WAL on-disk framing/encryption format changed in PR #177. Recurring monitoring
+remains disabled, and protected analysis algorithms remain unchanged.
