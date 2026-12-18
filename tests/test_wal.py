@@ -221,6 +221,7 @@ def test_key_creation_fsyncs_parent_directory_when_supported(tmp_path, monkeypat
         assert directory_fsynced
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX fchmod failure injection")
 def test_key_permission_failure_fails_closed_and_cleans_up(tmp_path, monkeypatch):
     import core.wal as wal_module
 
