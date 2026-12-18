@@ -322,7 +322,9 @@ class TransactionalWAL:
             current.st_dev,
             current.st_ino,
         ) or current.st_size != original_stat.st_size:
-            raise PermissionError("WAL key path changed before empty-log key replacement")
+            raise PermissionError(
+                "WAL key path changed before empty-log key replacement"
+            )
 
         fresh = os.urandom(32)
         temporary_path = self.key_path.with_name(
@@ -368,7 +370,9 @@ class TransactionalWAL:
                 try:
                     os.close(open_fd)
                 except OSError:
-                    log.exception("failed to close replacement WAL key %s", temporary_path)
+                    log.exception(
+                        "failed to close replacement WAL key %s", temporary_path
+                    )
             if created_stat is not None:
                 self._remove_created_key_if_same(created_stat, temporary_path)
             raise
