@@ -735,3 +735,31 @@ def test_store_rolls_back_if_lease_expires_before_sqlite_commit(tmp_path, monkey
     )
     assert committed["run"]["state"] == "succeeded"
     assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 2
+
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"password": "must-not-be-persisted"},
+        {"api_key": "must-not-be-persisted"},
+        {"Authorization": "Bearer must-not-be-persisted"},
+        {"verification_requests": [{"nested": {"access_token": "secret"}}]},
+        {"custom": [{"lease-token": "secret"}]},
+        {"clientSecret": "secret"},
+    ],
+)
+def test_enqueue_rejects_credential_fields_before_persistence(tmp_path, payload):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue = MonitoringRunQueue(store)
+
+    with pytest.raises(ValueError, match="credentialed monitoring is unsupported"):
+        queue.enqueue(
+            "lab-monitor-01",
+            "credential-rejection",
+            payload,
+            now_epoch=1767225600,
+        )
+
+    assert queue.list_runs("lab-monitor-01") == []
