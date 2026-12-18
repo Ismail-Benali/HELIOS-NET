@@ -405,9 +405,15 @@ class TransactionalWAL:
 
     def _init_lsn(self) -> None:
         if self.path.exists():
-            records = self.replay()
-            if records:
-                self._lsn = max(r.get("lsn", 0) for r in records)
+            # Startup replay must not observe another process halfway through
+            # appending a frame or its transaction commit marker.
+            self._process_lock.acquire()
+            try:
+                records = self.replay()
+                if records:
+                    self._lsn = max(r.get("lsn", 0) for r in records)
+            finally:
+                self._process_lock.release()
 
     def begin(self) -> None:
         if self._active_txn:
