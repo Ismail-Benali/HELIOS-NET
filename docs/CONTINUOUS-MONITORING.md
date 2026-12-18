@@ -196,9 +196,9 @@ databases do not share this limit.
 
 The monitoring run and child-verification queues are credential-free. Before
 serialization or SQLite persistence they reject inline authentication/header/
-cookie/password/token/API-key/private-key fields, URL userinfo, known
-credential-bearing query parameters, and serialized Authorization/Bearer/Basic
-material. Credentialed collection is unsupported and no credential renewal is
+cookie/password/token/API-key/private-key fields, credential-bearing
+idempotency keys, URL userinfo, known credential-bearing query/fragment
+parameters, and serialized Authorization/Bearer/Basic material. Credentialed collection is unsupported and no credential renewal is
 attempted. Future support must use opaque secret references and define provider,
 expiry, rotation, revocation, and audit behavior without persisting raw secrets.
 
