@@ -1038,7 +1038,11 @@ class MonitoringStore:
                 raise ValueError("host must be a valid hostname or IP address") from exc
             if (
                 len(host_key) > 253
-                or any(not label or len(label) > 63 for label in host_key.split("."))
+                or any(
+                    re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                    is None
+                    for label in host_key.split(".")
+                )
             ):
                 raise ValueError("host must be a valid hostname or IP address")
 
