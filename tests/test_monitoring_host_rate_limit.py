@@ -37,14 +37,10 @@ def test_monotonic_epoch_reset_clears_stale_slots_after_reboot(tmp_path):
         )
         == 0.0
     )
-    assert (
-        store.reserve_host_request_slot("2001:db8::5", now_monotonic=1.0)
-        == 0.0
-    )
-    assert (
-        store.reserve_host_request_slot("2001:db8::5", now_monotonic=1.0)
-        == pytest.approx(0.1)
-    )
+    assert store.reserve_host_request_slot("2001:db8::5", now_monotonic=1.0) == 0.0
+    assert store.reserve_host_request_slot(
+        "2001:db8::5", now_monotonic=1.0
+    ) == pytest.approx(0.1)
 
 
 def test_host_request_slot_rejects_invalid_host_and_interval(tmp_path):
