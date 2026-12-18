@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import json
+import multiprocessing
 import os
 import struct
 import tempfile
@@ -17,6 +18,17 @@ import tempfile
 import pytest
 
 from core.wal import TransactionalWAL, WALIntegrityError
+
+
+
+
+def _multiprocess_wal_writer(wal_path: str, worker_id: int, count: int) -> None:
+    """Top-level target so the test also works with Windows spawn."""
+    for index in range(count):
+        wal = TransactionalWAL(wal_path)
+        wal.begin()
+        wal.append("MULTIPROCESS", {"worker": worker_id, "index": index})
+        wal.commit()
 
 
 def test_wal_encryption_and_replay():
@@ -406,3 +418,31 @@ def test_nested_wal_transactions_are_rejected(tmp_path):
     with pytest.raises(RuntimeError, match="already active"):
         wal.begin()
     wal.rollback()
+
+
+def test_multiple_processes_serialize_transactions_and_lsn(tmp_path):
+    wal_path = tmp_path / "multiprocess.wal"
+    # Initialize the file/key before child processes race to open it.
+    TransactionalWAL(wal_path)
+    context = multiprocessing.get_context("spawn")
+    processes = [
+        context.Process(target=_multiprocess_wal_writer, args=(str(wal_path), worker, 8))
+        for worker in range(4)
+    ]
+    for process in processes:
+        process.start()
+    for process in processes:
+        process.join(timeout=45)
+    for process in processes:
+        if process.is_alive():
+            process.terminate()
+            process.join()
+            pytest.fail("WAL writer process deadlocked while waiting for the process lock")
+        assert process.exitcode == 0
+
+    records = TransactionalWAL(wal_path).replay()
+    lsns = [record["lsn"] for record in records]
+    assert len(records) == 32
+    assert sorted(lsns) == list(range(1, 33))
+    assert len(set(lsns)) == 32
+    assert len({(r["data"]["worker"], r["data"]["index"]) for r in records}) == 32
