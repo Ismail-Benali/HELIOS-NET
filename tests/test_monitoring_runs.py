@@ -127,9 +127,7 @@ def test_retry_schedule_is_durable_and_not_claimed_before_due_time(tmp_path):
     store = MonitoringStore(tmp_path)
     _baseline(store)
     queue = MonitoringRunQueue(store)
-    queued = queue.enqueue(
-        "lab-monitor-01", "retry-once", {}, now_epoch=1767225600
-    )
+    queued = queue.enqueue("lab-monitor-01", "retry-once", {}, now_epoch=1767225600)
     lease = _lease(store, "worker-a", 1767225601)
     claimed = queue.claim_next(
         "lab-monitor-01", "worker-a", lease["lease_token"], now_epoch=1767225602
@@ -148,9 +146,12 @@ def test_retry_schedule_is_durable_and_not_claimed_before_due_time(tmp_path):
     assert deferred["state"] == "queued"
     assert deferred["available_at"] == 1767225608
 
-    assert queue.claim_next(
-        "lab-monitor-01", "worker-a", lease["lease_token"], now_epoch=1767225607
-    ) is None
+    assert (
+        queue.claim_next(
+            "lab-monitor-01", "worker-a", lease["lease_token"], now_epoch=1767225607
+        )
+        is None
+    )
     retried = queue.claim_next(
         "lab-monitor-01", "worker-a", lease["lease_token"], now_epoch=1767225608
     )
