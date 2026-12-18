@@ -737,7 +737,6 @@ def test_store_rolls_back_if_lease_expires_before_sqlite_commit(tmp_path, monkey
     assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 2
 
 
-
 @pytest.mark.parametrize(
     "payload",
     [
