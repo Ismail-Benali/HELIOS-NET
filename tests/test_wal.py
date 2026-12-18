@@ -202,8 +202,9 @@ def test_key_fsync_failure_removes_partial_key(tmp_path, monkeypatch):
 
 
 def test_key_creation_fsyncs_parent_directory_when_supported(tmp_path, monkeypatch):
-    import core.wal as wal_module
     import stat
+
+    import core.wal as wal_module
 
     original_fsync = wal_module.os.fsync
     directory_fsynced = False
