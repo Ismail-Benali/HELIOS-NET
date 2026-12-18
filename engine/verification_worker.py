@@ -18,6 +18,7 @@ from typing import Any
 import core.scope as core_scope
 import engine.monitoring as monitoring
 from engine.monitoring_collector import collect_authorized_assets
+from modules.discovery.assets import CollectionDeadlineExceeded
 from engine.monitoring_store import _canonical_json
 from engine.verification_contracts import (
     EvidenceObservation,
@@ -319,7 +320,7 @@ def run_next_verification_task(
             "pace": guarded_pace,
             "reference": f"verification:{monitoring_id}:{task_id}:{attempt_id}",
         }
-        if collector is collect_authorized_assets and host_request_gate is not None:
+        if collector is collect_authorized_assets:
             def guarded_host_request(host: str, deadline: float) -> None:
                 queue.assert_active(
                     task_id,
@@ -328,7 +329,24 @@ def run_next_verification_task(
                     generation,
                     now_epoch=current_epoch(),
                 )
-                host_request_gate(host, deadline)
+                if host_request_gate is None:
+                    delay = queue.store.reserve_host_request_slot(
+                        host,
+                        now_epoch=current_epoch(),
+                        min_interval_seconds=0.1,
+                    )
+                    if delay >= deadline - clock():
+                        raise CollectionDeadlineExceeded(
+                            "global host request budget exceeds collection deadline"
+                        )
+                    if delay > 0:
+                        sleep(delay)
+                else:
+                    host_request_gate(host, deadline)
+                if clock() >= deadline:
+                    raise CollectionDeadlineExceeded(
+                        "collection deadline exceeded while waiting for host request slot"
+                    )
                 queue.assert_active(
                     task_id,
                     worker_id,
