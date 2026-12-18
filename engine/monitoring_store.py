@@ -121,8 +121,14 @@ def _reject_inline_credentials(value: Any) -> None:
     or serialized header text; a future credential manager must use references.
     """
     pending = [value]
+    seen_containers: set[int] = set()
     while pending:
         current = pending.pop()
+        if isinstance(current, (dict, list, tuple)):
+            identity = id(current)
+            if identity in seen_containers:
+                continue
+            seen_containers.add(identity)
         if isinstance(current, dict):
             for key, child in current.items():
                 if isinstance(key, str):
@@ -150,7 +156,8 @@ def _reject_inline_credentials(value: Any) -> None:
                     )
                 query_keys = {
                     re.sub(r"[^a-z0-9]", "", key.casefold())
-                    for key, _ in parse_qsl(parsed.query, keep_blank_values=True)
+                    for component in (parsed.query, parsed.fragment)
+                    for key, _ in parse_qsl(component, keep_blank_values=True)
                 }
                 if any(
                     key in _INLINE_CREDENTIAL_QUERY_KEYS
