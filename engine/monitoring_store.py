@@ -1047,7 +1047,9 @@ class MonitoringStore:
             ):
                 raise ValueError("host must be a valid hostname or IP address")
 
-        if isinstance(now_monotonic, bool) or not isinstance(now_monotonic, (int, float)):
+        if isinstance(now_monotonic, bool) or not isinstance(
+            now_monotonic, (int, float)
+        ):
             raise ValueError("now_monotonic must be a finite monotonic timestamp")
         try:
             now = float(now_monotonic)
