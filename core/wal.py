@@ -321,7 +321,7 @@ class TransactionalWAL:
         if (original_stat.st_dev, original_stat.st_ino) != (
             current.st_dev,
             current.st_ino,
-        ):
+        ) or current.st_size != original_stat.st_size:
             raise PermissionError("WAL key path changed before empty-log key replacement")
 
         fresh = os.urandom(32)
@@ -357,7 +357,7 @@ class TransactionalWAL:
             if (original_stat.st_dev, original_stat.st_ino) != (
                 current.st_dev,
                 current.st_ino,
-            ):
+            ) or current.st_size != original_stat.st_size:
                 raise PermissionError(
                     "WAL key path changed before empty-log key replacement"
                 )
