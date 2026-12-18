@@ -289,7 +289,9 @@ def collect_authorized_assets(
     # are not covered by discover_assets()'s HTTP request counter.
     selected_probe = probe or probe_http
 
-    def host_gated_probe(host: str, ip: str, port: int, **kwargs: Any) -> dict[str, Any]:
+    def host_gated_probe(
+        host: str, ip: str, port: int, **kwargs: Any
+    ) -> dict[str, Any]:
         gate_host(host)
         if ip != host:
             gate_host(ip)
