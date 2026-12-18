@@ -504,6 +504,15 @@ class TransactionalWAL:
                 self._active_txn = False
                 self._txn_id = None
                 self._txn_buffer = []
+        except BaseException:
+            # A failed commit may have left a durable incomplete tail. Drop the
+            # in-memory transaction so this instance cannot append outside the
+            # process lock; subsequent begin()/append() will fail closed on replay.
+            with self._lock:
+                self._active_txn = False
+                self._txn_id = None
+                self._txn_buffer = []
+            raise
         finally:
             self._process_lock.release()
 
