@@ -9,11 +9,13 @@ Features:
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import hmac
 import json
 import logging
 import os
+import stat
 import struct
 import threading
 import uuid
@@ -139,14 +141,17 @@ class TransactionalWAL:
         self.path = Path(wal_path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._process_lock = _ProcessFileLock(self.path)
-        self._key = self._resolve_key(master_key)
         self._salt: bytes | None = None
         self._enc_key: bytes | None = None
         self._mac_key: bytes | None = None
         self._v3 = False
         self._legacy = False
+        # Key creation/adoption and header inspection share the same process
+        # lock. This prevents cooperating initializers from observing a
+        # half-written key or pairing a log header with a different key.
         self._process_lock.acquire()
         try:
+            self._key = self._resolve_key(master_key)
             self._load_v3_header()
         finally:
             self._process_lock.release()
@@ -190,69 +195,587 @@ class TransactionalWAL:
         return self._load_or_create_key()
 
     def _load_or_create_key(self) -> bytes:
-        if not self.key_path.exists():
-            fresh = os.urandom(32)
-            try:
-                self._write_key(fresh, exclusive=True)
-            except FileExistsError:
-                return self._adopt_concurrent_key()
-            self._restrict_key_file()
-            return fresh
+        """Create or adopt a durable, owner-restricted key file.
 
-        # Read verbatim. A binary key is never stripped: os.urandom can put a
-        # byte that bytes.strip() considers whitespace (space, tab, CR, LF) at
-        # either end, and stripping it would silently shorten the key, so the
-        # next run would fail its HMAC and the log would become unreadable.
-        existing = self.key_path.read_bytes()
-        if len(existing) >= self.MIN_KEY_BYTES:
-            self._restrict_key_file()
-            return existing
+        The caller holds the WAL's cross-process lock. Creation is exclusive,
+        permissions are established before key bytes are written, and a key
+        is not replaced automatically if an existing file is malformed.
+        """
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if hasattr(os, "O_BINARY"):
+            flags |= os.O_BINARY
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        fresh = os.urandom(32)
+        try:
+            fd = os.open(self.key_path, flags, 0o600)
+        except FileExistsError:
+            return self._read_existing_key()
+
+        open_fd = fd
+        created_stat: os.stat_result | None = None
+        try:
+            created_stat = os.fstat(fd)
+            self._verify_key_file_identity(created_stat)
+            if os.name == "posix":
+                # O_CREAT already limits the initial mode to 0600; fchmod
+                # makes the intended mode independent of a restrictive umask.
+                self._set_fd_mode(fd, 0o600)
+                self._verify_posix_key_permissions(fd)
+            else:
+                # Establish and verify a protected Windows DACL before any
+                # secret bytes are written to the newly-created file.
+                self._secure_windows_key_file()
+            self._write_all(fd, fresh)
+            os.fsync(fd)
+            os.close(fd)
+            open_fd = -1
+            self._fsync_parent_directory()
+        except BaseException:
+            if open_fd >= 0:
+                try:
+                    os.close(open_fd)
+                except OSError:
+                    log.exception(
+                        "failed to close incomplete WAL key file %s", self.key_path
+                    )
+            if created_stat is not None:
+                self._remove_created_key_if_same(created_stat)
+            else:
+                log.exception(
+                    "could not identify incomplete WAL key file %s", self.key_path
+                )
+            raise
+        return fresh
+
+    def _read_existing_key(self) -> bytes:
+        """Open an existing key without following links and repair its ACL."""
+        flags = os.O_RDONLY
+        if hasattr(os, "O_BINARY"):
+            flags |= os.O_BINARY
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        fd = os.open(self.key_path, flags)
+        try:
+            file_stat = os.fstat(fd)
+            self._verify_key_file_identity(file_stat)
+            if os.name == "posix":
+                self._verify_posix_key_owner(file_stat)
+                self._set_fd_mode(fd, 0o600)
+                self._verify_posix_key_permissions(fd)
+            else:
+                self._secure_windows_key_file()
+
+            # Open a separate read/write descriptor after permissions have
+            # been repaired. fsync on a read-only descriptor is not portable.
+            sync_flags = os.O_RDWR
+            if hasattr(os, "O_BINARY"):
+                sync_flags |= os.O_BINARY
+            if hasattr(os, "O_NOFOLLOW"):
+                sync_flags |= os.O_NOFOLLOW
+            sync_fd = os.open(self.key_path, sync_flags)
+            try:
+                sync_stat = os.fstat(sync_fd)
+                self._verify_key_file_identity(sync_stat)
+                if (file_stat.st_dev, file_stat.st_ino) != (
+                    sync_stat.st_dev,
+                    sync_stat.st_ino,
+                ):
+                    raise PermissionError(
+                        "WAL key path changed while verifying durability"
+                    )
+                os.fsync(sync_fd)
+            finally:
+                os.close(sync_fd)
+
+            os.lseek(fd, 0, os.SEEK_SET)
+            chunks: list[bytes] = []
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+            existing = b"".join(chunks)
+        finally:
+            os.close(fd)
+
+        if len(existing) < self.MIN_KEY_BYTES:
+            if self.path.exists() and self.path.stat().st_size > 0:
+                raise ValueError(
+                    f"key file {self.key_path} is unusable while {self.path} contains "
+                    "records. Replacing it would leave the existing log permanently "
+                    "unreadable. Restore the original key or supply it through "
+                    f"{self.KEY_ENV_VAR}."
+                )
+            return self._replace_corrupt_empty_key(file_stat)
+        return existing
+
+    def _replace_corrupt_empty_key(self, original_stat: os.stat_result) -> bytes:
+        """Atomically replace an unusable key only when the WAL has no data."""
         if self.path.exists() and self.path.stat().st_size > 0:
             raise ValueError(
-                f"key file {self.key_path} is unusable but {self.path} already "
-                "holds records. Refusing to mint a new key, which would leave "
-                "the existing log permanently unreadable. Restore the key file "
-                f"or point {self.KEY_ENV_VAR} at the original key."
+                f"refusing to replace {self.key_path}: WAL {self.path} is not empty"
             )
-        # An unusable key with an empty log: nothing can be lost, so the key
-        # file is replaced rather than left to fail every subsequent start.
-        replacement = os.urandom(32)
-        self._write_key(replacement, exclusive=False)
-        self._restrict_key_file()
-        return replacement
-
-    def _write_key(self, key: bytes, exclusive: bool) -> None:
-        mode = "xb" if exclusive else "wb"
-        with self.key_path.open(mode) as handle:
-            handle.write(key)
-
-    def _adopt_concurrent_key(self) -> bytes:
-        raced = self.key_path.read_bytes()  # verbatim, never stripped
-        if len(raced) < self.MIN_KEY_BYTES:
-            raise ValueError(
-                f"key file {self.key_path} was created concurrently but is "
-                "unusable; refusing to overwrite a key another process may "
-                "already be writing with"
+        current = os.stat(self.key_path, follow_symlinks=False)
+        if (original_stat.st_dev, original_stat.st_ino) != (
+            current.st_dev,
+            current.st_ino,
+        ) or current.st_size != original_stat.st_size:
+            raise PermissionError(
+                "WAL key path changed before empty-log key replacement"
             )
-        self._restrict_key_file()
-        return raced
 
-    def _restrict_key_file(self) -> None:
+        fresh = os.urandom(32)
+        temporary_path = self.key_path.with_name(
+            f"{self.key_path.name}.tmp-{uuid.uuid4().hex}"
+        )
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if hasattr(os, "O_BINARY"):
+            flags |= os.O_BINARY
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        fd = os.open(temporary_path, flags, 0o600)
+        open_fd = fd
+        created_stat: os.stat_result | None = None
         try:
-            os.chmod(self.key_path, 0o600)
-        except OSError:
-            return
+            created_stat = os.fstat(fd)
+            self._verify_key_file_identity(created_stat, temporary_path)
+            if os.name == "posix":
+                self._set_fd_mode(fd, 0o600)
+                self._verify_posix_key_permissions(fd)
+            else:
+                self._secure_windows_key_file(temporary_path)
+            self._write_all(fd, fresh)
+            os.fsync(fd)
+            os.close(fd)
+            open_fd = -1
+
+            if self.path.exists() and self.path.stat().st_size > 0:
+                raise ValueError(
+                    f"refusing to replace {self.key_path}: WAL {self.path} is not empty"
+                )
+            current = os.stat(self.key_path, follow_symlinks=False)
+            if (original_stat.st_dev, original_stat.st_ino) != (
+                current.st_dev,
+                current.st_ino,
+            ) or current.st_size != original_stat.st_size:
+                raise PermissionError(
+                    "WAL key path changed before empty-log key replacement"
+                )
+            os.replace(temporary_path, self.key_path)
+            self._fsync_parent_directory()
+        except BaseException:
+            if open_fd >= 0:
+                try:
+                    os.close(open_fd)
+                except OSError:
+                    log.exception(
+                        "failed to close replacement WAL key %s", temporary_path
+                    )
+            if created_stat is not None:
+                self._remove_created_key_if_same(created_stat, temporary_path)
+            raise
+        return fresh
+
+    def _verify_key_file_identity(
+        self, opened_stat: os.stat_result, path: Path | None = None
+    ) -> None:
+        """Reject links, non-regular files, and path swaps around open()."""
+        target = path or self.key_path
+        if not stat.S_ISREG(opened_stat.st_mode):
+            raise PermissionError(f"WAL key path {target} is not a regular file")
+        reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+        if getattr(opened_stat, "st_file_attributes", 0) & reparse_flag:
+            raise PermissionError(f"WAL key path {target} is a reparse point")
+        current = os.stat(target, follow_symlinks=False)
+        if not stat.S_ISREG(current.st_mode):
+            raise PermissionError(f"WAL key path {target} is not a regular file")
+        if (opened_stat.st_dev, opened_stat.st_ino) != (current.st_dev, current.st_ino):
+            raise PermissionError(f"WAL key path {target} changed during open")
+
+    @staticmethod
+    def _set_fd_mode(fd: int, mode: int) -> None:
+        fchmod = getattr(os, "fchmod", None)
+        if fchmod is None:
+            raise OSError("descriptor-based POSIX permission changes are unavailable")
+        fchmod(fd, mode)
+
+    def _verify_posix_key_owner(self, file_stat: os.stat_result) -> None:
+        get_effective_uid = getattr(os, "geteuid", None)
+        if get_effective_uid is None:
+            raise PermissionError(
+                "cannot verify the effective owner of the WAL key file"
+            )
+        if file_stat.st_uid != get_effective_uid():
+            raise PermissionError(
+                f"WAL key file {self.key_path} is not owned by the current effective user"
+            )
+
+    def _verify_posix_key_permissions(self, fd: int) -> None:
+        file_stat = os.fstat(fd)
+        self._verify_posix_key_owner(file_stat)
+        if file_stat.st_mode & 0o077:
+            raise PermissionError(
+                f"WAL key file {self.key_path} remains accessible to group/other "
+                f"(mode {stat.S_IMODE(file_stat.st_mode):04o})"
+            )
+
+    @staticmethod
+    def _write_all(fd: int, data: bytes) -> None:
+        view = memoryview(data)
+        offset = 0
+        while offset < len(view):
+            written = os.write(fd, view[offset:])
+            if written <= 0:
+                raise OSError("short write while creating WAL key file")
+            offset += written
+
+    def _fsync_parent_directory(self) -> None:
+        """Persist the key directory entry on POSIX where directory fsync exists."""
         if os.name != "posix":
             return
-        mode = self.key_path.stat().st_mode & 0o077
-        if mode:
-            log.warning(
-                "key file %s is readable by group/other (mode %o); at-rest "
-                "protection of %s depends on that being tightened",
-                self.key_path,
-                mode,
-                self.path,
+        flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+        unsupported = {
+            errno.EINVAL,
+            getattr(errno, "ENOTSUP", errno.EINVAL),
+            getattr(errno, "EOPNOTSUPP", errno.EINVAL),
+            errno.EBADF,
+        }
+        try:
+            directory_fd = os.open(self.path.parent, flags)
+        except OSError as exc:
+            if exc.errno in unsupported:
+                return
+            raise
+        try:
+            try:
+                os.fsync(directory_fd)
+            except OSError as exc:
+                if exc.errno not in unsupported:
+                    raise
+        finally:
+            os.close(directory_fd)
+
+    def _remove_created_key_if_same(
+        self, created_stat: os.stat_result, path: Path | None = None
+    ) -> None:
+        """Remove only the inode this initializer created after a failed write."""
+        target = path or self.key_path
+        try:
+            current = os.stat(target, follow_symlinks=False)
+            if (created_stat.st_dev, created_stat.st_ino) == (
+                current.st_dev,
+                current.st_ino,
+            ):
+                os.unlink(target)
+                try:
+                    self._fsync_parent_directory()
+                except OSError:
+                    log.exception(
+                        "failed to persist cleanup of incomplete WAL key %s",
+                        target,
+                    )
+        except FileNotFoundError:
+            return
+        except OSError:
+            log.exception("failed to remove incomplete WAL key file %s", target)
+
+    def _secure_windows_key_file(self, path: Path | None = None) -> None:
+        """Apply and verify a protected owner+SYSTEM NTFS DACL via Win32 APIs."""
+        import ctypes
+        from ctypes import wintypes
+
+        win_dll = getattr(ctypes, "WinDLL", None)
+        if win_dll is None:
+            raise PermissionError("Win32 security APIs are unavailable")
+        advapi32 = win_dll("advapi32", use_last_error=True)
+        kernel32 = win_dll("kernel32", use_last_error=True)
+        get_last_error = getattr(ctypes, "get_last_error", lambda: 0)
+        format_error = getattr(
+            ctypes, "FormatError", lambda code: f"Windows error {code}"
+        )
+        target_path = path or self.key_path
+
+        def fail(operation: str) -> None:
+            error_code = get_last_error()
+            detail = format_error(error_code)
+            raise PermissionError(
+                f"{operation} failed for WAL key {target_path} "
+                f"(Windows error {error_code}: {detail})"
             )
+
+        class _SID_AND_ATTRIBUTES(ctypes.Structure):
+            _fields_ = [
+                ("Sid", ctypes.c_void_p),
+                ("Attributes", wintypes.DWORD),
+            ]
+
+        class _TOKEN_USER(ctypes.Structure):
+            _fields_ = [("User", _SID_AND_ATTRIBUTES)]
+
+        class _ACL_SIZE_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("AceCount", wintypes.DWORD),
+                ("AclBytesInUse", wintypes.DWORD),
+                ("AclBytesFree", wintypes.DWORD),
+            ]
+
+        class _ACE_HEADER(ctypes.Structure):
+            _fields_ = [
+                ("AceType", wintypes.BYTE),
+                ("AceFlags", wintypes.BYTE),
+                ("AceSize", wintypes.WORD),
+            ]
+
+        class _ACCESS_ALLOWED_ACE(ctypes.Structure):
+            _fields_ = [
+                ("Header", _ACE_HEADER),
+                ("Mask", wintypes.DWORD),
+                ("SidStart", wintypes.DWORD),
+            ]
+
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel32.LocalFree.restype = ctypes.c_void_p
+
+        advapi32.OpenProcessToken.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.HANDLE),
+        ]
+        advapi32.OpenProcessToken.restype = wintypes.BOOL
+        advapi32.GetTokenInformation.argtypes = [
+            wintypes.HANDLE,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        advapi32.GetTokenInformation.restype = wintypes.BOOL
+        advapi32.ConvertSidToStringSidW.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(wintypes.LPWSTR),
+        ]
+        advapi32.ConvertSidToStringSidW.restype = wintypes.BOOL
+        advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = (
+            wintypes.BOOL
+        )
+        advapi32.SetFileSecurityW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+        ]
+        advapi32.SetFileSecurityW.restype = wintypes.BOOL
+        advapi32.GetFileSecurityW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        advapi32.GetFileSecurityW.restype = wintypes.BOOL
+        advapi32.GetSecurityDescriptorOwner.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(wintypes.BOOL),
+        ]
+        advapi32.GetSecurityDescriptorOwner.restype = wintypes.BOOL
+        advapi32.GetSecurityDescriptorDacl.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(wintypes.BOOL),
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(wintypes.BOOL),
+        ]
+        advapi32.GetSecurityDescriptorDacl.restype = wintypes.BOOL
+        advapi32.GetSecurityDescriptorControl.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(wintypes.WORD),
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        advapi32.GetSecurityDescriptorControl.restype = wintypes.BOOL
+        advapi32.GetAclInformation.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+        ]
+        advapi32.GetAclInformation.restype = wintypes.BOOL
+        advapi32.GetAce.argtypes = [
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(ctypes.c_void_p),
+        ]
+        advapi32.GetAce.restype = wintypes.BOOL
+        advapi32.EqualSid.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        advapi32.EqualSid.restype = wintypes.BOOL
+
+        token = wintypes.HANDLE()
+        if not advapi32.OpenProcessToken(
+            kernel32.GetCurrentProcess(), 0x0008, ctypes.byref(token)
+        ):
+            fail("OpenProcessToken")
+
+        security_descriptor = ctypes.c_void_p()
+        sid_string = wintypes.LPWSTR()
+        try:
+            required = wintypes.DWORD()
+            advapi32.GetTokenInformation(token, 1, None, 0, ctypes.byref(required))
+            if required.value == 0:
+                fail("GetTokenInformation(size)")
+            token_buffer = ctypes.create_string_buffer(required.value)
+            if not advapi32.GetTokenInformation(
+                token,
+                1,
+                ctypes.cast(token_buffer, ctypes.c_void_p),
+                required.value,
+                ctypes.byref(required),
+            ):
+                fail("GetTokenInformation(TokenUser)")
+            token_user = ctypes.cast(token_buffer, ctypes.POINTER(_TOKEN_USER)).contents
+            owner_sid = token_user.User.Sid
+            if not owner_sid:
+                raise PermissionError("current Windows token has no user SID")
+
+            if not advapi32.ConvertSidToStringSidW(owner_sid, ctypes.byref(sid_string)):
+                fail("ConvertSidToStringSidW(owner)")
+            owner_sid_text = sid_string.value
+            kernel32.LocalFree(ctypes.cast(sid_string, ctypes.c_void_p))
+            sid_string = wintypes.LPWSTR()
+            if not owner_sid_text:
+                raise PermissionError("could not identify the current Windows user SID")
+
+            system_sid_text = "S-1-5-18"
+            expected_sids = {owner_sid_text, system_sid_text}
+            sddl_aces = "".join(f"(A;;FA;;;{sid})" for sid in sorted(expected_sids))
+            sddl = f"O:{owner_sid_text}D:P{sddl_aces}"
+            if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl, 1, ctypes.byref(security_descriptor), None
+            ):
+                fail("ConvertStringSecurityDescriptorToSecurityDescriptorW")
+
+            set_security = 0x00000001 | 0x00000004 | 0x80000000
+            if not advapi32.SetFileSecurityW(
+                str(target_path), set_security, security_descriptor
+            ):
+                fail("SetFileSecurityW")
+
+            needed = wintypes.DWORD()
+            get_security = 0x00000001 | 0x00000004
+            advapi32.GetFileSecurityW(
+                str(target_path), get_security, None, 0, ctypes.byref(needed)
+            )
+            if needed.value == 0:
+                fail("GetFileSecurityW(size)")
+            verified_buffer = ctypes.create_string_buffer(needed.value)
+            if not advapi32.GetFileSecurityW(
+                str(target_path),
+                get_security,
+                ctypes.cast(verified_buffer, ctypes.c_void_p),
+                needed.value,
+                ctypes.byref(needed),
+            ):
+                fail("GetFileSecurityW")
+
+            verified_descriptor = ctypes.cast(verified_buffer, ctypes.c_void_p)
+            verified_owner = ctypes.c_void_p()
+            owner_defaulted = wintypes.BOOL()
+            if not advapi32.GetSecurityDescriptorOwner(
+                verified_descriptor,
+                ctypes.byref(verified_owner),
+                ctypes.byref(owner_defaulted),
+            ):
+                fail("GetSecurityDescriptorOwner")
+            if not advapi32.EqualSid(verified_owner, owner_sid):
+                raise PermissionError("WAL key owner does not match the current user")
+
+            control = wintypes.WORD()
+            revision = wintypes.DWORD()
+            if not advapi32.GetSecurityDescriptorControl(
+                verified_descriptor, ctypes.byref(control), ctypes.byref(revision)
+            ):
+                fail("GetSecurityDescriptorControl")
+            if not control.value & 0x1000:
+                raise PermissionError("WAL key DACL still inherits parent permissions")
+
+            dacl_present = wintypes.BOOL()
+            dacl_defaulted = wintypes.BOOL()
+            dacl = ctypes.c_void_p()
+            if not advapi32.GetSecurityDescriptorDacl(
+                verified_descriptor,
+                ctypes.byref(dacl_present),
+                ctypes.byref(dacl),
+                ctypes.byref(dacl_defaulted),
+            ):
+                fail("GetSecurityDescriptorDacl")
+            if not dacl_present.value or not dacl:
+                raise PermissionError("WAL key has no explicit DACL")
+
+            acl_info = _ACL_SIZE_INFORMATION()
+            if not advapi32.GetAclInformation(
+                dacl,
+                ctypes.byref(acl_info),
+                ctypes.sizeof(acl_info),
+                2,
+            ):
+                fail("GetAclInformation")
+            if acl_info.AceCount != len(expected_sids):
+                raise PermissionError(
+                    "WAL key DACL must contain only owner and SYSTEM entries"
+                )
+
+            seen_sids: set[str] = set()
+            for index in range(acl_info.AceCount):
+                ace_pointer = ctypes.c_void_p()
+                if not advapi32.GetAce(dacl, index, ctypes.byref(ace_pointer)):
+                    fail("GetAce")
+                header = ctypes.cast(ace_pointer, ctypes.POINTER(_ACE_HEADER)).contents
+                if header.AceType != 0 or header.AceFlags != 0:
+                    raise PermissionError(
+                        "WAL key DACL contains a non-allow or inheritable ACE"
+                    )
+                ace = ctypes.cast(
+                    ace_pointer, ctypes.POINTER(_ACCESS_ALLOWED_ACE)
+                ).contents
+                if ace.Mask != 0x001F01FF:
+                    raise PermissionError(
+                        "WAL key DACL contains rights other than Full Control"
+                    )
+                sid_pointer = ctypes.c_void_p(
+                    ctypes.addressof(ace) + _ACCESS_ALLOWED_ACE.SidStart.offset
+                )
+                ace_sid_string = wintypes.LPWSTR()
+                if not advapi32.ConvertSidToStringSidW(
+                    sid_pointer, ctypes.byref(ace_sid_string)
+                ):
+                    fail("ConvertSidToStringSidW(ACE)")
+                ace_sid = ace_sid_string.value
+                kernel32.LocalFree(ctypes.cast(ace_sid_string, ctypes.c_void_p))
+                if not ace_sid:
+                    raise PermissionError(
+                        "WAL key DACL contains an unidentifiable principal"
+                    )
+                if ace_sid not in expected_sids or ace_sid in seen_sids:
+                    raise PermissionError(
+                        "WAL key DACL contains an unexpected or duplicate principal"
+                    )
+                seen_sids.add(ace_sid)
+
+            if seen_sids != expected_sids:
+                raise PermissionError("WAL key DACL is missing an expected principal")
+        finally:
+            if sid_string:
+                kernel32.LocalFree(ctypes.cast(sid_string, ctypes.c_void_p))
+            if security_descriptor:
+                kernel32.LocalFree(security_descriptor)
+            kernel32.CloseHandle(token)
 
     def _derive_keys(self, salt: bytes) -> tuple[bytes, bytes]:
         """Splits one PBKDF2 stretch into independent encryption and MAC keys."""
