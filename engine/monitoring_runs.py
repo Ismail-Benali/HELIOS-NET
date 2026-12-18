@@ -39,6 +39,7 @@ _MAX_ATTEMPTS = 5
 _RUN_ID_RE = re.compile(r"[0-9a-f]{32}", re.ASCII)
 _LEASE_TOKEN_RE = re.compile(r"[0-9a-f]{32}", re.ASCII)
 
+
 def _timestamp(now_epoch: int | float) -> str:
     if isinstance(now_epoch, bool) or not isinstance(now_epoch, (int, float)):
         raise ValueError("now_epoch must be a finite Unix timestamp")
