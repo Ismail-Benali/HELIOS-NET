@@ -38,6 +38,46 @@ _MAX_ATTEMPTS = 5
 _RUN_ID_RE = re.compile(r"[0-9a-f]{32}", re.ASCII)
 _LEASE_TOKEN_RE = re.compile(r"[0-9a-f]{32}", re.ASCII)
 
+# Credentialed monitoring is intentionally unsupported. Run payloads are
+# persisted in the SQLite ledger, so reject common secret-bearing field names
+# before serialization rather than silently storing credentials in plaintext.
+_SENSITIVE_PAYLOAD_KEY_FRAGMENTS = (
+    "password",
+    "passwd",
+    "secret",
+    "credential",
+    "authorization",
+    "apikey",
+    "accesstoken",
+    "refreshtoken",
+    "idtoken",
+    "authtoken",
+    "privatekey",
+    "cookie",
+    "bearer",
+)
+
+
+def _reject_sensitive_payload_fields(value: Any) -> None:
+    """Reject credential-like keys anywhere in a persisted run payload."""
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if isinstance(key, str):
+                normalized = re.sub(r"[^a-z0-9]", "", key.casefold())
+                if normalized == "token" or any(
+                    fragment in normalized
+                    for fragment in _SENSITIVE_PAYLOAD_KEY_FRAGMENTS
+                ):
+                    raise ValueError(
+                        "run payload contains a credential-like field; "
+                        "credentialed monitoring is unsupported"
+                    )
+            _reject_sensitive_payload_fields(child)
+    elif isinstance(value, list):
+        for child in value:
+            _reject_sensitive_payload_fields(child)
+
+
 
 def _timestamp(now_epoch: int | float) -> str:
     if isinstance(now_epoch, bool) or not isinstance(now_epoch, (int, float)):
@@ -253,6 +293,7 @@ class MonitoringRunQueue:
             )
         if not isinstance(payload, dict):
             raise TypeError("payload must be an object")
+        _reject_sensitive_payload_fields(payload)
         if (
             isinstance(max_attempts, bool)
             or not isinstance(max_attempts, int)
