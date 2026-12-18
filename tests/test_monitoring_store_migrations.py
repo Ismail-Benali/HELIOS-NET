@@ -94,6 +94,7 @@ def test_schema_v3_migrates_recent_alert_index_without_data_loss(tmp_path):
                 "2026-01-01T00:02:00Z",
             ),
         )
+        connection.execute("DROP TABLE IF EXISTS host_request_slots")
         connection.execute("PRAGMA user_version = 3")
 
     migrated = MonitoringStore(tmp_path)
