@@ -194,11 +194,19 @@ in flight. DNS is gated per resolver invocation, not per underlying A/AAAA wire
 query or resolver retry. Standalone collector calls and workers using different
 databases do not share this limit.
 
-A production scheduler still needs a reviewed trigger policy, credential
-lifecycle/expiry handling, deployment CPU/RSS governance, retry/backoff and
-partial-failure/clock-skew policy, and operator-controlled archive/retention
-operations. Scheduled network collection remains disabled until those controls
-are implemented and tested.
+Credentialed monitoring is not supported. Run payloads are persisted in the
+SQLite ledger, so `MonitoringRunQueue.enqueue()` rejects common credential-like
+field names (passwords, API keys, tokens, authorization headers, cookies,
+private keys, and nested equivalents) before writing. This is a defensive
+field-name guard, not secret detection or a credential vault: callers must not
+place secret material in arbitrary string values. No credential refresh,
+rotation, revocation, or expiry workflow exists.
+
+A production scheduler still needs a reviewed trigger policy, a real credential
+provider/lifecycle if authenticated collection is introduced, deployment
+CPU/RSS governance, retry/backoff and partial-failure/clock-skew policy, and
+operator-controlled archive/retention operations. Scheduled network collection
+remains disabled until those controls are implemented and tested.
 
 ## Scope-bound asset collector adapter
 
