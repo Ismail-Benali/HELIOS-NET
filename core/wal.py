@@ -207,16 +207,17 @@ class TransactionalWAL:
             flags |= os.O_BINARY
         if hasattr(os, "O_NOFOLLOW"):
             flags |= os.O_NOFOLLOW
+        fresh = os.urandom(32)
         try:
             fd = os.open(self.key_path, flags, 0o600)
         except FileExistsError:
             return self._read_existing_key()
 
-        fresh = os.urandom(32)
-        created_stat = os.fstat(fd)
         open_fd = fd
+        created_stat: os.stat_result | None = None
         try:
-            self._verify_key_file_identity(fd, created_stat)
+            created_stat = os.fstat(fd)
+            self._verify_key_file_identity(created_stat)
             if os.name == "posix":
                 # O_CREAT already limits the initial mode to 0600; fchmod
                 # makes the intended mode independent of a restrictive umask.
@@ -237,13 +238,16 @@ class TransactionalWAL:
                     os.close(open_fd)
                 except OSError:
                     log.exception("failed to close incomplete WAL key file %s", self.key_path)
-            self._remove_created_key_if_same(created_stat)
+            if created_stat is not None:
+                self._remove_created_key_if_same(created_stat)
+            else:
+                log.exception("could not identify incomplete WAL key file %s", self.key_path)
             raise
         return fresh
 
     def _read_existing_key(self) -> bytes:
         """Open an existing key without following links and repair its ACL."""
-        flags = os.O_RDWR
+        flags = os.O_RDONLY
         if hasattr(os, "O_BINARY"):
             flags |= os.O_BINARY
         if hasattr(os, "O_NOFOLLOW"):
@@ -251,7 +255,7 @@ class TransactionalWAL:
         fd = os.open(self.key_path, flags)
         try:
             file_stat = os.fstat(fd)
-            self._verify_key_file_identity(fd, file_stat)
+            self._verify_key_file_identity(file_stat)
             if os.name == "posix":
                 self._verify_posix_key_owner(file_stat)
                 os.fchmod(fd, 0o600)
@@ -278,7 +282,7 @@ class TransactionalWAL:
             )
         return existing
 
-    def _verify_key_file_identity(self, fd: int, opened_stat: os.stat_result) -> None:
+    def _verify_key_file_identity(self, opened_stat: os.stat_result) -> None:
         """Reject links, non-regular files, and path swaps around open()."""
         if not stat.S_ISREG(opened_stat.st_mode):
             raise PermissionError(f"WAL key path {self.key_path} is not a regular file")
