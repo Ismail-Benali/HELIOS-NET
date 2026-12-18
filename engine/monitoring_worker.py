@@ -100,7 +100,7 @@ def run_next_monitoring_cycle(
         if delay > 0:
             sleep(delay)
         if clock() >= deadline:
-            raise monitoring_collector.CollectionDeadlineExceeded(
+            raise CollectionDeadlineExceeded(
                 "collection deadline exceeded while waiting for host request slot"
             )
         queue.assert_lease(
