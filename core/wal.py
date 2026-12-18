@@ -301,25 +301,94 @@ class TransactionalWAL:
             os.close(fd)
 
         if len(existing) < self.MIN_KEY_BYTES:
-            raise ValueError(
-                f"key file {self.key_path} is shorter than {self.MIN_KEY_BYTES} bytes; "
-                "refusing to replace it automatically. Restore the original key, "
-                "or verify that the WAL is empty before performing operator-led recovery."
-            )
+            if self.path.exists() and self.path.stat().st_size > 0:
+                raise ValueError(
+                    f"key file {self.key_path} is unusable while {self.path} contains "
+                    "records. Replacing it would leave the existing log permanently "
+                    "unreadable. Restore the original key or supply it through "
+                    f"{self.KEY_ENV_VAR}."
+                )
+            return self._replace_corrupt_empty_key(file_stat)
         return existing
 
-    def _verify_key_file_identity(self, opened_stat: os.stat_result) -> None:
+    def _replace_corrupt_empty_key(self, original_stat: os.stat_result) -> bytes:
+        """Atomically replace an unusable key only when the WAL has no data."""
+        if self.path.exists() and self.path.stat().st_size > 0:
+            raise ValueError(
+                f"refusing to replace {self.key_path}: WAL {self.path} is not empty"
+            )
+        current = os.stat(self.key_path, follow_symlinks=False)
+        if (original_stat.st_dev, original_stat.st_ino) != (
+            current.st_dev,
+            current.st_ino,
+        ):
+            raise PermissionError("WAL key path changed before empty-log key replacement")
+
+        fresh = os.urandom(32)
+        temporary_path = self.key_path.with_name(
+            f"{self.key_path.name}.tmp-{uuid.uuid4().hex}"
+        )
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if hasattr(os, "O_BINARY"):
+            flags |= os.O_BINARY
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        fd = os.open(temporary_path, flags, 0o600)
+        open_fd = fd
+        created_stat: os.stat_result | None = None
+        try:
+            created_stat = os.fstat(fd)
+            self._verify_key_file_identity(created_stat, temporary_path)
+            if os.name == "posix":
+                self._set_fd_mode(fd, 0o600)
+                self._verify_posix_key_permissions(fd)
+            else:
+                self._secure_windows_key_file(temporary_path)
+            self._write_all(fd, fresh)
+            os.fsync(fd)
+            os.close(fd)
+            open_fd = -1
+
+            if self.path.exists() and self.path.stat().st_size > 0:
+                raise ValueError(
+                    f"refusing to replace {self.key_path}: WAL {self.path} is not empty"
+                )
+            current = os.stat(self.key_path, follow_symlinks=False)
+            if (original_stat.st_dev, original_stat.st_ino) != (
+                current.st_dev,
+                current.st_ino,
+            ):
+                raise PermissionError(
+                    "WAL key path changed before empty-log key replacement"
+                )
+            os.replace(temporary_path, self.key_path)
+            self._fsync_parent_directory()
+        except BaseException:
+            if open_fd >= 0:
+                try:
+                    os.close(open_fd)
+                except OSError:
+                    log.exception("failed to close replacement WAL key %s", temporary_path)
+            if created_stat is not None:
+                self._remove_created_key_if_same(created_stat, temporary_path)
+            raise
+        return fresh
+
+    def _verify_key_file_identity(
+        self, opened_stat: os.stat_result, path: Path | None = None
+    ) -> None:
         """Reject links, non-regular files, and path swaps around open()."""
+        target = path or self.key_path
         if not stat.S_ISREG(opened_stat.st_mode):
-            raise PermissionError(f"WAL key path {self.key_path} is not a regular file")
+            raise PermissionError(f"WAL key path {target} is not a regular file")
         reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
         if getattr(opened_stat, "st_file_attributes", 0) & reparse_flag:
-            raise PermissionError(f"WAL key path {self.key_path} is a reparse point")
-        current = os.stat(self.key_path, follow_symlinks=False)
+            raise PermissionError(f"WAL key path {target} is a reparse point")
+        current = os.stat(target, follow_symlinks=False)
         if not stat.S_ISREG(current.st_mode):
-            raise PermissionError(f"WAL key path {self.key_path} is not a regular file")
+            raise PermissionError(f"WAL key path {target} is not a regular file")
         if (opened_stat.st_dev, opened_stat.st_ino) != (current.st_dev, current.st_ino):
-            raise PermissionError(f"WAL key path {self.key_path} changed during open")
+            raise PermissionError(f"WAL key path {target} changed during open")
 
     @staticmethod
     def _set_fd_mode(fd: int, mode: int) -> None:
@@ -384,28 +453,31 @@ class TransactionalWAL:
         finally:
             os.close(directory_fd)
 
-    def _remove_created_key_if_same(self, created_stat: os.stat_result) -> None:
+    def _remove_created_key_if_same(
+        self, created_stat: os.stat_result, path: Path | None = None
+    ) -> None:
         """Remove only the inode this initializer created after a failed write."""
+        target = path or self.key_path
         try:
-            current = os.stat(self.key_path, follow_symlinks=False)
+            current = os.stat(target, follow_symlinks=False)
             if (created_stat.st_dev, created_stat.st_ino) == (
                 current.st_dev,
                 current.st_ino,
             ):
-                os.unlink(self.key_path)
+                os.unlink(target)
                 try:
                     self._fsync_parent_directory()
                 except OSError:
                     log.exception(
                         "failed to persist cleanup of incomplete WAL key %s",
-                        self.key_path,
+                        target,
                     )
         except FileNotFoundError:
             return
         except OSError:
-            log.exception("failed to remove incomplete WAL key file %s", self.key_path)
+            log.exception("failed to remove incomplete WAL key file %s", target)
 
-    def _secure_windows_key_file(self) -> None:
+    def _secure_windows_key_file(self, path: Path | None = None) -> None:
         """Apply and verify an owner+SYSTEM-only protected NTFS DACL.
 
         PowerShell/.NET is used only as a Windows security-descriptor API
@@ -454,8 +526,9 @@ foreach ($rule in $rules) {
 if ($expected.Count -ne 0) { throw 'WAL key DACL is missing an expected principal' }
 Write-Output 'WAL key DACL verified'
 """
+        target_path = path or self.key_path
         env = os.environ.copy()
-        env["HELIOS_WAL_KEY_PATH"] = str(self.key_path)
+        env["HELIOS_WAL_KEY_PATH"] = str(target_path)
         try:
             result = subprocess.run(
                 [
@@ -472,6 +545,8 @@ Write-Output 'WAL key DACL verified'
                 text=True,
                 timeout=20,
                 env=env,
+                encoding="utf-8",
+                errors="replace",
             )  # nosec B603 - fixed executable and constant script; path is passed via environment
         except (OSError, subprocess.SubprocessError) as exc:
             raise PermissionError(
