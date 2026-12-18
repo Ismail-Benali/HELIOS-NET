@@ -16,6 +16,7 @@ import uuid
 from typing import Any
 
 from engine.monitoring_runs import MonitoringRunQueue, _timestamp
+from engine.payload_security import reject_sensitive_persisted_fields
 from engine.monitoring_store import (
     MonitoringStore,
     _canonical_json,
@@ -183,6 +184,7 @@ class VerificationQueue:
             raise ValueError("scope_fingerprint must be non-empty")
         if not isinstance(request, dict):
             raise TypeError("request must be an object")
+        reject_sensitive_persisted_fields(request)
         if (
             isinstance(max_attempts, bool)
             or not isinstance(max_attempts, int)
