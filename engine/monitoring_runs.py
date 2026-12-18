@@ -501,9 +501,8 @@ class MonitoringRunQueue:
             or not 1 <= max_elapsed_seconds <= 86400
         ):
             raise ValueError("max_elapsed_seconds must be between 1 and 86400")
-        if (
-            not isinstance(error_type, str)
-            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]{0,79}", error_type)
+        if not isinstance(error_type, str) or not re.fullmatch(
+            r"[A-Za-z][A-Za-z0-9_.]{0,79}", error_type
         ):
             raise ValueError("error_type must be a short identifier")
         with self.store._session() as connection:
@@ -529,7 +528,9 @@ class MonitoringRunQueue:
                     (run_id,),
                 ).fetchone()
                 if candidate is not None:
-                    raise ValueError("a staged candidate must be recovered, not retried")
+                    raise ValueError(
+                        "a staged candidate must be recovered, not retried"
+                    )
                 created_epoch = datetime.fromisoformat(
                     row["created_at"].replace("Z", "+00:00")
                 ).timestamp()
