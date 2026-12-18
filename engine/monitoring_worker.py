@@ -324,7 +324,11 @@ def run_next_monitoring_cycle(
                 raise exc
             if staged_after_error is not None:
                 raise exc
-            if isinstance(exc, TransientMonitoringError):
+            current_run = queue.get_run(run_id)
+            if (
+                isinstance(exc, TransientMonitoringError)
+                and current_run["completed_steps"] in ([], ["preflight"])
+            ):
                 return queue.defer_retry(
                     run_id,
                     monitoring_id,
