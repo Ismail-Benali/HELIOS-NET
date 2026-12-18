@@ -182,9 +182,17 @@ The run queue remains a persistence/state-machine contract only: it does not
 start a scheduler, perform retries automatically, invoke discovery runners,
 resolve DNS, open sockets, or enable recurring collection.
 
-A production scheduler still needs a reviewed trigger policy, collector
-completeness semantics, credential-expiry handling, bounded concurrency and
-request budgets, retry/backoff policy, and operator-controlled archive/retention
+The one-shot monitoring worker now reserves per-host request slots in the
+shared SQLite ledger. Reservations serialize DNS and HTTP probes (including
+redirect probes) across workers and processes that use the same ledger; the
+default minimum interval is 100 ms per normalized hostname/IP. Each reservation
+is lease-checked before and after waiting, and the wait is bounded by the active
+collection deadline. A clock rollback for a host fails closed. Standalone
+collector calls and workers using different databases do not share this limit.
+
+A production scheduler still needs a reviewed trigger policy, credential
+lifecycle/expiry handling, deployment CPU/RSS governance, retry/backoff and
+partial-failure/clock-skew policy, and operator-controlled archive/retention
 operations. Scheduled network collection remains disabled until those controls
 are implemented and tested.
 
@@ -206,8 +214,8 @@ and bounds hosts, HTTP requests, and per-request timeout. DNS lookups are
 paced separately and reported as `dns_queries`; they are bounded by the host
 limit, not included in the HTTP `requests` counter. Each host is capped at 64
 unique valid DNS addresses; malformed answers or truncation make the result
-partial. A caller may inject resolver, probe, and pacing callbacks for offline
-tests.
+partial. A caller may inject resolver, probe, pacing, and host-request-gate
+callbacks for offline tests.
 
 The return value includes a typed asset graph and explicit
 `complete`/`completeness`/`termination_reasons` fields. Resolved hosts and
@@ -224,9 +232,12 @@ an explicit follow-up; scheduled network collection stays disabled.
 - Lease ownership, immutable candidate staging, and fenced cycle-commit primitives
   are available, but no run scheduler, automatic retry, or collector execution
   is enabled.
-- No recurring network collection is activated. The store serializes writes and
-  bounds its database size, but recurring collection still needs a scheduler,
-  request-rate/concurrency budgets, and an operator-controlled archive/retention policy.
+- No recurring network collection is activated. The store serializes writes,
+  bounds its database size, and provides a shared per-host request-slot ledger
+  for one-shot workers using the same SQLite database. It does not impose a
+  deployment CPU/RSS ceiling or coordinate request limits across separate
+  monitoring databases. An operator-controlled archive/retention policy remains
+  required.
 - A missing observation is not proof that an asset was removed. Operators
   should distinguish a complete successful snapshot from a partial/failed
   collection before treating removals as actionable.
