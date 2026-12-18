@@ -221,7 +221,7 @@ class TransactionalWAL:
             if os.name == "posix":
                 # O_CREAT already limits the initial mode to 0600; fchmod
                 # makes the intended mode independent of a restrictive umask.
-                os.fchmod(fd, 0o600)
+                self._set_fd_mode(fd, 0o600)
                 self._verify_posix_key_permissions(fd)
             else:
                 # Establish and verify a protected Windows DACL before any
@@ -262,7 +262,7 @@ class TransactionalWAL:
             self._verify_key_file_identity(file_stat)
             if os.name == "posix":
                 self._verify_posix_key_owner(file_stat)
-                os.fchmod(fd, 0o600)
+                self._set_fd_mode(fd, 0o600)
                 self._verify_posix_key_permissions(fd)
             else:
                 self._secure_windows_key_file()
@@ -321,8 +321,18 @@ class TransactionalWAL:
         if (opened_stat.st_dev, opened_stat.st_ino) != (current.st_dev, current.st_ino):
             raise PermissionError(f"WAL key path {self.key_path} changed during open")
 
+    @staticmethod
+    def _set_fd_mode(fd: int, mode: int) -> None:
+        fchmod = getattr(os, "fchmod", None)
+        if fchmod is None:
+            raise OSError("descriptor-based POSIX permission changes are unavailable")
+        fchmod(fd, mode)
+
     def _verify_posix_key_owner(self, file_stat: os.stat_result) -> None:
-        if file_stat.st_uid != os.geteuid():
+        get_effective_uid = getattr(os, "geteuid", None)
+        if get_effective_uid is None:
+            raise PermissionError("cannot verify the effective owner of the WAL key file")
+        if file_stat.st_uid != get_effective_uid():
             raise PermissionError(
                 f"WAL key file {self.key_path} is not owned by the current effective user"
             )
