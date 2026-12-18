@@ -117,6 +117,26 @@ def test_verification_enqueue_rejects_inline_credentials_before_persistence(tmp_
     assert count == 0
 
 
+def test_verification_enqueue_rejects_credentials_in_idempotency_key(tmp_path):
+    store, _, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+
+    with pytest.raises(ValueError, match="inline credential material"):
+        _enqueue(
+            queue,
+            parent,
+            lease,
+            fingerprint,
+            key="Authorization: Bearer top-secret-value",
+        )
+
+    with store._session() as connection:
+        count = connection.execute(
+            "SELECT COUNT(*) FROM verification_tasks"
+        ).fetchone()[0]
+    assert count == 0
+
+
 def test_global_pending_capacity_applies_across_queue_instances(tmp_path):
     store, _, parent, lease, fingerprint = _parent(tmp_path)
     queue = VerificationQueue(
