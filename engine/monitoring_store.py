@@ -80,11 +80,36 @@ _INLINE_CREDENTIAL_QUERY_KEYS = {
     "key",
 }
 _INLINE_CREDENTIAL_TEXT_RE = re.compile(
-    r"(?:\b(?:authorization|proxy-authorization|cookie|set-cookie)\s*:"
+    r"(?:\b(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|api-key|x-auth-token)\s*:"
     r"|\b(?:bearer|basic)\s+[A-Za-z0-9._~+/-]{16,}={0,2}"
     r"|\b(?:API_KEY|ACCESS_TOKEN|CLIENT_SECRET|PASSWORD)\s*=)",
     re.IGNORECASE,
 )
+
+
+def _is_inline_credential_key(normalized: str) -> bool:
+    markers = (
+        "authorization",
+        "cookie",
+        "password",
+        "passwd",
+        "passphrase",
+        "secret",
+        "apikey",
+        "accesstoken",
+        "refreshtoken",
+        "token",
+        "credential",
+        "privatekey",
+        "clientkey",
+        "clientcertificate",
+        "certificatekey",
+        "auth",
+        "session",
+    )
+    return normalized in _INLINE_CREDENTIAL_FIELDS or any(
+        marker in normalized for marker in markers
+    )
 
 
 def _reject_inline_credentials(value: Any) -> None:
@@ -101,7 +126,7 @@ def _reject_inline_credentials(value: Any) -> None:
             for key, child in current.items():
                 if isinstance(key, str):
                     normalized = re.sub(r"[^a-z0-9]", "", key.casefold())
-                    if normalized in _INLINE_CREDENTIAL_FIELDS:
+                    if _is_inline_credential_key(normalized):
                         raise ValueError(
                             "inline credential material is not supported in monitoring requests"
                         )
@@ -126,7 +151,11 @@ def _reject_inline_credentials(value: Any) -> None:
                     re.sub(r"[^a-z0-9]", "", key.casefold())
                     for key, _ in parse_qsl(parsed.query, keep_blank_values=True)
                 }
-                if query_keys & _INLINE_CREDENTIAL_QUERY_KEYS:
+                if any(
+                    key in _INLINE_CREDENTIAL_QUERY_KEYS
+                    or _is_inline_credential_key(key)
+                    for key in query_keys
+                ):
                     raise ValueError(
                         "inline credential material is not supported in monitoring requests"
                     )
