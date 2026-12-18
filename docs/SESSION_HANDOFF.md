@@ -772,3 +772,18 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - Added a spawn-based four-process contention test (32 transactions) asserting all records survive and LSNs are exactly unique and contiguous.
 - This remains under CI/review; do not claim cross-platform runtime validation until Windows and POSIX jobs pass on the exact PR head. Advisory locks coordinate cooperating HELIOS processes only; they do not protect against external tools that ignore the lock file.
 - Remaining production gates: key-file durability and Windows DACL verification, operator recovery of incomplete transaction tails, and a separately versioned standard-AEAD migration. No analysis/scoring algorithms or recurring monitoring behavior changed.
+
+
+
+### 2026-12-18 — PR #177 CI diagnosis and typing/format repair
+
+- PR #177 exact initial head `596bed598adbb8765181778c7f6e37db9ca269fe` completed its first CI pass with Coverage, Docker, Security, CodeQL, Trivy, dependency review, native wheels, and Go/Rust/C checks successful.
+- The blocking failures were limited to:
+  - strict mypy on both Ubuntu and Windows: optional file-handle inference plus platform-specific `fcntl`/`msvcrt` symbols were not recognized by the cross-platform type checker;
+  - Ruff format: import spacing in `core/wal.py` and a long assertion message in `tests/test_wal.py`.
+- Corrected the lock handle typing and used dynamically retrieved platform lock functions/constants so strict typing does not assume either OS module exists on the other platform. Applied the two formatting corrections.
+- Fix commits: `87cf0549649b8a368e4a45726b25e6c035936897` (`core/wal.py`) and `8a0f2fb5757d5b6b2d2a941e7f8b7c660eb5925a` (`tests/test_wal.py`).
+- The PR head is now `8a0f2fb5757d5b6b2d2a941e7f8b7c660eb5925a`. New CI for this exact head has not yet been observed at this checkpoint; do not treat the earlier run as validation of these fixes.
+- PR #177 remains draft/open and unmerged. Do not merge until fresh Ubuntu and Windows build/test, strict mypy, Ruff format, Coverage, Security, and Docker checks pass on the exact final head.
+- The change remains limited to WAL writer serialization, typing, formatting, and regression tests. No scoring, graph, anomaly, ranking, or evidence-correlation algorithms changed; recurring monitoring remains disabled.
+- Next action: poll GitHub Actions for the exact head above. If the workflow does not trigger, inspect the workflow trigger/base configuration before taking a minimal documented action to re-run validation. After green CI, review the final diff and record any remaining WAL production gates; key-file provisioning/Windows DACL, operator recovery of torn tails, and versioned standard-AEAD migration remain unresolved.
