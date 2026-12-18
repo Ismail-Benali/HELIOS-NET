@@ -340,14 +340,15 @@ format changes, protected algorithm changes, or recurring monitoring are
 authorized by this checkpoint.
 
 
-## WAL key provisioning — draft PR #179 (2026-12-18)
+## WAL key provisioning — PR #179 (2026-12-18)
 
 Issue #178 is under implementation in draft PR
 https://github.com/Ismail-Benali/HELIOS-NET/pull/179. The change serializes
 key resolution under the WAL process lock, creates the key exclusively, verifies
 POSIX mode/ownership or a protected Windows owner+SYSTEM DACL, handles short
 writes, fsyncs the key and POSIX parent directory where supported, and fails
-closed on permission or durability errors. It includes fault-injection,
+closed on permission or durability errors. Malformed keys are atomically
+replaced only when the WAL is empty; non-empty WALs fail closed. It includes fault-injection,
 symlink, concurrent-initializer, and Windows DACL tests plus
 `docs/WAL-KEY-SECURITY.md`.
 
