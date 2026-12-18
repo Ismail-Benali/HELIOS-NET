@@ -7,6 +7,7 @@ records. It does not collect data, schedule work, or perform network I/O.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import math
 import re
@@ -27,7 +28,7 @@ from engine.monitoring import (
 )
 
 _ALERT_ID_RE = re.compile(r"alert:[0-9a-f]{24}", re.ASCII)
-_DB_SCHEMA_VERSION = 4
+_DB_SCHEMA_VERSION = 5
 _DEFAULT_MAX_DB_BYTES = 256 * 1024 * 1024
 _MAX_EVENTS_PER_CYCLE = 5000
 
@@ -139,7 +140,7 @@ class MonitoringStore:
     def _initialize(self) -> None:
         with self._session() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1, 2, 3, _DB_SCHEMA_VERSION):
+            if version not in (0, 1, 2, 3, 4, _DB_SCHEMA_VERSION):
                 raise RuntimeError(
                     f"unsupported monitoring database schema version: {version}"
                 )
@@ -210,6 +211,11 @@ class MonitoringStore:
                         FOREIGN KEY (monitoring_id)
                             REFERENCES monitoring_state(monitoring_id)
                     );
+                    CREATE TABLE IF NOT EXISTS host_request_slots (
+                        host_key TEXT PRIMARY KEY,
+                        next_allowed_at REAL NOT NULL,
+                        last_now REAL NOT NULL
+                    );
                     CREATE TABLE IF NOT EXISTS temporal_graph_state (
                         monitoring_id TEXT PRIMARY KEY,
                         sequence INTEGER NOT NULL CHECK(sequence >= 0),
@@ -241,7 +247,7 @@ class MonitoringStore:
                         );
                     CREATE INDEX IF NOT EXISTS idx_audit_monitoring
                         ON audit_events(monitoring_id, id);
-                    PRAGMA user_version = 4;
+                    PRAGMA user_version = 5;
                     COMMIT;
                     """
                 )
@@ -1002,6 +1008,94 @@ class MonitoringStore:
             "latest_complete": bool(latest["complete"]),
             "latest_sequence": latest["sequence"],
         }
+
+    def reserve_host_request_slot(
+        self,
+        host: str,
+        *,
+        now_epoch: int | float,
+        min_interval_seconds: int | float = 0.1,
+    ) -> float:
+        """Reserve a globally serialized request slot for one normalized host.
+
+        Reservations are shared by every MonitoringStore instance using this
+        SQLite ledger. The returned delay is the caller's reserved wait; callers
+        must wait once and must not reserve again for the same network request.
+        A bounded row count and persisted per-host clock watermark fail closed.
+        """
+        if not isinstance(host, str) or not host.strip() or len(host.strip()) > 253:
+            raise ValueError("host must be a non-empty hostname or IP address")
+        raw_host = host.strip().lower().rstrip(".")
+        if not raw_host or any(char.isspace() for char in raw_host):
+            raise ValueError("host must be a valid hostname or IP address")
+        address_text = raw_host.split("%", 1)[0]
+        try:
+            host_key = str(ipaddress.ip_address(address_text))
+        except ValueError:
+            try:
+                host_key = raw_host.encode("idna").decode("ascii").lower()
+            except UnicodeError as exc:
+                raise ValueError("host must be a valid hostname or IP address") from exc
+            if (
+                len(host_key) > 253
+                or any(not label or len(label) > 63 for label in host_key.split("."))
+            ):
+                raise ValueError("host must be a valid hostname or IP address")
+
+        if isinstance(now_epoch, bool) or not isinstance(now_epoch, (int, float)):
+            raise ValueError("now_epoch must be a finite Unix timestamp")
+        try:
+            now = float(now_epoch)
+            interval = float(min_interval_seconds)
+            finite = math.isfinite(now) and math.isfinite(interval)
+        except (OverflowError, TypeError, ValueError):
+            finite = False
+            now = 0.0
+            interval = 0.0
+        if not finite or now < 0:
+            raise ValueError("now_epoch must be a finite non-negative timestamp")
+        if (
+            isinstance(min_interval_seconds, bool)
+            or not 0.01 <= interval <= 60.0
+        ):
+            raise ValueError("min_interval_seconds must be between 0.01 and 60")
+
+        with self._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = connection.execute(
+                    "SELECT next_allowed_at, last_now FROM host_request_slots "
+                    "WHERE host_key = ?",
+                    (host_key,),
+                ).fetchone()
+                if row is None:
+                    count = connection.execute(
+                        "SELECT COUNT(*) FROM host_request_slots"
+                    ).fetchone()[0]
+                    if count >= 100000:
+                        raise OverflowError("global host request-slot capacity reached")
+                    delay = 0.0
+                    next_allowed = now + interval
+                    connection.execute(
+                        "INSERT INTO host_request_slots "
+                        "(host_key, next_allowed_at, last_now) VALUES (?, ?, ?)",
+                        (host_key, next_allowed, now),
+                    )
+                else:
+                    if now < float(row["last_now"]):
+                        raise ValueError("host request limiter clock moved backwards")
+                    slot_at = max(now, float(row["next_allowed_at"]))
+                    delay = slot_at - now
+                    connection.execute(
+                        "UPDATE host_request_slots SET next_allowed_at = ?, last_now = ? "
+                        "WHERE host_key = ?",
+                        (slot_at + interval, now, host_key),
+                    )
+                connection.commit()
+                return delay
+            except Exception:
+                connection.rollback()
+                raise
 
     @staticmethod
     def _lease_timestamp(now_epoch: int | float) -> str:
