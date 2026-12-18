@@ -11,6 +11,7 @@ from engine.graph.model import Evidence, TypedAssetGraph
 from engine.monitoring import build_snapshot, compare_snapshots
 from engine.monitoring_runs import MonitoringRunQueue
 from engine.monitoring_store import MonitoringStore
+from engine.monitoring_retry import TransientMonitoringError
 from engine.monitoring_worker import run_next_monitoring_cycle
 from engine.verification_queue import VerificationQueue
 
@@ -381,6 +382,32 @@ def test_parent_worker_rejects_unlinked_source_reference_before_enqueue(tmp_path
 
     assert child_collector_called is False
     assert VerificationQueue(store).list_tasks(queued["run_id"]) == []
+    assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 1
+
+
+def test_worker_defers_explicit_transient_failure_without_committing(tmp_path):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue, queued, lease = _enqueue_and_lease(store)
+
+    def transient_collector(**kwargs):
+        raise TransientMonitoringError("fixture transient failure")
+
+    result = run_next_monitoring_cycle(
+        queue=queue,
+        monitoring_id="lab-monitor-01",
+        owner_id="operator-a",
+        lease_token=lease["lease_token"],
+        scope=_scope(),
+        now_epoch=1767225602,
+        clock=lambda: 0.0,
+        collector=transient_collector,
+    )
+
+    assert result["run_id"] == queued["run_id"]
+    assert result["state"] == "queued"
+    assert result["attempt_count"] == 1
+    assert result["available_at"] > 1767225602
     assert store.get_checkpoint("lab-monitor-01")["last_sequence"] == 1
 
 
