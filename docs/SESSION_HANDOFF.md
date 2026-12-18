@@ -852,3 +852,12 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - Added offline tests for concurrent store instances, hostname/IP normalization, monotonic-epoch reset, invalid input, schema migration, collector DNS/probe boundaries, and worker integration. Documentation now states the limiter only coordinates workers sharing one SQLite ledger; standalone collector calls and separate databases do not share the limit.
 - PR #181 merged to `master` as `0fbcbd8dd7b9db67b85ee2484c1b67b437f18201` from exact head `90494ece0f40706232837628d8f81a5c6f295ef0`. Every exact-head check passed: Linux/Windows build and pytest (1,475 passed on each platform), native wheels on both platforms, strict Mypy, Ruff, C/Go/Rust checks, Coverage, CodeQL, Trivy, dependency review, Docker, and SQLite benchmarks. Post-merge validation passed on master commit `b3d0e8dd207a0159678b5bfa1f0f07d0b2a3413e`: Build Pipeline, Lint, Coverage, Security, and Docker all succeeded.
 - Still open: deployment CPU/RSS governance, credential lifecycle/expiry policy (credentialed monitoring is not supported), cross-database/fleet-wide rate governance, partial-failure/clock-skew operational policy, production retention/archival procedures, and independent WAL cryptographic review plus operator recovery of incomplete tails. Recurring scheduling remains disabled. No protected algorithms or WAL format/crypto changed.
+
+
+### 2026-12-18 — monitoring credential payload guard
+
+- Added a recursive field-name guard to `MonitoringRunQueue.enqueue()`. Common credential-like fields (passwords, API keys, tokens, authorization headers, cookies, private keys, and nested/list equivalents) are rejected before run payload serialization and SQLite persistence.
+- Added offline parameterized tests that assert rejection and verify no run row is created.
+- Credentialed monitoring remains unsupported. The guard is not secret scanning and does not inspect arbitrary string values; callers must never put secret material in payloads. No credential provider, refresh/rotation/revocation, or expiry lifecycle exists.
+- This is storage-boundary hardening only. No network collection, recurring scheduler, protected scoring/graph/anomaly/evidence algorithms, or WAL framing/crypto changed.
+- Next: validate exact PR head across Linux/Windows, then continue deployment-level CPU/RSS governance design and operational failure/recovery tests. Keep recurring scheduling disabled.
