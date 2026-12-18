@@ -1036,13 +1036,9 @@ class MonitoringStore:
                 host_key = raw_host.encode("idna").decode("ascii").lower()
             except UnicodeError as exc:
                 raise ValueError("host must be a valid hostname or IP address") from exc
-            if (
-                len(host_key) > 253
-                or any(
-                    re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
-                    is None
-                    for label in host_key.split(".")
-                )
+            if len(host_key) > 253 or any(
+                re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) is None
+                for label in host_key.split(".")
             ):
                 raise ValueError("host must be a valid hostname or IP address")
 
@@ -1058,10 +1054,7 @@ class MonitoringStore:
             interval = 0.0
         if not finite or now < 0:
             raise ValueError("now_epoch must be a finite non-negative timestamp")
-        if (
-            isinstance(min_interval_seconds, bool)
-            or not 0.01 <= interval <= 60.0
-        ):
+        if isinstance(min_interval_seconds, bool) or not 0.01 <= interval <= 60.0:
             raise ValueError("min_interval_seconds must be between 0.01 and 60")
 
         with self._session() as connection:
