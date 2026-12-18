@@ -57,7 +57,7 @@ class _ProcessFileLock:
                 self._handle.seek(0)
                 if self._handle.read(1) == b"":
                     self._handle.seek(0)
-                    self._handle.write(b"\\0")
+                    self._handle.write(b"\0")
                     self._handle.flush()
                 self._handle.seek(0)
                 msvcrt.locking(self._handle.fileno(), msvcrt.LK_LOCK, 1)
