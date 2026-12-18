@@ -777,7 +777,6 @@ class TransactionalWAL:
                 kernel32.LocalFree(security_descriptor)
             kernel32.CloseHandle(token)
 
-
     def _derive_keys(self, salt: bytes) -> tuple[bytes, bytes]:
         """Splits one PBKDF2 stretch into independent encryption and MAC keys."""
         material = hashlib.pbkdf2_hmac("sha256", self._key, salt, 100000, 64)
