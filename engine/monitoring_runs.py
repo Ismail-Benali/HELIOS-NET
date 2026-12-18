@@ -481,6 +481,7 @@ class MonitoringRunQueue:
         now_epoch: int | float,
         retry_after_seconds: float,
         error_type: str,
+        max_elapsed_seconds: float = 3600.0,
     ) -> dict[str, Any]:
         """Return an explicitly transient, unstaged run to the bounded queue."""
         monitoring_id = _validate_monitoring_id(monitoring_id)
@@ -493,6 +494,13 @@ class MonitoringRunQueue:
             or not 0.1 <= retry_after_seconds <= 3600
         ):
             raise ValueError("retry_after_seconds must be between 0.1 and 3600")
+        if (
+            isinstance(max_elapsed_seconds, bool)
+            or not isinstance(max_elapsed_seconds, (int, float))
+            or not math.isfinite(max_elapsed_seconds)
+            or not 1 <= max_elapsed_seconds <= 86400
+        ):
+            raise ValueError("max_elapsed_seconds must be between 1 and 86400")
         if (
             not isinstance(error_type, str)
             or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]{0,79}", error_type)
@@ -522,9 +530,21 @@ class MonitoringRunQueue:
                 ).fetchone()
                 if candidate is not None:
                     raise ValueError("a staged candidate must be recovered, not retried")
-                if int(row["attempt_count"]) >= int(row["max_attempts"]):
+                created_epoch = datetime.fromisoformat(
+                    row["created_at"].replace("Z", "+00:00")
+                ).timestamp()
+                elapsed_seconds = max(0.0, float(now_epoch) - created_epoch)
+                if (
+                    int(row["attempt_count"]) >= int(row["max_attempts"])
+                    or elapsed_seconds > max_elapsed_seconds
+                ):
                     failure = {
-                        "reason": "retry_budget_exhausted",
+                        "reason": (
+                            "retry_budget_exhausted"
+                            if int(row["attempt_count"]) >= int(row["max_attempts"])
+                            else "retry_elapsed_budget_exhausted"
+                        ),
+                        "elapsed_seconds": elapsed_seconds,
                         "last_error_type": error_type,
                         "completeness": "none",
                         "removals_actionable": False,
