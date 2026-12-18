@@ -766,6 +766,8 @@ class TransactionalWAL:
                     fail("ConvertSidToStringSidW(ACE)")
                 ace_sid = ace_sid_string.value
                 kernel32.LocalFree(ctypes.cast(ace_sid_string, ctypes.c_void_p))
+                if not ace_sid:
+                    raise PermissionError("WAL key DACL contains an unidentifiable principal")
                 if ace_sid not in expected_sids or ace_sid in seen_sids:
                     raise PermissionError(
                         "WAL key DACL contains an unexpected or duplicate principal"
