@@ -46,24 +46,29 @@ class _ProcessFileLock:
         key = str(self.path.resolve())
         with _PROCESS_LOCKS_GUARD:
             self._thread_lock = _PROCESS_LOCKS.setdefault(key, threading.RLock())
-        self._handle = None
+        self._handle: Any = None
 
     def acquire(self) -> None:
         self._thread_lock.acquire()
         try:
-            self._handle = self.path.open("a+b")
+            handle = self.path.open("a+b")
+            self._handle = handle
             if os.name == "nt":
                 import msvcrt
-                self._handle.seek(0)
-                if self._handle.read(1) == b"":
-                    self._handle.seek(0)
-                    self._handle.write(b"\0")
-                    self._handle.flush()
-                self._handle.seek(0)
-                msvcrt.locking(self._handle.fileno(), msvcrt.LK_LOCK, 1)
+
+                handle.seek(0)
+                if handle.read(1) == b"":
+                    handle.seek(0)
+                    handle.write(b"\\0")
+                    handle.flush()
+                handle.seek(0)
+                lock = getattr(msvcrt, "locking")
+                lock(handle.fileno(), getattr(msvcrt, "LK_LOCK"), 1)
             else:
                 import fcntl
-                fcntl.flock(self._handle.fileno(), fcntl.LOCK_EX)
+
+                lock = getattr(fcntl, "flock")
+                lock(handle.fileno(), getattr(fcntl, "LOCK_EX"))
         except BaseException:
             if self._handle is not None:
                 self._handle.close()
@@ -78,15 +83,20 @@ class _ProcessFileLock:
         try:
             if os.name == "nt":
                 import msvcrt
+
                 handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                unlock = getattr(msvcrt, "locking")
+                unlock(handle.fileno(), getattr(msvcrt, "LK_UNLCK"), 1)
             else:
                 import fcntl
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+                unlock = getattr(fcntl, "flock")
+                unlock(handle.fileno(), getattr(fcntl, "LOCK_UN"))
         finally:
             handle.close()
             self._handle = None
             self._thread_lock.release()
+
 
 
 class WALIntegrityError(RuntimeError):
