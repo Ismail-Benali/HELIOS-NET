@@ -787,3 +787,7 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - PR #177 remains draft/open and unmerged. Do not merge until fresh Ubuntu and Windows build/test, strict mypy, Ruff format, Coverage, Security, and Docker checks pass on the exact final head.
 - The change remains limited to WAL writer serialization, typing, formatting, and regression tests. No scoring, graph, anomaly, ranking, or evidence-correlation algorithms changed; recurring monitoring remains disabled.
 - Next action: poll GitHub Actions for the exact head above. If the workflow does not trigger, inspect the workflow trigger/base configuration before taking a minimal documented action to re-run validation. After green CI, review the final diff and record any remaining WAL production gates; key-file provisioning/Windows DACL, operator recovery of torn tails, and versioned standard-AEAD migration remain unresolved.
+
+
+- Follow-up review found that v3 header inspection occurred just before the startup replay lock. PR #177 now also serializes `_load_v3_header()` with the same per-WAL lock (commit `f8b439e81ee82809c7f075adc1a647d96370656a`), preventing a cooperating writer from exposing a partially written new header to a concurrent constructor.
+- This is a separate new head from the earlier CI run; all checks must be observed again on the final head. Key-file creation/provisioning and Windows ACL hardening remain explicit follow-up gates.
