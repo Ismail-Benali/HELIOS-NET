@@ -745,8 +745,9 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
   The daemon now catches `begin()` failures inside its cycle guard, so a
   fail-closed WAL error is logged as a failed cycle rather than escaping and
   terminating the daemon loop; a regression test covers this boundary.
-- PR #176 validation is pending on its exact latest head. Do not merge until
-  Build Pipeline, Coverage, Lint, Security, and Docker pass.
+- PR #176 merged into `master` as `33e017f2743aea9dc66492505879d0c7aedaeb29`.
+  Its exact tested head passed Build Pipeline, Coverage, Lint, Security, and
+  Docker; Windows and Ubuntu build/test jobs completed successfully.
 - Cross-process writer locking and LSN allocation are intentionally not yet
   addressed in PR #176; separate instances/processes can still race. Key-file
   durability/Windows DACL validation, torn-tail recovery, and versioned AEAD
@@ -762,3 +763,51 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - PR #174 was superseded and closed; PR #176 is the merged replacement based on the post-PR-175 master.
 - Next: implement cross-process WAL writer locking and LSN serialization around the complete validate/replay/allocate/write sequence, with multi-process contention/crash tests. Keep secure key provisioning/Windows DACL, operator recovery for incomplete tails, and versioned standard-AEAD migration as separate production gates.
 - No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithms changed. Recurring monitoring remains disabled.
+
+
+### 2026-12-18 — WAL cross-process serialization (PR #177)
+
+- PR #177 branch `fix/wal-cross-process-serialization` adds an advisory lock file adjacent to each WAL. POSIX uses `fcntl.flock`; Windows uses `msvcrt.locking`.
+- A transaction holds the lock from `begin()` through `commit()` or `rollback()`, covering replay/validation, LSN allocation, data fsync, and commit-marker fsync. Standalone appends and startup LSN replay also take the same lock. The lock is released by the OS if a process exits unexpectedly.
+- Added a spawn-based four-process contention test (32 transactions) asserting all records survive and LSNs are exactly unique and contiguous.
+- This remains under CI/review; do not claim cross-platform runtime validation until Windows and POSIX jobs pass on the exact PR head. Advisory locks coordinate cooperating HELIOS processes only; they do not protect against external tools that ignore the lock file.
+- Remaining production gates: key-file durability and Windows DACL verification, operator recovery of incomplete transaction tails, and a separately versioned standard-AEAD migration. No analysis/scoring algorithms or recurring monitoring behavior changed.
+
+
+
+### 2026-12-18 — PR #177 CI diagnosis and typing/format repair
+
+- PR #177 exact initial head `596bed598adbb8765181778c7f6e37db9ca269fe` completed its first CI pass with Coverage, Docker, Security, CodeQL, Trivy, dependency review, native wheels, and Go/Rust/C checks successful.
+- The blocking failures were limited to:
+  - strict mypy on both Ubuntu and Windows: optional file-handle inference plus platform-specific `fcntl`/`msvcrt` symbols were not recognized by the cross-platform type checker;
+  - Ruff format: import spacing in `core/wal.py` and a long assertion message in `tests/test_wal.py`.
+- Corrected the lock handle typing and used dynamically retrieved platform lock functions/constants so strict typing does not assume either OS module exists on the other platform. Applied the two formatting corrections.
+- Fix commits: `87cf0549649b8a368e4a45726b25e6c035936897` (`core/wal.py`) and `8a0f2fb5757d5b6b2d2a941e7f8b7c660eb5925a` (`tests/test_wal.py`).
+- The PR head is now `8a0f2fb5757d5b6b2d2a941e7f8b7c660eb5925a`. New CI for this exact head has not yet been observed at this checkpoint; do not treat the earlier run as validation of these fixes.
+- PR #177 remains draft/open and unmerged. Do not merge until fresh Ubuntu and Windows build/test, strict mypy, Ruff format, Coverage, Security, and Docker checks pass on the exact final head.
+- The change remains limited to WAL writer serialization, typing, formatting, and regression tests. No scoring, graph, anomaly, ranking, or evidence-correlation algorithms changed; recurring monitoring remains disabled.
+- Next action: poll GitHub Actions for the exact head above. If the workflow does not trigger, inspect the workflow trigger/base configuration before taking a minimal documented action to re-run validation. After green CI, review the final diff and record any remaining WAL production gates; key-file provisioning/Windows DACL, operator recovery of torn tails, and versioned standard-AEAD migration remain unresolved.
+
+
+- Follow-up review found that v3 header inspection occurred just before the startup replay lock. PR #177 now also serializes `_load_v3_header()` with the same per-WAL lock (commit `f8b439e81ee82809c7f075adc1a647d96370656a`), preventing a cooperating writer from exposing a partially written new header to a concurrent constructor.
+- This is a separate new head from the earlier CI run; all checks must be observed again on the final head. Key-file creation/provisioning and Windows ACL hardening remain explicit follow-up gates.
+
+
+### 2026-12-18 — final lint follow-up
+
+- The first full CI attempt on the documentation-synchronized head confirmed the strict-mypy repair but Ruff then flagged the dynamic platform-symbol lookup as Bandit/Ruff B009 because the attribute names were literal constants.
+- Reworked the lookup to use named variables for the platform function and lock-mode attributes (commit `b8cd17cdceae138fd5d4700d91517f33414e3396`). This retains cross-platform mypy compatibility without disabling the lint rule.
+- Current expected validation head is the code commit above; a final handoff-only commit follows and will require fresh checks on that final PR head. PR #177 remains draft and unmerged pending all required checks.
+
+
+- CI runs for intermediate heads were cancelled by subsequent pushes before completion. The next commit is intentionally a minimal code-comment-only synchronization commit so the complete validation matrix can run on the final PR head; do not push further commits while that matrix is running. The code under test is the WAL startup-header and cross-platform lock implementation described above.
+
+
+### 2026-12-18 — PR #177 exact-head validation completed
+
+- Final implementation head `5fd7956c179f883b125793bfdb317298fb871602` passed the complete CI matrix: Build Pipeline, Coverage, Security, Lint, and Docker.
+- Build Pipeline passed on both `ubuntu-24.04` and `windows-latest`, including native-wheel builds. Lint passed Python Ruff/format, C cppcheck/clang-tidy, Go formatting/lint, and Rust Clippy/format. Coverage passed; Security passed Trivy, CodeQL for Python and Go, and Dependency Review; Docker build and smoke-test passed.
+- The Windows lock-byte initialization issue was fixed by avoiding reads/writes of the locked byte before acquiring the OS byte-range lock. The final Ruff formatting issue was corrected. These fixes are included in the validated head above.
+- The multi-process regression test uses Windows-compatible spawn, four writers, and 32 transactions, asserting all records survive and LSNs are contiguous and unique. The exact-head Windows and Linux CI jobs passed.
+- PR #177 is now eligible for merge from a CI perspective. Advisory locking only coordinates cooperating HELIOS processes. This does not close the separate production gates for secure key-file provisioning and Windows DACL verification, operator recovery of torn/incomplete tails, or versioned standard-AEAD migration.
+- WAL on-disk framing/encryption format was not migrated. No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithms changed. Recurring monitoring remains disabled.
