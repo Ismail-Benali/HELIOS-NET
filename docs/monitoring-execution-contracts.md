@@ -1,9 +1,7 @@
 # Monitoring Execution Contracts: DNS, Dual Stack, and Conditional Verification
 
-**Status (verified 2026-12-17):** DNS/dual-stack transport, the one-shot authorized collector, parent-owned verification orchestration, shared-database verification backpressure/retention, and source-evidence lineage validation are merged (PRs #149, #148, #163, #165, #169, and #170). Child execution remains bounded and one-shot; recurring scheduling, evidence adjudication, CPU/RSS and request-rate budgets, credential lifecycle, and broader end-to-end/report validation remain incomplete.  
+**Status (verified 2026-12-18):** DNS/dual-stack transport, the one-shot authorized collector, parent-owned verification execution and unresolved summaries, source-evidence lineage validation, monitoring-to-campaign report integration, shared-database backpressure, and bounded operator-invoked retention are merged (PRs #148–#171, #169, and #170). Child execution remains explicitly requested, bounded, lease-fenced, and one-shot. Recurring scheduling remains disabled. Deployment CPU/RSS and global per-host request-rate governance, credential lifecycle/expiry policy, broader operational failure/clock-skew policy, production retention/archival procedures, and independent WAL cryptographic review remain open gates.  
 **Parent work:** Issue #111  
-**Branch:** `feat/dual-stack-verification-contracts`  
-**Base:** `master`
 
 This document defines the first implementation boundary for the agreed monitoring architecture. It does not authorize recurring collection or change RiskScorer, TemporalAssetGraph, or other analysis algorithms.
 
@@ -124,7 +122,7 @@ operation to receive the same mid-collection stop guarantee.
 1. **Done:** add typed DNS outcome and address-family contracts while preserving compatibility with list-based resolver callbacks.
 2. **Done for offline coverage:** test A-only, AAAA-only, dual-stack, partial-family failure, NXDOMAIN, SERVFAIL, REFUSED, timeout, cancellation, malformed answers, and per-host deadline exhaustion.
 3. **Done for the monitoring path:** extend the existing resolver with a cancellable async transport, per-host deadline, and one collection-wide deadline spanning all seeds, DNS/retries, pacing, and HTTP probes. The worker clamps the budget to the remaining lease minus a five-second commit reserve. The legacy list-returning `resolve()` API also delegates to this bounded transport; use `resolve_typed()` when outcome distinctions and provenance are required.
-4. **Done as contracts only:** add conditional verification parent/child execution contracts and immutable evidence linkage. Scheduling, evidence comparison, and parent aggregation remain open.
+4. **Done for explicit one-shot execution:** parent-owned verification requests are enqueued idempotently, bounded child tasks execute under parent and child lease/fencing checks, source evidence lineage is validated against immutable baseline/candidate snapshots, and the parent produces an auditable `UNRESOLVED` summary. No evidence adjudication or automatic scheduling is implemented.
 5. **Done for the one-shot worker:** derive fresh lease time from an injected monotonic clock, check it at collector pacing boundaries, and revalidate at every durable queue/commit boundary. No automatic lease renewal is enabled.
 6. **Partially done (PR #169):** shared SQLite global pending/active-worker caps, cross-monitor orphan retirement, and bounded dry-run-first terminal-observation retention are implemented. Deployment CPU/RSS limits, per-host request-rate budgets, credential lifecycle, and measurement of the existing C engine boundary remain open.
 7. **Done for PR #169 integration:** the exact final head passed Build Pipeline (Linux/Windows and native wheels), Coverage, Lint, Security, and Docker. Continue reproducible resource/performance measurements against the same baseline before expanding worker counts.
@@ -153,7 +151,7 @@ The current branch contains two explicit contract modules:
 - `engine/dns_resolution.py` and `tests/test_dns_resolution.py`: typed A/AAAA outcomes and offline validation tests. The typed contract is now consumed by the monitoring collector through the bounded path in `EliteDNSResolver.resolve_typed()`.
 - `engine/verification_contracts.py` and `tests/test_verification_contracts.py`: immutable observation provenance, distinct child verification execution identity, parent-task linkage, lease/fencing metadata, scope fingerprint, trigger classification, and result linkage.
 
-The typed DNS transport and collection-wide deadline are integrated for monitoring. Verification remains contract-only: no child workers are scheduled, no evidence conflict is adjudicated, and no parent aggregation or finalization path is implemented. An `UNRESOLVED` verification may retain a new evidence reference; it makes no confirmation claim.
+The typed DNS transport and collection-wide deadline are integrated for monitoring. Explicit parent-owned child execution, immutable observation persistence, source-evidence lineage validation, and unresolved parent summaries are implemented. Child work is not autonomously scheduled; requests are explicitly supplied by the parent and bounded by shared queue/lease limits. Child results remain `UNRESOLVED`: no evidence conflict is adjudicated and no child outcome is promoted to confirmed or contradicted.
 
 ## Resolver backend decision
 
@@ -562,10 +560,10 @@ Implemented boundaries:
 
 Not implemented by this increment: deployment CPU/RSS enforcement,
 per-host request-rate budgets, credential lifecycle, automatic scheduling,
-evidence adjudication, or source-reference lineage validation. No recurring
-scheduler or live continuous collection is enabled. No RiskScorer,
-TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation
-algorithm changed.
+and evidence adjudication. Source-reference lineage validation was completed
+separately in PR #170. No recurring scheduler or live continuous collection is
+enabled. No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or
+evidence-correlation algorithm changed.
 
 
 ## Source evidence lineage — merged 2026-12-17 (PR #170)
@@ -597,9 +595,14 @@ all child outcomes remain `UNRESOLVED`. No scoring, graph, anomaly, ranking,
 or evidence-correlation algorithm changed. Recurring scheduling remains
 disabled.
 
-Remaining work includes broader end-to-end/report/reference-dataset scenarios,
-deployment CPU/RSS enforcement, per-host request-rate budgets, credential
-lifecycle, and independent WAL cryptographic review.
+PR #171 subsequently added the offline monitoring-to-campaign report integration
+scenario (baseline → parent collection → child verification → unresolved summary
+→ report assembly), including evidence correlation and anomaly-linked risk
+rationale assertions. Broader crash/recovery and reference-dataset evaluation
+remain open. Deployment CPU/RSS enforcement, per-host request-rate budgets,
+credential lifecycle/expiry policy, and operator-reviewed partial-failure and
+clock-skew procedures remain open. Independent WAL cryptographic review is a
+separate production gate documented in `docs/WAL-CRYPTOGRAPHIC-REVIEW.md`.
 
 
 ## Monitoring-to-campaign report integration — merged 2026-12-17 (PR #171)
