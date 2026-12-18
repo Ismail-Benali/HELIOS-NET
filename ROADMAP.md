@@ -342,7 +342,7 @@ authorized by this checkpoint.
 
 ## WAL key provisioning — PR #179 (2026-12-18)
 
-Issue #178 is under implementation in draft PR
+Issue #178 is under implementation in PR
 https://github.com/Ismail-Benali/HELIOS-NET/pull/179. The change serializes
 key resolution under the WAL process lock, creates the key exclusively, verifies
 POSIX mode/ownership or a protected Windows owner+SYSTEM DACL, handles short
