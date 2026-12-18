@@ -798,3 +798,6 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - The first full CI attempt on the documentation-synchronized head confirmed the strict-mypy repair but Ruff then flagged the dynamic platform-symbol lookup as Bandit/Ruff B009 because the attribute names were literal constants.
 - Reworked the lookup to use named variables for the platform function and lock-mode attributes (commit `b8cd17cdceae138fd5d4700d91517f33414e3396`). This retains cross-platform mypy compatibility without disabling the lint rule.
 - Current expected validation head is the code commit above; a final handoff-only commit follows and will require fresh checks on that final PR head. PR #177 remains draft and unmerged pending all required checks.
+
+
+- CI runs for intermediate heads were cancelled by subsequent pushes before completion. The next commit is intentionally a minimal code-comment-only synchronization commit so the complete validation matrix can run on the final PR head; do not push further commits while that matrix is running. The code under test is the WAL startup-header and cross-platform lock implementation described above.
