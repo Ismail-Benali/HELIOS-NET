@@ -29,6 +29,12 @@ def _multiprocess_wal_writer(wal_path: str, worker_id: int, count: int) -> None:
         wal.commit()
 
 
+def _multiprocess_wal_initializer(wal_path: str, output_path: str) -> None:
+    """Race to initialize one WAL and report the key adopted by each process."""
+    wal = TransactionalWAL(wal_path)
+    Path(output_path).write_bytes(wal.key_path.read_bytes())
+
+
 def test_wal_encryption_and_replay():
     with tempfile.TemporaryDirectory() as tmp:
         wal_path = Path(tmp) / "test.wal"
@@ -131,6 +137,119 @@ def test_the_key_file_is_owner_only_on_posix(tmp_path):
         )
     else:
         assert key.exists(), "the key file must still be created off POSIX"
+
+
+def test_existing_key_permissions_are_repaired(tmp_path):
+    if os.name != "posix":
+        pytest.skip("POSIX mode bits are not Windows DACLs")
+    wal_path = tmp_path / "repair-permissions.wal"
+    first = TransactionalWAL(wal_path)
+    first.key_path.chmod(0o644)
+
+    reopened = TransactionalWAL(wal_path)
+
+    assert reopened.key_path.stat().st_mode & 0o777 == 0o600
+
+
+def test_key_creation_retries_short_writes(tmp_path, monkeypatch):
+    import core.wal as wal_module
+
+    original_write = wal_module.os.write
+
+    def short_write(fd, data):
+        return original_write(fd, data[:3])
+
+    monkeypatch.setattr(wal_module.os, "write", short_write)
+    wal = TransactionalWAL(tmp_path / "short-write.wal")
+
+    assert len(wal.key_path.read_bytes()) == 32
+
+
+def test_key_creation_failure_removes_partial_key(tmp_path, monkeypatch):
+    import core.wal as wal_module
+
+    wal_path = tmp_path / "failed-write.wal"
+    original_write = wal_module.os.write
+    calls = 0
+
+    def fail_after_partial_write(fd, data):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return original_write(fd, data[:5])
+        raise OSError("simulated key write failure")
+
+    monkeypatch.setattr(wal_module.os, "write", fail_after_partial_write)
+    with pytest.raises(OSError, match="simulated key write failure"):
+        TransactionalWAL(wal_path)
+
+    assert not wal_path.with_name(wal_path.name + ".key").exists()
+
+
+def test_key_fsync_failure_removes_partial_key(tmp_path, monkeypatch):
+    import core.wal as wal_module
+
+    wal_path = tmp_path / "failed-fsync.wal"
+
+    def fail_fsync(_fd):
+        raise OSError("simulated key fsync failure")
+
+    monkeypatch.setattr(wal_module.os, "fsync", fail_fsync)
+    with pytest.raises(OSError, match="simulated key fsync failure"):
+        TransactionalWAL(wal_path)
+
+    assert not wal_path.with_name(wal_path.name + ".key").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="O_NOFOLLOW is POSIX-specific")
+def test_key_file_symlink_is_rejected_without_touching_target(tmp_path):
+    wal_path = tmp_path / "symlink.wal"
+    key_path = wal_path.with_name(wal_path.name + ".key")
+    target = tmp_path / "external-key"
+    secret = b"external-secret-key-material"
+    target.write_bytes(secret)
+    key_path.symlink_to(target)
+
+    with pytest.raises(OSError):
+        TransactionalWAL(wal_path)
+
+    assert target.read_bytes() == secret
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows DACL verification only")
+def test_windows_key_file_dacl_is_protected_and_verified(tmp_path):
+    wal = TransactionalWAL(tmp_path / "windows-acl.wal")
+
+    # Reapplying the policy also verifies the persisted descriptor after reopen.
+    wal._secure_windows_key_file()
+
+
+def test_concurrent_initializers_adopt_one_complete_key(tmp_path):
+    wal_path = tmp_path / "concurrent-initializers.wal"
+    context = multiprocessing.get_context("spawn")
+    outputs = [tmp_path / f"initializer-{index}.key" for index in range(4)]
+    processes = [
+        context.Process(
+            target=_multiprocess_wal_initializer,
+            args=(str(wal_path), str(output)),
+        )
+        for output in outputs
+    ]
+    for process in processes:
+        process.start()
+    for process in processes:
+        process.join(timeout=45)
+    for process in processes:
+        if process.is_alive():
+            process.terminate()
+            process.join()
+            pytest.fail("WAL initializer deadlocked while waiting for the process lock")
+        assert process.exitcode == 0
+
+    keys = [output.read_bytes() for output in outputs]
+    assert all(len(key) == 32 for key in keys)
+    assert len(set(keys)) == 1
+    assert wal_path.with_name(wal_path.name + ".key").read_bytes() == keys[0]
 
 
 def test_an_explicit_key_wins_over_the_key_file(tmp_path):
