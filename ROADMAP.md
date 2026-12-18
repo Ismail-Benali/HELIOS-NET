@@ -68,7 +68,8 @@ Parent/child lifecycle checks, explicit parent-owned request orchestration,
 source-reference lineage validation, and monitoring-to-report integration are
 implemented. PR #181 merged shared per-host request-slot reservations for DNS and
 HTTP probes across workers using the same SQLite ledger; exact-head CI passed
-on Linux and Windows. Post-merge CI on the merge commit is pending. Recurring network collection remains disabled until deployment
+on Linux and Windows. Post-merge validation also passed on master commit
+`b3d0e8d`: Build Pipeline, Lint, Coverage, Security, and Docker all succeeded. Recurring network collection remains disabled until deployment
 CPU/RSS governance, credential-expiry policy, bounded retry/backoff, broader
 failure/cancellation measurements, and operator policy review are implemented
 and tested. Global queue/worker caps and bounded operator-invoked retention are

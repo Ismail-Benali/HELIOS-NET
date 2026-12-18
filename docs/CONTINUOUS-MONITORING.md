@@ -190,8 +190,9 @@ is lease-checked before and after waiting, and the wait is bounded by the active
 collection deadline. The limiter uses the OS monotonic clock, so wall-clock
 adjustments do not change request spacing. If the monotonic epoch resets after
 an OS reboot, stale slots are cleared because no pre-reboot request can remain
-in flight. Standalone collector calls and workers using different databases do
-not share this limit.
+in flight. DNS is gated per resolver invocation, not per underlying A/AAAA wire
+query or resolver retry. Standalone collector calls and workers using different
+databases do not share this limit.
 
 A production scheduler still needs a reviewed trigger policy, credential
 lifecycle/expiry handling, deployment CPU/RSS governance, retry/backoff and
@@ -232,9 +233,10 @@ an explicit follow-up; scheduled network collection stays disabled.
 
 ## Operational limits and non-goals
 
-- Lease ownership, immutable candidate staging, and fenced cycle-commit primitives
-  are available, but no run scheduler, automatic retry, or collector execution
-  is enabled.
+- The queue alone does not invoke work. An operator-invoked one-shot worker
+  executes the built-in collector under a valid parent lease; recurring scheduling
+  and automatic retries remain disabled. Custom injected collectors must enforce
+  equivalent host-request gating themselves.
 - No recurring network collection is activated. The store serializes writes,
   bounds its database size, and provides a shared per-host request-slot ledger
   for one-shot workers using the same SQLite database. It does not impose a
