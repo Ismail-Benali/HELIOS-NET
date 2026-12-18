@@ -89,7 +89,7 @@ def run_next_monitoring_cycle(
         )
         delay = queue.store.reserve_host_request_slot(
             host,
-            now_epoch=current_epoch(),
+            now_monotonic=clock(),
             min_interval_seconds=0.1,
         )
         remaining = deadline - clock()
