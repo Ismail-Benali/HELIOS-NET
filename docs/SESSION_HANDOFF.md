@@ -801,3 +801,13 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 
 
 - CI runs for intermediate heads were cancelled by subsequent pushes before completion. The next commit is intentionally a minimal code-comment-only synchronization commit so the complete validation matrix can run on the final PR head; do not push further commits while that matrix is running. The code under test is the WAL startup-header and cross-platform lock implementation described above.
+
+
+### 2026-12-18 — PR #177 exact-head validation completed
+
+- Final implementation head `5fd7956c179f883b125793bfdb317298fb871602` passed the complete CI matrix: Build Pipeline, Coverage, Security, Lint, and Docker.
+- Build Pipeline passed on both `ubuntu-24.04` and `windows-latest`, including native-wheel builds. Lint passed Python Ruff/format, C cppcheck/clang-tidy, Go formatting/lint, and Rust Clippy/format. Coverage passed; Security passed Trivy, CodeQL for Python and Go, and Dependency Review; Docker build and smoke-test passed.
+- The Windows lock-byte initialization issue was fixed by avoiding reads/writes of the locked byte before acquiring the OS byte-range lock. The final Ruff formatting issue was corrected. These fixes are included in the validated head above.
+- The multi-process regression test uses Windows-compatible spawn, four writers, and 32 transactions, asserting all records survive and LSNs are contiguous and unique. The exact-head Windows and Linux CI jobs passed.
+- PR #177 is now eligible for merge from a CI perspective. Advisory locking only coordinates cooperating HELIOS processes. This does not close the separate production gates for secure key-file provisioning and Windows DACL verification, operator recovery of torn/incomplete tails, or versioned standard-AEAD migration.
+- WAL on-disk framing/encryption format was not migrated. No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithms changed. Recurring monitoring remains disabled.
