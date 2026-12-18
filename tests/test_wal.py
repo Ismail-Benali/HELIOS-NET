@@ -397,6 +397,10 @@ def test_interrupted_transaction_is_not_exposed_or_appended(tmp_path, monkeypatc
     assert [record["op"] for record in recovered.replay()] == ["STABLE"]
     with pytest.raises(WALIntegrityError, match="uncommitted transaction"):
         recovered.append("MUST_NOT_APPEND", {})
+    # The writer instance must also relinquish its in-memory transaction and
+    # lock after the failed commit, then fail closed on its next operation.
+    with pytest.raises(WALIntegrityError, match="uncommitted transaction"):
+        wal.begin()
 
 
 def test_committed_transaction_markers_are_hidden_from_replay(tmp_path):
