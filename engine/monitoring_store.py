@@ -82,7 +82,7 @@ _INLINE_CREDENTIAL_QUERY_KEYS = {
 _INLINE_CREDENTIAL_TEXT_RE = re.compile(
     r"(?:\b(?:authorization|proxy-authorization|cookie|set-cookie|"
     r"x-api-key|api-key|x-auth-token)\s*:"
-    r"|\b(?:bearer|basic)\s+[A-Za-z0-9._~+/-]{16,}={0,2}"
+    r"|\b(?:bearer|basic)\s+[A-Za-z0-9._~+/-]{1,}={0,2}"
     r"|\b(?:API_KEY|ACCESS_TOKEN|CLIENT_SECRET|PASSWORD)\s*=)",
     re.IGNORECASE,
 )
