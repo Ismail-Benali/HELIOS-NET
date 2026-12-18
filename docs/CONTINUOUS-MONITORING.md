@@ -194,6 +194,14 @@ in flight. DNS is gated per resolver invocation, not per underlying A/AAAA wire
 query or resolver retry. Standalone collector calls and workers using different
 databases do not share this limit.
 
+The monitoring run and child-verification queues are credential-free. Before
+serialization or SQLite persistence they reject inline authentication/header/
+cookie/password/token/API-key/private-key fields, URL userinfo, known
+credential-bearing query parameters, and serialized Authorization/Bearer/Basic
+material. Credentialed collection is unsupported and no credential renewal is
+attempted. Future support must use opaque secret references and define provider,
+expiry, rotation, revocation, and audit behavior without persisting raw secrets.
+
 A production scheduler still needs a reviewed trigger policy, credential
 lifecycle/expiry handling, deployment CPU/RSS governance, retry/backoff and
 partial-failure/clock-skew policy, and operator-controlled archive/retention
