@@ -34,6 +34,63 @@ _KEYSTREAM_LABEL_V3 = b"helios-wal-v3-keystream"
 _MAX_RECORD_BYTES = 64 * 1024 * 1024
 
 
+
+
+_PROCESS_LOCKS_GUARD = threading.Lock()
+_PROCESS_LOCKS: dict[str, threading.RLock] = {}
+
+
+class _ProcessFileLock:
+    """Cross-process advisory lock shared by WAL instances for one path."""
+
+    def __init__(self, wal_path: Path):
+        self.path = wal_path.with_name(wal_path.name + ".lock")
+        key = str(self.path.resolve())
+        with _PROCESS_LOCKS_GUARD:
+            self._thread_lock = _PROCESS_LOCKS.setdefault(key, threading.RLock())
+        self._handle = None
+
+    def acquire(self) -> None:
+        self._thread_lock.acquire()
+        try:
+            self._handle = self.path.open("a+b")
+            if os.name == "nt":
+                import msvcrt
+                self._handle.seek(0)
+                if self._handle.read(1) == b"":
+                    self._handle.seek(0)
+                    self._handle.write(b"\\0")
+                    self._handle.flush()
+                self._handle.seek(0)
+                msvcrt.locking(self._handle.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self._handle.fileno(), fcntl.LOCK_EX)
+        except BaseException:
+            if self._handle is not None:
+                self._handle.close()
+                self._handle = None
+            self._thread_lock.release()
+            raise
+
+    def release(self) -> None:
+        handle = self._handle
+        if handle is None:
+            return
+        try:
+            if os.name == "nt":
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            handle.close()
+            self._handle = None
+            self._thread_lock.release()
+
+
 class WALIntegrityError(RuntimeError):
     """Raised when a WAL cannot be replayed without losing integrity."""
 
@@ -76,7 +133,8 @@ class TransactionalWAL:
         self._txn_buffer: list[bytes] = []
         self._txn_id: str | None = None
         self._incomplete_transaction = False
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        self._process_lock = _ProcessFileLock(self.path)
         self._init_lsn()
 
     @property
@@ -352,85 +410,107 @@ class TransactionalWAL:
                 self._lsn = max(r.get("lsn", 0) for r in records)
 
     def begin(self) -> None:
-        self.replay()
-        if self._incomplete_transaction:
-            raise WALIntegrityError(
-                "WAL ends with an uncommitted transaction; refusing new transactions"
-            )
-        with self._lock:
-            if self._active_txn:
-                raise RuntimeError("a WAL transaction is already active")
-            self._active_txn = True
-            self._txn_id = uuid.uuid4().hex
-            self._txn_buffer = []
+        if self._active_txn:
+            raise RuntimeError("a WAL transaction is already active")
+        # Hold the OS lock from validation through commit/rollback. This keeps
+        # another process from allocating the same LSN or appending between
+        # this transaction's begin and durable commit marker.
+        self._process_lock.acquire()
+        try:
+            self.replay()
+            if self._incomplete_transaction:
+                raise WALIntegrityError(
+                    "WAL ends with an uncommitted transaction; refusing new transactions"
+                )
+            with self._lock:
+                self._active_txn = True
+                self._txn_id = uuid.uuid4().hex
+                self._txn_buffer = []
+        except BaseException:
+            self._process_lock.release()
+            raise
 
     def append(self, op: str, data: dict[str, Any]) -> int:
-        # Revalidate the on-disk prefix before every append. A damaged log is
-        # never treated as empty or extended.
-        self.replay()
-        if self._incomplete_transaction:
-            raise WALIntegrityError(
-                "WAL ends with an uncommitted transaction; refusing further writes"
-            )
-        with self._lock:
-            next_lsn = self._lsn + 1
-            payload = {"lsn": next_lsn, "op": op, "data": data}
-            raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            overhead = 48 if self._v3 or not self._legacy else 52
-            if len(raw) + overhead > _MAX_RECORD_BYTES:
-                raise ValueError(
-                    f"WAL record exceeds maximum size of {_MAX_RECORD_BYTES} bytes"
+        owns_process_lock = not self._active_txn
+        if owns_process_lock:
+            self._process_lock.acquire()
+        try:
+            # Validate and allocate under the same cross-process critical
+            # section as the write; never trust an instance's cached LSN.
+            self.replay()
+            if self._incomplete_transaction:
+                raise WALIntegrityError(
+                    "WAL ends with an uncommitted transaction; refusing further writes"
                 )
-            if self._active_txn:
-                if self._txn_id is None:
-                    raise RuntimeError("active WAL transaction has no identifier")
-                stored_payload = {
-                    "_wal": {"kind": "record", "transaction_id": self._txn_id},
-                    "record": payload,
-                }
-            else:
-                stored_payload = payload
-            frame = self._encode_frame(stored_payload)
-            if self._active_txn:
-                self._txn_buffer.append(frame)
-            else:
-                self._write_disk([frame])
-            self._lsn = next_lsn
-            return self._lsn
+            with self._lock:
+                next_lsn = self._lsn + 1
+                payload = {"lsn": next_lsn, "op": op, "data": data}
+                raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                overhead = 48 if self._v3 or not self._legacy else 52
+                if len(raw) + overhead > _MAX_RECORD_BYTES:
+                    raise ValueError(
+                        f"WAL record exceeds maximum size of {_MAX_RECORD_BYTES} bytes"
+                    )
+                if self._active_txn:
+                    if self._txn_id is None:
+                        raise RuntimeError("active WAL transaction has no identifier")
+                    stored_payload = {
+                        "_wal": {"kind": "record", "transaction_id": self._txn_id},
+                        "record": payload,
+                    }
+                else:
+                    stored_payload = payload
+                frame = self._encode_frame(stored_payload)
+                if self._active_txn:
+                    self._txn_buffer.append(frame)
+                else:
+                    self._write_disk([frame])
+                self._lsn = next_lsn
+                return self._lsn
+        finally:
+            if owns_process_lock:
+                self._process_lock.release()
 
     def commit(self) -> None:
-        # Revalidate before writing. Data frames are made durable before the
-        # commit marker, so a crash cannot expose a transaction prefix as committed.
-        self.replay()
-        if self._incomplete_transaction:
-            raise WALIntegrityError(
-                "WAL ends with an uncommitted transaction; refusing further writes"
-            )
-        with self._lock:
-            if not self._active_txn:
-                return
-            if self._txn_id is None:
-                raise RuntimeError("active WAL transaction has no identifier")
-
-            begin_frame = self._encode_frame(
-                {"_wal": {"kind": "begin", "transaction_id": self._txn_id}}
-            )
-            commit_frame = self._encode_frame(
-                {"_wal": {"kind": "commit", "transaction_id": self._txn_id}}
-            )
-            # Phase 1: durable begin + all transaction records.
-            self._write_disk([begin_frame, *self._txn_buffer])
-            # Phase 2: the commit marker is a separate durability barrier.
-            self._write_disk([commit_frame])
-            self._active_txn = False
-            self._txn_id = None
-            self._txn_buffer = []
+        if not self._active_txn:
+            return
+        try:
+            # The process lock has been held continuously since begin().
+            # Revalidate while no competing process can change the WAL.
+            self.replay()
+            if self._incomplete_transaction:
+                raise WALIntegrityError(
+                    "WAL ends with an uncommitted transaction; refusing further writes"
+                )
+            with self._lock:
+                if self._txn_id is None:
+                    raise RuntimeError("active WAL transaction has no identifier")
+                begin_frame = self._encode_frame(
+                    {"_wal": {"kind": "begin", "transaction_id": self._txn_id}}
+                )
+                commit_frame = self._encode_frame(
+                    {"_wal": {"kind": "commit", "transaction_id": self._txn_id}}
+                )
+                # Phase 1: durable begin + all transaction records.
+                self._write_disk([begin_frame, *self._txn_buffer])
+                # Phase 2: the commit marker is a separate durability barrier.
+                self._write_disk([commit_frame])
+                self._active_txn = False
+                self._txn_id = None
+                self._txn_buffer = []
+        finally:
+            self._process_lock.release()
 
     def rollback(self) -> None:
-        with self._lock:
-            self._active_txn = False
-            self._txn_id = None
-            self._txn_buffer = []
+        was_active = self._active_txn
+        try:
+            with self._lock:
+                self._active_txn = False
+                self._txn_id = None
+                self._txn_buffer = []
+        finally:
+            if was_active:
+                self._process_lock.release()
 
     def _encode_frame(self, payload: dict[str, Any]) -> bytes:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -552,4 +632,6 @@ class TransactionalWAL:
                 else:
                     raise WALIntegrityError("unknown WAL transaction marker")
             self._incomplete_transaction = pending_transaction is not None
+        if valid_records:
+            self._lsn = max(self._lsn, max(int(r.get("lsn", 0)) for r in valid_records))
         return valid_records
