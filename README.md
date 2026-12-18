@@ -37,7 +37,7 @@
 ## ⚙️ Core Capabilities
 
 1. **Closed-Loop Orchestration:** Manages campaign state, dependency planning, and parallel wave execution with absolute fault isolation.
-2. **Encrypted Transactional WAL:** Crash recovery and secure transaction logging with PBKDF2 (100,000 iterations) stretched **once per log**, a per-record nonce, an HMAC-SHA256 counter-mode keystream, and separate encryption and MAC keys. Logs written by the earlier per-record-salt layout remain readable in place.
+2. **Encrypted Transactional WAL:** Crash recovery and authenticated transaction logging with PBKDF2 (100,000 iterations) stretched **once per log**, a per-record nonce, and separate encryption and MAC keys. The current v3 cipher is a custom HMAC-SHA256 counter-mode keystream plus encrypt-then-MAC; it is **not a standard AEAD** and has not received independent cryptographic review. Integrity fail-closed handling, transaction commit markers, cross-process locking, and key-file ACL hardening are implemented, but production use remains gated on operator recovery for incomplete tails and a separately versioned standard-AEAD migration. Logs written by the earlier per-record-salt layout remain readable in place.
 3. **Fail-Closed Scope Enforcement:** `core/scope.py` denies every target unless the scope file authorizes it. An unreadable, malformed, or `*` scope is an error, not a wildcard; the refusal names the reason.
 4. **Scope-Bound Asset Discovery:** Expands seeds through Certificate Transparency, resolves each name, drops every address the scope does not authorize before a socket is opened, follows redirects only while every hop stays in scope, and records HTTP/TLS metadata, security headers, cookies, certificate expiry, and well-known documents (`--deep`).
 5. **High-Performance Go Scanning:** Leverages thousands of lightweight Goroutines (`goscan`) streaming open ports via NDJSON through a long-lived `serve` worker, so repeated sweeps reuse the pool instead of paying process startup. Each sweep can bound its dial timeout, retry timeouts, pace request starts, and reports why a port was closed (`refused`, `timeout`, `unreachable`, `error`) in a per-sweep summary.
@@ -96,6 +96,8 @@
 - [Campaign-to-risk report pipeline](docs/CAMPAIGN-RISK-PIPELINE.md)
 - [Behavioral anomaly quality benchmark](docs/ANOMALY-BENCHMARK.md)
 - [Continuous monitoring snapshot and drift contracts](docs/CONTINUOUS-MONITORING.md)
+- [WAL cryptographic and recovery review](docs/WAL-CRYPTOGRAPHIC-REVIEW.md)
+- [WAL key-file security and recovery](docs/WAL-KEY-SECURITY.md)
 - [Reproducible benchmarks](docs/BENCHMARKS.md)
 - [Pipeline performance report — العربية / Français / English](docs/PERFORMANCE-REPORT-2026-12-07.md)
 - [Temporal reconciliation optimization — العربية / Français / English](docs/TEMPORAL-RECONCILIATION-OPTIMIZATION-2026-12-09.md)
