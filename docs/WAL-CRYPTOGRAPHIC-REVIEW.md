@@ -1,6 +1,7 @@
 # HELIOS-NET WAL Cryptographic and Recovery Review
 
-**Review date:** 2026-12-17  
+**Initial review date:** 2026-12-17  
+**Remediation status verified:** 2026-12-18  
 **Scope:** Static review of `core/wal.py` and `tests/test_wal.py` on the current master ancestry.  
 **Disposition:** Remediation required before production use. No WAL code or on-disk format was changed by this review.
 
@@ -8,13 +9,35 @@
 
 The current WAL has useful protections: a per-file salt, separate encryption and MAC keys derived with PBKDF2-HMAC-SHA256, a fresh 128-bit nonce per v3 record, HMAC-SHA256 authentication checked with `compare_digest`, and a key file intended to be owner-only on POSIX. The v3 record construction is a custom HMAC-counter keystream plus encrypt-then-MAC. This review does **not** establish that this construction is cryptographically broken; it does establish that it is non-standard and has not been independently reviewed as an AEAD construction.
 
-The more immediate risks are recovery and integrity semantics. Several corruption, truncation, and wrong-key cases are silently treated as an empty or partial log, and the code can continue appending after the point where replay has already stopped. Transaction batches have no durable commit marker, so a crash during commit can expose a prefix of a transaction as committed.
+The findings below describe the implementation at the initial review commit. Subsequent PRs have closed the integrity, transaction-atomicity, key-provisioning, cross-process serialization, and record-size findings. Operator recovery of incomplete tails and migration to a standard AEAD remain open.
 
-**Recommendation:** keep recurring monitoring and production use disabled until the high-severity recovery, key-provisioning, and concurrency issues are addressed. Preserve the v1/v2/v3 readers. Do not rewrite existing WAL records or change the format in place.
+**Current recommendation:** keep recurring monitoring and production use disabled until an operator-led incomplete-tail recovery procedure is implemented and independently reviewed, and a separately versioned standard-AEAD format plus offline migration is designed and verified. Preserve the v1/v2/v3 readers. Do not rewrite existing WAL records or change the format in place.
+
+## Remediation status — 2026-12-18
+
+The findings are retained as the original static-review record. Their current status is:
+
+| Finding | Current status | Evidence / remaining work |
+|---|---|---|
+| WAL-01 integrity and wrong-key failures | **Resolved — PR #173** | Replay now raises `WALIntegrityError` on authentication/payload failures and refuses partial replay or append behind an integrity failure. |
+| WAL-02 truncated/corrupt tails | **Partially mitigated — PRs #173 and #176** | Truncated frames/headers and incomplete transactions fail closed; future writes are blocked. There is still no operator recovery workflow to identify the last verified committed offset and safely recover a torn final tail. |
+| WAL-03 transaction commit boundary | **Resolved — PR #176** | Authenticated begin/record/commit envelopes and a separate durable commit-marker barrier prevent replay from exposing an incomplete transaction. |
+| WAL-04 key-file durability and ACLs | **Resolved for current provisioning path — PR #179** | Exclusive key creation, POSIX permissions/fsync, Windows protected owner+SYSTEM DACL verification, race serialization, and fail-closed initialization are covered. |
+| WAL-05 cross-process writer serialization | **Resolved for cooperating HELIOS processes — PR #177** | A cross-platform advisory lock covers transaction lifetime, standalone append, and startup replay/LSN initialization. External writers that ignore the lock remain outside this guarantee. |
+| WAL-06 record-size write bound | **Resolved — PR #173** | Write paths enforce the same maximum record-size bound that replay accepts. |
+| WAL-07 standard AEAD | **Open production gate** | V3 remains a custom HMAC-counter keystream plus encrypt-then-MAC construction. Independent cryptographic review and a separately versioned standard-AEAD migration remain required. |
+| WAL-08 self-describing KDF/key lifecycle | **Open production gate** | Algorithm/KDF/key identifiers, parameter agility, rotation, and recovery metadata require a new versioned format and migration plan. |
+
+The PRs above did not change the existing v1/v2/v3 WAL bytes or the custom v3
+cryptographic construction. CI success validates implementation tests; it is
+not a cryptographic proof or an independent review.
 
 ## Findings
 
 ### WAL-01 — High: integrity and wrong-key failures are not surfaced as a distinct error
+**Current status:** Resolved by PR #173 (fail-closed integrity handling). The details below document the original defect and are no longer a description of current replay behavior.
+
+
 
 **Code locations:** `core/wal.py:282-294`, `387-425`, `_init_lsn()`.
 
@@ -28,6 +51,9 @@ This is a data-integrity failure mode, not merely an inconvenient error message.
 **Required remediation:** introduce an explicit integrity/key error (for example, `WALIntegrityError`) and fail closed on authentication failure. Do not permit append or LSN reset after a non-empty log fails authentication. Provide an explicit operator recovery/override path rather than silently treating failure as an empty log.
 
 ### WAL-02 — High: a truncated or corrupt tail is not repaired or quarantined before append
+**Current status:** Partially mitigated by PRs #173 and #176. Corrupt/truncated frames and incomplete transactions now fail closed and block future writes. Operator-led tail recovery remains unimplemented; do not truncate or repair WAL files manually.
+
+
 
 **Code locations:** `core/wal.py:180-194`, `240-255`, `393-425`, `append()`, `_write_disk()`.
 
@@ -41,6 +67,9 @@ A single interrupted write or header corruption can therefore make later writes 
 **Required remediation:** distinguish a recoverable torn final frame from a mid-stream integrity failure. Under an explicit recovery procedure, truncate only an incomplete final tail to the last verified committed boundary; quarantine and fail closed on a mid-stream authentication failure. Never append behind an unrecovered corrupt tail.
 
 ### WAL-03 — High: transaction batches have no durable commit boundary
+**Current status:** Resolved by PR #176 using authenticated transaction envelopes and a separate durable commit marker. The original finding is retained below for historical context.
+
+
 
 **Code locations:** `core/wal.py:344-378`, `_write_disk()`, `replay()`.
 
@@ -51,6 +80,9 @@ The current implementation provides in-process buffering, but the file format do
 **Required remediation:** in a new versioned format, add a transaction envelope with authenticated transaction identity and a durable commit record (or equivalent atomic batch framing). Replay must apply only complete, authenticated transactions. Add crash-injection tests at each write/fsync boundary.
 
 ### WAL-04 — High: key-file creation is not durably or consistently access-controlled
+**Current status:** Resolved for the current provisioning path by PR #179. See `docs/WAL-KEY-SECURITY.md` for the implemented POSIX and Windows guarantees and their limits.
+
+
 
 **Code locations:** `core/wal.py:106-168`.
 
@@ -65,6 +97,9 @@ The code documents that the default key is stored beside the WAL, but the filesy
 **Required remediation:** create the file atomically with restrictive permissions at creation time (POSIX `O_CREAT|O_EXCL`, `O_NOFOLLOW` where available, mode `0600`), write all bytes, fsync the file and parent directory, and verify permissions. On Windows, use and verify an explicit owner/system-only DACL, or require an externally managed key and fail closed when ACL verification is unavailable. Serialize concurrent key creation with a lock or atomic temp-file/rename protocol.
 
 ### WAL-05 — High: no cross-process writer serialization
+**Current status:** Resolved for cooperating HELIOS processes by PR #177. The advisory lock does not coordinate external programs that ignore the lock file.
+
+
 
 **Code locations:** `core/wal.py:50-70`, `append()`, `commit()`, `_write_disk()`.
 
@@ -73,6 +108,9 @@ The only writer lock is a Python `threading.Lock` on each `TransactionalWAL` ins
 **Required remediation:** use an OS-level lock or a single-writer process/service that owns LSN allocation and file writes. Add multi-process append and concurrent initialization tests on POSIX and Windows.
 
 ### WAL-06 — Medium: write path does not enforce the replay record-size limit
+**Current status:** Resolved by PR #173; append/encoding enforce the replay size limit.
+
+
 
 **Code locations:** `core/wal.py:31`, `append()`, `replay():407-412`.
 
@@ -81,6 +119,9 @@ Replay rejects any frame larger than `_MAX_RECORD_BYTES` (64 MiB), but append do
 **Required remediation:** enforce the same bound before allocating/writing a frame, with a clear exception and a test at the boundary.
 
 ### WAL-07 — Medium: custom encryption construction should be replaced by a standard AEAD
+**Current status:** Open. No AEAD migration or independent cryptographic review has been completed.
+
+
 
 **Code locations:** `core/wal.py:21-31`, `171-178`, `210-294`.
 
@@ -89,6 +130,9 @@ V3 uses an HMAC-SHA256 counter-mode keystream and a separate HMAC-SHA256 tag. It
 **Required remediation:** for a new format version, evaluate a standard AEAD such as AES-256-GCM or ChaCha20-Poly1305 using a maintained library. Authenticate the format version, record type, sequence/transaction metadata, and framing as associated data. Preserve legacy readers for migration; do not rewrite v1/v2/v3 in place.
 
 ### WAL-08 — Medium: KDF/key lifecycle parameters are not self-describing
+**Current status:** Open. This requires a new versioned format and migration; no in-place change is authorized.
+
+
 
 **Code locations:** `core/wal.py:31-34`, `171-178`, `_load_v3_header()`.
 
@@ -98,25 +142,22 @@ V3 stores a magic value and salt, while PBKDF2 algorithm, iteration count (100,0
 
 ## Test coverage gaps
 
-The current tests cover ordinary replay, rollback in-process, key-file persistence, POSIX mode bits, explicit/environment keys, and a single-record ciphertext modification. Important gaps:
+The initial review identified the gaps below. PRs #173, #176, #177, and #179 subsequently added regression coverage for wrong-key/authentication failure, middle-record tampering, malformed/truncated headers and frames, append rejection after damaged tails, oversized writes, incomplete transaction tails, durable commit markers, multi-process serialization, short-write/fsync/key recovery, and Windows DACL enforcement. The earlier tautological key-separation assertion was also corrected.
 
-1. `test_a_different_key_cannot_read_the_log` constructs the impostor WAL at `other.wal`, not at the original `wal_path`; it does not test replay of an existing log with the wrong key.
-2. `test_tampered_ciphertext_is_dropped_not_raised` tampers only the final record. It does not test a bad middle record followed by valid records or assert an integrity failure.
-3. There are no tests for partial/corrupt v3 headers, truncated final frames, append after a truncated tail, or oversized writes.
-4. There are no crash-injection tests for partial transaction commits or key-file durability.
-5. There are no multi-process writer/LSN tests.
-6. Windows tests assert only that the key file exists; they do not inspect or enforce its DACL.
-7. `test_the_key_is_never_written_into_the_log` contains an assertion ending in `or True`, so that assertion is tautological and provides no protection.
+Remaining test/recovery gaps:
+1. There is still no operator recovery command or documented, tested procedure for recovering an incomplete final transaction tail to a verified committed boundary.
+2. There is no v4 AEAD migration tool, legacy migration fixture suite, key rotation/loss recovery suite for a new versioned format, or independent cryptographic review.
+3. The existing CI suite does not simulate actual power loss or prove filesystem durability on every supported filesystem/platform.
 
 ## Migration and remediation plan
 
-Do not change the existing v1/v2/v3 on-disk layout in place. The recommended sequence is:
+Do not change the existing v1/v2/v3 on-disk layout in place. The first two remediation stages are implemented by PRs #173, #176, #177, and #179. The remaining sequence is:
 
-1. **Immediate fail-closed hardening:** surface wrong-key and authentication failures; refuse appends after an integrity failure; detect malformed/truncated headers; refuse appends after a corrupt tail; enforce the 64 MiB write bound; fix the wrong-key and tautological tests.
-2. **Durability and serialization:** secure and fsync key provisioning; verify POSIX permissions and Windows DACLs; add inter-process writer locking; define tail recovery and crash-atomic transaction semantics.
-3. **Versioned v4 design:** use a standard AEAD; include explicit format/KDF/key identifiers and authenticated metadata; add transaction commit framing and monotonic sequence validation.
+1. **Operator tail recovery:** define a reviewed command/runbook that distinguishes an incomplete final frame/transaction from mid-stream authentication failure; recover only to the last verified committed boundary; preserve an immutable backup and audit record; never silently repair or discard authenticated history.
+2. **Versioned v4 design:** use a maintained standard AEAD such as AES-256-GCM or ChaCha20-Poly1305; authenticate format version, record type, sequence/transaction metadata, and framing; encode KDF/algorithm/key identifiers and parameters.
+3. **Independent cryptographic review:** review the v4 design and implementation before production use. This is separate from normal CI.
 4. **Offline migration tool:** read v1/v2/v3 with the original key, write a new v4 file, fsync and verify record counts/LSNs/transaction boundaries, retain the original file as a backup, and switch files atomically only after verification. Provide rollback and key-backup instructions.
-5. **Release gate:** crash-injection, tamper, wrong-key, key-loss, rotation, concurrent-process, Windows ACL, POSIX permission, and legacy-migration tests must pass before the WAL is considered production-ready.
+5. **Release gate:** crash-injection, tamper, wrong-key, key-loss, rotation, concurrent-process, Windows ACL, POSIX permission, torn-tail recovery, and legacy-migration tests must pass before the WAL is considered production-ready.
 
 ## Review limits
 
