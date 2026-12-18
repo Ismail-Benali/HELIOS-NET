@@ -547,7 +547,7 @@ def test_child_completion_is_rejected_after_parent_termination(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "request",
+    "payload",
     [
         {"api_key": "must-not-be-persisted"},
         {"credentials": {"password": "secret"}},
@@ -555,7 +555,7 @@ def test_child_completion_is_rejected_after_parent_termination(tmp_path):
     ],
 )
 def test_verification_enqueue_rejects_credential_fields_before_persistence(
-    tmp_path, request
+    tmp_path, payload
 ):
     store, _, parent, lease, fingerprint = _parent(tmp_path)
     queue = VerificationQueue(store)
@@ -566,7 +566,7 @@ def test_verification_enqueue_rejects_credential_fields_before_persistence(
             monitoring_id="verify-lab",
             idempotency_key="credential-rejection",
             scope_fingerprint=fingerprint,
-            request=request,
+            request=payload,
             parent_owner_id="parent-worker",
             parent_lease_token=lease["lease_token"],
             now_epoch=1767225603,
