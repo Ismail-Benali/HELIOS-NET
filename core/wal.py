@@ -62,13 +62,17 @@ class _ProcessFileLock:
                     handle.write(b"\\0")
                     handle.flush()
                 handle.seek(0)
-                lock = getattr(msvcrt, "locking")
-                lock(handle.fileno(), getattr(msvcrt, "LK_LOCK"), 1)
+                lock_name = "locking"
+                lock_mode = "LK_LOCK"
+                lock = getattr(msvcrt, lock_name)
+                lock(handle.fileno(), getattr(msvcrt, lock_mode), 1)
             else:
                 import fcntl
 
-                lock = getattr(fcntl, "flock")
-                lock(handle.fileno(), getattr(fcntl, "LOCK_EX"))
+                lock_name = "flock"
+                lock_mode = "LOCK_EX"
+                lock = getattr(fcntl, lock_name)
+                lock(handle.fileno(), getattr(fcntl, lock_mode))
         except BaseException:
             if self._handle is not None:
                 self._handle.close()
@@ -85,13 +89,17 @@ class _ProcessFileLock:
                 import msvcrt
 
                 handle.seek(0)
-                unlock = getattr(msvcrt, "locking")
-                unlock(handle.fileno(), getattr(msvcrt, "LK_UNLCK"), 1)
+                unlock_name = "locking"
+                unlock_mode = "LK_UNLCK"
+                unlock = getattr(msvcrt, unlock_name)
+                unlock(handle.fileno(), getattr(msvcrt, unlock_mode), 1)
             else:
                 import fcntl
 
-                unlock = getattr(fcntl, "flock")
-                unlock(handle.fileno(), getattr(fcntl, "LOCK_UN"))
+                unlock_name = "flock"
+                unlock_mode = "LOCK_UN"
+                unlock = getattr(fcntl, unlock_name)
+                unlock(handle.fileno(), getattr(fcntl, unlock_mode))
         finally:
             handle.close()
             self._handle = None
