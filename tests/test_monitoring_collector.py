@@ -138,6 +138,25 @@ def test_custom_dns_resolution_is_paced_before_http_probes():
     )
 
 
+def test_host_request_gate_covers_dns_and_each_http_probe():
+    gated: list[str] = []
+
+    result = collect_authorized_assets(
+        scope=_scope(),
+        target="app.example.test",
+        max_requests=4,
+        web_ports=[80],
+        resolve=lambda name: ["10.0.0.5"],
+        probe=lambda *args, **kwargs: {"open": False},
+        pace=lambda: None,
+        host_request_gate=lambda host, deadline: gated.append(host),
+        observed_at="2026-12-18T12:00:00Z",
+    )
+
+    assert result["complete"] is True
+    assert gated == ["app.example.test", "app.example.test"]
+
+
 def test_default_resolver_preserves_ipv4_and_ipv6_inventory(monkeypatch):
     scope = ScopeEnforcer(
         allowed_domains=["example.test"],
