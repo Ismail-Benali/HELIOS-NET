@@ -47,9 +47,11 @@ supports that operation. The path must identify a regular file and must not
 change identity during open. On POSIX, the file must be owned by the current
 effective user; its permissions are tightened to `0600` and verified. On
 Windows, the protected owner+SYSTEM DACL is re-applied and verified. An
-existing key shorter than the minimum accepted length is not automatically
-replaced, even when the WAL appears empty. This avoids silently destroying
-recoverability when the operator's view of journal state is incomplete.
+existing key shorter than the minimum accepted length is replaced only when
+the WAL is confirmed empty: a new restricted key is written and flushed to a
+temporary file, then atomically renamed over the malformed key. If the WAL has
+any bytes, replacement is refused with an explicit recovery error. A usable
+existing key is never replaced.
 
 If a newly-created key cannot be fully written, flushed, permission-verified,
 or directory-synced, the initializer attempts to remove only the same file
