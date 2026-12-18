@@ -791,3 +791,10 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 
 - Follow-up review found that v3 header inspection occurred just before the startup replay lock. PR #177 now also serializes `_load_v3_header()` with the same per-WAL lock (commit `f8b439e81ee82809c7f075adc1a647d96370656a`), preventing a cooperating writer from exposing a partially written new header to a concurrent constructor.
 - This is a separate new head from the earlier CI run; all checks must be observed again on the final head. Key-file creation/provisioning and Windows ACL hardening remain explicit follow-up gates.
+
+
+### 2026-12-18 — final lint follow-up
+
+- The first full CI attempt on the documentation-synchronized head confirmed the strict-mypy repair but Ruff then flagged the dynamic platform-symbol lookup as Bandit/Ruff B009 because the attribute names were literal constants.
+- Reworked the lookup to use named variables for the platform function and lock-mode attributes (commit `b8cd17cdceae138fd5d4700d91517f33414e3396`). This retains cross-platform mypy compatibility without disabling the lint rule.
+- Current expected validation head is the code commit above; a final handoff-only commit follows and will require fresh checks on that final PR head. PR #177 remains draft and unmerged pending all required checks.
