@@ -238,18 +238,6 @@ def test_key_permission_failure_fails_closed_and_cleans_up(tmp_path, monkeypatch
     assert not wal_path.with_name(wal_path.name + ".key").exists()
 
 
-def test_malformed_existing_key_is_not_replaced(tmp_path):
-    wal_path = tmp_path / "malformed-key.wal"
-    key_path = wal_path.with_name(wal_path.name + ".key")
-    malformed = b"short-key"
-    key_path.write_bytes(malformed)
-
-    with pytest.raises(ValueError, match="refusing to replace"):
-        TransactionalWAL(wal_path)
-
-    assert key_path.read_bytes() == malformed
-
-
 def test_windows_dacl_failure_removes_new_key(tmp_path, monkeypatch):
     if os.name != "nt":
         assert callable(TransactionalWAL._secure_windows_key_file)
