@@ -112,9 +112,17 @@ def test_schema_v3_migrates_recent_alert_index_without_data_loss(tmp_path):
         ).fetchone()
 
     assert retained_alert == ("alert:0123456789abcdef01234567", 2)
-    assert version == 4
+    assert version == 5
     assert "idx_alerts_recent" not in names
     assert "idx_alerts_recent_v2" in names
+    with sqlite3.connect(migrated.db_path) as connection:
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+    assert "host_request_slots" in tables
     details = _plan(str(migrated.db_path))
     assert any("idx_alerts_recent_v2" in detail for detail in details)
     assert not any("USE TEMP B-TREE" in detail for detail in details)
