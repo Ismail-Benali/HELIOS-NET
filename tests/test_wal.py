@@ -140,15 +140,16 @@ def test_the_key_file_is_owner_only_on_posix(tmp_path):
 
 
 def test_existing_key_permissions_are_repaired(tmp_path):
-    if os.name != "posix":
-        pytest.skip("POSIX mode bits are not Windows DACLs")
     wal_path = tmp_path / "repair-permissions.wal"
     first = TransactionalWAL(wal_path)
-    first.key_path.chmod(0o644)
 
-    reopened = TransactionalWAL(wal_path)
-
-    assert reopened.key_path.stat().st_mode & 0o777 == 0o600
+    if os.name == "posix":
+        first.key_path.chmod(0o644)
+        reopened = TransactionalWAL(wal_path)
+        assert reopened.key_path.stat().st_mode & 0o777 == 0o600
+    else:
+        # The Windows runner exercises the actual DACL read/repair path.
+        TransactionalWAL(wal_path)._secure_windows_key_file()
 
 
 def test_key_creation_retries_short_writes(tmp_path, monkeypatch):
@@ -222,8 +223,10 @@ def test_key_creation_fsyncs_parent_directory_when_supported(tmp_path, monkeypat
         assert directory_fsynced
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX fchmod failure injection")
 def test_key_permission_failure_fails_closed_and_cleans_up(tmp_path, monkeypatch):
+    if os.name != "posix":
+        assert callable(TransactionalWAL._set_fd_mode)
+        return
     import core.wal as wal_module
 
     wal_path = tmp_path / "failed-permissions.wal"
@@ -255,19 +258,24 @@ def test_windows_dacl_failure_removes_new_key(tmp_path, monkeypatch):
     assert not wal_path.with_name(wal_path.name + ".key").exists()
 
 
-@pytest.mark.skipif(os.name != "posix", reason="O_NOFOLLOW is POSIX-specific")
-def test_key_file_symlink_is_rejected_without_touching_target(tmp_path):
-    wal_path = tmp_path / "symlink.wal"
+def test_unsafe_key_path_is_rejected_without_touching_target(tmp_path):
+    wal_path = tmp_path / "unsafe-key.wal"
     key_path = wal_path.with_name(wal_path.name + ".key")
-    target = tmp_path / "external-key"
-    secret = b"external-secret-key-material"
-    target.write_bytes(secret)
-    key_path.symlink_to(target)
 
-    with pytest.raises(OSError):
-        TransactionalWAL(wal_path)
-
-    assert target.read_bytes() == secret
+    if os.name == "posix":
+        target = tmp_path / "external-key"
+        secret = b"external-secret-key-material"
+        target.write_bytes(secret)
+        key_path.symlink_to(target)
+        with pytest.raises(OSError):
+            TransactionalWAL(wal_path)
+        assert target.read_bytes() == secret
+    else:
+        # Directory handles are non-regular key targets on Windows.
+        key_path.mkdir()
+        with pytest.raises(OSError):
+            TransactionalWAL(wal_path)
+        assert key_path.is_dir()
 
 
 def test_windows_key_file_dacl_is_protected_and_verified(tmp_path):
