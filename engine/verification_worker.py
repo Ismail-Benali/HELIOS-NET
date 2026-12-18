@@ -27,6 +27,7 @@ from engine.verification_contracts import (
 )
 from engine.verification_lineage import validate_source_observation_ids
 from engine.verification_queue import VerificationQueue
+from modules.discovery.assets import CollectionDeadlineExceeded
 
 
 Collector = Callable[..., dict[str, Any]]
@@ -118,6 +119,7 @@ def run_next_verification_task(
     resolve: Callable[..., Any] | None = None,
     probe: Callable[..., dict[str, Any]] | None = None,
     pace: Callable[[], None] | None = None,
+    host_request_gate: Callable[[str, float], None] | None = None,
     parent_run_id: str | None = None,
 ) -> dict[str, Any] | None:
     """Claim and execute no more than one explicitly queued verification task.
@@ -303,21 +305,59 @@ def run_next_verification_task(
                 "child and parent leases leave insufficient verification time"
             )
 
-        collection = collector(
-            scope=scope,
-            target=target,
-            seeds=seeds,
-            max_hosts=max_hosts,
-            max_requests=max_requests,
-            web_ports=web_ports,
-            timeout=timeout,
-            deadline_seconds=collection_budget,
-            clock=clock,
-            resolve=resolve,
-            probe=probe,
-            pace=guarded_pace,
-            reference=f"verification:{monitoring_id}:{task_id}:{attempt_id}",
-        )
+        collector_kwargs: dict[str, Any] = {
+            "scope": scope,
+            "target": target,
+            "seeds": seeds,
+            "max_hosts": max_hosts,
+            "max_requests": max_requests,
+            "web_ports": web_ports,
+            "timeout": timeout,
+            "deadline_seconds": collection_budget,
+            "clock": clock,
+            "resolve": resolve,
+            "probe": probe,
+            "pace": guarded_pace,
+            "reference": f"verification:{monitoring_id}:{task_id}:{attempt_id}",
+        }
+        if collector is collect_authorized_assets:
+
+            def guarded_host_request(host: str, deadline: float) -> None:
+                queue.assert_active(
+                    task_id,
+                    worker_id,
+                    lease_token,
+                    generation,
+                    now_epoch=current_epoch(),
+                )
+                if host_request_gate is None:
+                    delay = queue.store.reserve_host_request_slot(
+                        host,
+                        now_monotonic=clock(),
+                        min_interval_seconds=0.1,
+                    )
+                    if delay >= deadline - clock():
+                        raise CollectionDeadlineExceeded(
+                            "global host request budget exceeds collection deadline"
+                        )
+                    if delay > 0:
+                        sleep(delay)
+                else:
+                    host_request_gate(host, deadline)
+                if clock() >= deadline:
+                    raise CollectionDeadlineExceeded(
+                        "collection deadline exceeded while waiting for host request slot"
+                    )
+                queue.assert_active(
+                    task_id,
+                    worker_id,
+                    lease_token,
+                    generation,
+                    now_epoch=current_epoch(),
+                )
+
+            collector_kwargs["host_request_gate"] = guarded_host_request
+        collection = collector(**collector_kwargs)
         if not isinstance(collection, dict):
             raise TypeError("verification collector must return an object")
         if collection.get("scope_fingerprint") != task["scope_fingerprint"]:

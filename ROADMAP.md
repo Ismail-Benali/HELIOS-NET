@@ -52,7 +52,7 @@ business logic or bypass scope enforcement.
 | Priority | Work | State | Completion evidence |
 |---|---|---|---|
 | P2 | WAL durability and cryptographic review | **Transaction atomicity and cross-process serialization merged (PRs #176–#177)** | PR #172 fail-closed review, PR #173 integrity hardening, and PR #176 durable transaction markers are merged. PR #177 added a cross-platform advisory lock held from begin through commit/rollback, locks standalone append and startup replay, refreshes LSN under the lock, and adds spawn-based multi-process contention tests. Exact head `5fd7956c179f883b125793bfdb317298fb871602` passed Build Pipeline on Ubuntu and Windows, Coverage, Security (Trivy/CodeQL/Dependency Review), Lint (Python/C/Go/Rust), and Docker. Windows DACL/key provisioning, torn-tail operator recovery, and versioned standard-AEAD migration remain open production gates. |
-| P2 | Resource governance | **Partially implemented — PR #169 merged** | Shared SQLite global pending cap (500), four active child leases, one lease per worker, cross-monitor orphan retirement, and bounded dry-run-first terminal-observation retention are implemented. Deployment CPU/RSS limits, per-host request-rate budgets, credential lifecycle, and broader cancellation/resource measurements remain open. Recurring monitoring remains disabled. |
+| P2 | Resource governance | **Partially implemented — PR #169 merged; PR #181 adds shared host slots (CI pending)** | Shared SQLite global pending cap (500), four active child leases, one lease per worker, cross-monitor orphan retirement, and bounded dry-run-first terminal-observation retention are implemented. PR #181 adds transactional per-host request-slot reservations for DNS and HTTP probes, keyed by normalized hostname and destination IP, across workers sharing one SQLite ledger. Deployment CPU/RSS limits, credential lifecycle, cross-database/fleet-wide rate governance, and broader cancellation/resource measurements remain open. Recurring monitoring remains disabled. |
 
 ## P3 — Continuous asset monitoring
 
@@ -60,18 +60,19 @@ business logic or bypass scope enforcement.
 |---|---|---|---|
 | P3 | One-shot authorized monitoring | **Implemented — recurring mode disabled** | Durable parent run lifecycle, scope-fingerprinted snapshots, SQLite ledger, leases, idempotent queue, progress/recovery, bounded one-shot collector execution, typed DNS outcomes, immutable staged candidates, and lease/fencing-protected commit are implemented (including PR #148 and subsequent merged increments). This does not enable recurring scheduling. |
 | P3 | Standard asset-runner typed DNS | **Implemented — PR #161 merged** | The campaign asset runner now uses the cancellable typed A/AAAA resolver instead of the OS `getaddrinfo()` default. It preserves per-family outcomes and stale metadata, never probes stale answers, marks partial DNS incomplete, and permits explicit internal-resolver injection. |
-| P3 | Conditional verification | **Parent-owned execution and unresolved summary implemented** | PR #157 adds the durable bounded child queue, PR #159 fences child work by parent lifecycle, PR #163 adds the one-shot scope-aware executor and immutable provenance-bearing observations, and PR #165 wires up explicit parent requests, parent-scoped execution, pending-task commit fencing, and a non-adjudicating summary. Source-reference lineage validation and conflict adjudication remain open. |
-| P3 | End-to-end monitoring scenario | **Core parent/child path covered; broader scenarios open** | PR #165 adds an offline end-to-end test from authorized baseline and parent collection through staged candidate, explicit child verification, immutable observation, unresolved parent summary, and commit. Still add conflicting-evidence/reference-lineage cases, crash/recovery across process boundaries, report rendering, and reference-dataset evaluation. |
+| P3 | Conditional verification | **Parent-owned execution, lineage validation, and unresolved summary implemented** | PR #157 adds the durable bounded child queue, PR #159 fences child work by parent lifecycle, PR #163 adds the one-shot scope-aware executor and immutable provenance-bearing observations, PR #165 wires explicit parent requests and non-adjudicating summaries, and PR #170 validates source-evidence lineage. Evidence conflict adjudication remains open. |
+| P3 | End-to-end monitoring scenario | **Monitoring-to-report path covered; broader recovery/reference scenarios open** | PR #165 adds the offline parent/child execution path; PR #170 validates source-reference lineage; PR #171 adds monitoring-to-campaign report integration and anomaly-linked risk rationale assertions. Remaining work is conflicting-evidence adjudication, crash/recovery across process boundaries, and reference-dataset evaluation. |
 
 **Exit gate:** the one-shot collector must remain scope-bound and lease-fenced.
-Parent/child lifecycle checks, a one-shot executor, and explicit parent-owned
-request orchestration/summary are implemented. Recurring network collection
-remains disabled until global
-deployment CPU/RSS and per-host request-rate budgets, collection completeness,
-credential-expiry handling, bounded retry/backoff, source-reference lineage
-validation, broader cancellation measurements, and operator policy review are
-implemented and tested. Global queue/worker caps and bounded operator-invoked
-retention are implemented by PR #169; recurring monitoring remains disabled.
+Parent/child lifecycle checks, explicit parent-owned request orchestration,
+source-reference lineage validation, and monitoring-to-report integration are
+implemented. PR #181 adds shared per-host request-slot reservations for DNS and
+HTTP probes across workers using the same SQLite ledger; its exact-head CI is
+still pending. Recurring network collection remains disabled until deployment
+CPU/RSS governance, credential-expiry policy, bounded retry/backoff, broader
+failure/cancellation measurements, and operator policy review are implemented
+and tested. Global queue/worker caps and bounded operator-invoked retention are
+implemented by PR #169.
 
 Offline snapshot and drift contracts live in `engine/monitoring.py`; durable
 SQLite persistence and checkpoints live in `engine/monitoring_store.py`. The

@@ -24,6 +24,7 @@ from modules.discovery.assets import (
     CollectionDeadlineExceeded,
     Probe,
     discover_assets,
+    probe_http,
 )
 from modules.discovery.dns_resolver import EliteDNSResolver
 from modules.discovery.graph_ingest import ingest_discovery_summary
@@ -116,6 +117,7 @@ def collect_authorized_assets(
     resolve: Callable[[str], list[str] | DNSResolution] | None = None,
     probe: Probe | None = None,
     pace: Callable[[], None] | None = None,
+    host_request_gate: Callable[[str, float], None] | None = None,
     observed_at: str | None = None,
     reference: str = "monitoring:asset-discovery",
 ) -> dict[str, Any]:
@@ -170,6 +172,13 @@ def collect_authorized_assets(
         raise ValueError("reference must be a string of at most 256 characters")
     policy_before = _scope_fingerprint(_scope_document(active_scope))
 
+    if host_request_gate is not None and not callable(host_request_gate):
+        raise TypeError("host_request_gate must be callable")
+
+    def gate_host(host: str) -> None:
+        if host_request_gate is not None:
+            host_request_gate(host, collection_deadline)
+
     if pace is None:
         last_request = [0.0]
 
@@ -202,6 +211,7 @@ def collect_authorized_assets(
         if clock() >= collection_deadline:
             raise CollectionDeadlineExceeded("collection deadline exceeded")
         pace()
+        gate_host(name)
         if clock() >= collection_deadline:
             raise CollectionDeadlineExceeded("collection deadline exceeded")
         dns_queries += 1
@@ -277,6 +287,16 @@ def collect_authorized_assets(
 
     # CT and deep crawling are deliberately disabled: their external lookups
     # are not covered by discover_assets()'s HTTP request counter.
+    selected_probe = probe or probe_http
+
+    def host_gated_probe(
+        host: str, ip: str, port: int, **kwargs: Any
+    ) -> dict[str, Any]:
+        gate_host(host)
+        if ip != host:
+            gate_host(ip)
+        return selected_probe(host, ip, port, **kwargs)
+
     summary = discover_assets(
         active_scope,
         normalized_seeds,
@@ -287,7 +307,7 @@ def collect_authorized_assets(
         web_ports=selected_ports,
         timeout=float(timeout),
         resolve=paced_resolver,
-        probe=probe,
+        probe=host_gated_probe,
         pace=pace,
         deep=False,
         deadline=collection_deadline,
