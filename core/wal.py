@@ -39,7 +39,11 @@ _PROCESS_LOCKS: dict[str, threading.RLock] = {}
 
 
 class _ProcessFileLock:
-    """Cross-process advisory lock shared by WAL instances for one path."""
+    """Cross-process advisory lock shared by WAL instances for one path.
+
+    The adjacent lock file is deliberately separate from the WAL so locking
+    never changes the journal bytes or its on-disk format.
+    """
 
     def __init__(self, wal_path: Path):
         self.path = wal_path.with_name(wal_path.name + ".lock")
