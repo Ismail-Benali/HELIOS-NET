@@ -38,15 +38,15 @@ On Windows, the key file receives a protected DACL with Full Control allow
 entries for the current owner and `NT AUTHORITY\SYSTEM` (one unique entry if
 the process identity is SYSTEM). Inherited permissions are disabled, and the
 owner, protection state, principals, access type, rights, and inheritance flags
-are read back and verified. If PowerShell/.NET ACL operations are unavailable or
-verification fails, WAL initialization fails closed before key bytes are
-written.
+are read back and verified. If the Win32 security-descriptor APIs are unavailable or verification fails,
+WAL initialization fails closed before key bytes are written.
 
 Existing key files are opened without following links where the platform
 supports that operation. The path must identify a regular file and must not
 change identity during open. On POSIX, the file must be owned by the current
 effective user; its permissions are tightened to `0600` and verified. On
-Windows, the protected owner+SYSTEM DACL is re-applied and verified. An
+Windows, the protected owner+SYSTEM DACL is re-applied and verified using native Win32
+security-descriptor APIs. An
 existing key shorter than the minimum accepted length is replaced only when
 the WAL is confirmed empty: a new restricted key is written and flushed to a
 temporary file, then atomically renamed over the malformed key. If the WAL has
