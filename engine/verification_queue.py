@@ -19,6 +19,7 @@ from engine.monitoring_runs import MonitoringRunQueue, _timestamp
 from engine.monitoring_store import (
     MonitoringStore,
     _canonical_json,
+    _reject_inline_credentials,
     _validate_monitoring_id,
 )
 
@@ -183,6 +184,7 @@ class VerificationQueue:
             raise ValueError("scope_fingerprint must be non-empty")
         if not isinstance(request, dict):
             raise TypeError("request must be an object")
+        _reject_inline_credentials(request)
         if (
             isinstance(max_attempts, bool)
             or not isinstance(max_attempts, int)
