@@ -17,7 +17,7 @@ import logging
 import os
 import stat
 import struct
-import subprocess
+import subprocess  # nosec B404 - fixed PowerShell ACL helper; no shell or external input
 import threading
 import uuid
 from pathlib import Path
@@ -272,7 +272,13 @@ class TransactionalWAL:
                 sync_flags |= os.O_NOFOLLOW
             sync_fd = os.open(self.key_path, sync_flags)
             try:
-                self._verify_key_file_identity(os.fstat(sync_fd))
+                sync_stat = os.fstat(sync_fd)
+                self._verify_key_file_identity(sync_stat)
+                if (file_stat.st_dev, file_stat.st_ino) != (
+                    sync_stat.st_dev,
+                    sync_stat.st_ino,
+                ):
+                    raise PermissionError("WAL key path changed while verifying durability")
                 os.fsync(sync_fd)
             finally:
                 os.close(sync_fd)
@@ -394,7 +400,7 @@ $ErrorActionPreference = 'Stop'
 $path = $env:HELIOS_WAL_KEY_PATH
 if (-not $path) { throw 'WAL key path was not supplied' }
 $owner = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
-$system = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
+$system = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-18')
 $acl = New-Object System.Security.AccessControl.FileSecurity
 $acl.SetAccessRuleProtection($true, $false)
 $acl.SetOwner($owner)
@@ -409,10 +415,10 @@ $verifiedOwner = $verified.Owner
 try { $verifiedOwner = ([System.Security.Principal.NTAccount]$verified.Owner).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch {}
 if ($verifiedOwner -ne $owner.Value) { throw 'WAL key owner does not match the current user' }
 $rules = @($verified.Access)
-if ($rules.Count -ne 2) { throw 'WAL key DACL must contain exactly owner and SYSTEM entries' }
-$expected = @{}
+ $expected = @{}
 $expected[$owner.Value] = $true
 $expected[$system.Value] = $true
+if ($rules.Count -ne $expected.Count) { throw 'WAL key DACL must contain only owner and SYSTEM entries' }
 foreach ($rule in $rules) {
     $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
     if (-not $expected.ContainsKey($sid)) { throw 'WAL key DACL contains an unexpected principal' }
