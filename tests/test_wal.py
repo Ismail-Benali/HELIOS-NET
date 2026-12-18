@@ -201,6 +201,67 @@ def test_key_fsync_failure_removes_partial_key(tmp_path, monkeypatch):
     assert not wal_path.with_name(wal_path.name + ".key").exists()
 
 
+def test_key_creation_fsyncs_parent_directory_when_supported(tmp_path, monkeypatch):
+    import stat
+    import core.wal as wal_module
+
+    original_fsync = wal_module.os.fsync
+    directory_fsynced = False
+
+    def tracking_fsync(fd):
+        nonlocal directory_fsynced
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            directory_fsynced = True
+        original_fsync(fd)
+
+    monkeypatch.setattr(wal_module.os, "fsync", tracking_fsync)
+    TransactionalWAL(tmp_path / "directory-fsync.wal")
+
+    if hasattr(os, "O_DIRECTORY"):
+        assert directory_fsynced
+
+
+def test_key_permission_failure_fails_closed_and_cleans_up(tmp_path, monkeypatch):
+    import core.wal as wal_module
+
+    wal_path = tmp_path / "failed-permissions.wal"
+
+    def fail_fchmod(_fd, _mode):
+        raise PermissionError("simulated chmod failure")
+
+    monkeypatch.setattr(wal_module.os, "fchmod", fail_fchmod)
+    with pytest.raises(PermissionError, match="simulated chmod failure"):
+        TransactionalWAL(wal_path)
+
+    assert not wal_path.with_name(wal_path.name + ".key").exists()
+
+
+def test_malformed_existing_key_is_not_replaced(tmp_path):
+    wal_path = tmp_path / "malformed-key.wal"
+    key_path = wal_path.with_name(wal_path.name + ".key")
+    malformed = b"short-key"
+    key_path.write_bytes(malformed)
+
+    with pytest.raises(ValueError, match="refusing to replace"):
+        TransactionalWAL(wal_path)
+
+    assert key_path.read_bytes() == malformed
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows DACL enforcement only")
+def test_windows_dacl_failure_removes_new_key(tmp_path, monkeypatch):
+    def fail_acl(_wal):
+        raise PermissionError("simulated DACL failure")
+
+    monkeypatch.setattr(TransactionalWAL, "_secure_windows_key_file", fail_acl)
+    wal_path = tmp_path / "failed-acl.wal"
+
+    with pytest.raises(PermissionError, match="simulated DACL failure"):
+        TransactionalWAL(wal_path)
+
+    assert not wal_path.with_name(wal_path.name + ".key").exists()
+
+
 @pytest.mark.skipif(os.name != "posix", reason="O_NOFOLLOW is POSIX-specific")
 def test_key_file_symlink_is_rejected_without_touching_target(tmp_path):
     wal_path = tmp_path / "symlink.wal"
