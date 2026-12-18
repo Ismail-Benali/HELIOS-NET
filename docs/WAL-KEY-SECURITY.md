@@ -34,11 +34,11 @@ are written with short-write handling, and the file is fsynced before the
 parent directory is fsynced where directory fsync is supported. The mode is
 verified again after creation.
 
-On Windows, the key file receives a protected DACL with exactly two explicit
-allow entries: Full Control for the current owner and Full Control for
-`NT AUTHORITY\SYSTEM`. Inherited permissions are disabled, and the owner,
-protection state, principals, access type, rights, and inheritance flags are
-read back and verified. If PowerShell/.NET ACL operations are unavailable or
+On Windows, the key file receives a protected DACL with Full Control allow
+entries for the current owner and `NT AUTHORITY\SYSTEM` (one unique entry if
+the process identity is SYSTEM). Inherited permissions are disabled, and the
+owner, protection state, principals, access type, rights, and inheritance flags
+are read back and verified. If PowerShell/.NET ACL operations are unavailable or
 verification fails, WAL initialization fails closed before key bytes are
 written.
 
