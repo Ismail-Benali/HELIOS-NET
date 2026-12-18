@@ -213,7 +213,10 @@ class MonitoringStore:
                     );
                     CREATE TABLE IF NOT EXISTS host_request_slots (
                         host_key TEXT PRIMARY KEY,
-                        next_allowed_at REAL NOT NULL,
+                        next_allowed_at REAL NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS host_request_clock (
+                        singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
                         last_now REAL NOT NULL
                     );
                     CREATE TABLE IF NOT EXISTS temporal_graph_state (
@@ -1013,7 +1016,7 @@ class MonitoringStore:
         self,
         host: str,
         *,
-        now_epoch: int | float,
+        now_monotonic: int | float,
         min_interval_seconds: int | float = 0.1,
     ) -> float:
         """Reserve a globally serialized request slot for one normalized host.
@@ -1021,7 +1024,9 @@ class MonitoringStore:
         Reservations are shared by every MonitoringStore instance using this
         SQLite ledger. The returned delay is the caller's reserved wait; callers
         must wait once and must not reserve again for the same network request.
-        A bounded row count and persisted per-host clock watermark fail closed.
+        A bounded row count and persisted monotonic clock watermark are enforced.
+        If the OS monotonic epoch resets (normally after reboot), stale slots are
+        cleared because no pre-reboot request can still be in flight.
         """
         if not isinstance(host, str) or not host.strip() or len(host.strip()) > 253:
             raise ValueError("host must be a non-empty hostname or IP address")
@@ -1042,10 +1047,10 @@ class MonitoringStore:
             ):
                 raise ValueError("host must be a valid hostname or IP address")
 
-        if isinstance(now_epoch, bool) or not isinstance(now_epoch, (int, float)):
-            raise ValueError("now_epoch must be a finite Unix timestamp")
+        if isinstance(now_monotonic, bool) or not isinstance(now_monotonic, (int, float)):
+            raise ValueError("now_monotonic must be a finite monotonic timestamp")
         try:
-            now = float(now_epoch)
+            now = float(now_monotonic)
             interval = float(min_interval_seconds)
             finite = math.isfinite(now) and math.isfinite(interval)
         except (OverflowError, TypeError, ValueError):
@@ -1053,16 +1058,37 @@ class MonitoringStore:
             now = 0.0
             interval = 0.0
         if not finite or now < 0:
-            raise ValueError("now_epoch must be a finite non-negative timestamp")
+            raise ValueError("now_monotonic must be a finite non-negative timestamp")
         if isinstance(min_interval_seconds, bool) or not 0.01 <= interval <= 60.0:
             raise ValueError("min_interval_seconds must be between 0.01 and 60")
 
         with self._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
+                clock_row = connection.execute(
+                    "SELECT last_now FROM host_request_clock WHERE singleton = 1"
+                ).fetchone()
+                if clock_row is None:
+                    connection.execute(
+                        "INSERT INTO host_request_clock (singleton, last_now) VALUES (1, ?)",
+                        (now,),
+                    )
+                elif now < float(clock_row["last_now"]):
+                    # time.monotonic() resets only when the OS boot epoch resets.
+                    # No request from the previous boot can still be in flight.
+                    connection.execute("DELETE FROM host_request_slots")
+                    connection.execute(
+                        "UPDATE host_request_clock SET last_now = ? WHERE singleton = 1",
+                        (now,),
+                    )
+                else:
+                    connection.execute(
+                        "UPDATE host_request_clock SET last_now = ? WHERE singleton = 1",
+                        (now,),
+                    )
+
                 row = connection.execute(
-                    "SELECT next_allowed_at, last_now FROM host_request_slots "
-                    "WHERE host_key = ?",
+                    "SELECT next_allowed_at FROM host_request_slots WHERE host_key = ?",
                     (host_key,),
                 ).fetchone()
                 if row is None:
@@ -1074,19 +1100,17 @@ class MonitoringStore:
                     delay = 0.0
                     next_allowed = now + interval
                     connection.execute(
-                        "INSERT INTO host_request_slots "
-                        "(host_key, next_allowed_at, last_now) VALUES (?, ?, ?)",
-                        (host_key, next_allowed, now),
+                        "INSERT INTO host_request_slots (host_key, next_allowed_at) "
+                        "VALUES (?, ?)",
+                        (host_key, next_allowed),
                     )
                 else:
-                    if now < float(row["last_now"]):
-                        raise ValueError("host request limiter clock moved backwards")
                     slot_at = max(now, float(row["next_allowed_at"]))
                     delay = slot_at - now
                     connection.execute(
-                        "UPDATE host_request_slots SET next_allowed_at = ?, last_now = ? "
+                        "UPDATE host_request_slots SET next_allowed_at = ? "
                         "WHERE host_key = ?",
-                        (slot_at + interval, now, host_key),
+                        (slot_at + interval, host_key),
                     )
                 connection.commit()
                 return delay
