@@ -60,11 +60,9 @@ class _ProcessFileLock:
             if os.name == "nt":
                 import msvcrt
 
-                handle.seek(0)
-                if handle.read(1) == b"":
-                    handle.seek(0)
-                    handle.write(b"\\0")
-                    handle.flush()
+                # Do not read or initialize the lock byte here: Windows
+                # denies even reads of a byte range held by another process.
+                # LockFile-style byte-range locks may cover a range beyond EOF.
                 handle.seek(0)
                 lock_name = "locking"
                 lock_mode = "LK_LOCK"
@@ -108,7 +106,6 @@ class _ProcessFileLock:
             handle.close()
             self._handle = None
             self._thread_lock.release()
-
 
 
 class WALIntegrityError(RuntimeError):
