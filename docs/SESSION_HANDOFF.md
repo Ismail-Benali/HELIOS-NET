@@ -745,8 +745,9 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
   The daemon now catches `begin()` failures inside its cycle guard, so a
   fail-closed WAL error is logged as a failed cycle rather than escaping and
   terminating the daemon loop; a regression test covers this boundary.
-- PR #176 validation is pending on its exact latest head. Do not merge until
-  Build Pipeline, Coverage, Lint, Security, and Docker pass.
+- PR #176 merged into `master` as `33e017f2743aea9dc66492505879d0c7aedaeb29`.
+  Its exact tested head passed Build Pipeline, Coverage, Lint, Security, and
+  Docker; Windows and Ubuntu build/test jobs completed successfully.
 - Cross-process writer locking and LSN allocation are intentionally not yet
   addressed in PR #176; separate instances/processes can still race. Key-file
   durability/Windows DACL validation, torn-tail recovery, and versioned AEAD
