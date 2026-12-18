@@ -321,6 +321,7 @@ def run_next_verification_task(
             "reference": f"verification:{monitoring_id}:{task_id}:{attempt_id}",
         }
         if collector is collect_authorized_assets:
+
             def guarded_host_request(host: str, deadline: float) -> None:
                 queue.assert_active(
                     task_id,
