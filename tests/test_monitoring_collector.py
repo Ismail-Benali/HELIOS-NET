@@ -154,7 +154,7 @@ def test_host_request_gate_covers_dns_and_each_http_probe():
     )
 
     assert result["complete"] is True
-    assert gated == ["app.example.test", "app.example.test"]
+    assert gated == ["app.example.test", "app.example.test", "10.0.0.5"]
 
 
 def test_default_resolver_preserves_ipv4_and_ipv6_inventory(monkeypatch):
