@@ -96,11 +96,12 @@ Fault-injection tests cover process termination during append/transaction, disk-
 
 ## Delivery order
 
-1. Complete and verify the pending inline-credential rejection change (PR #183).
-2. Implement #187 first because its time/retry contracts underpin safe resource and distributed reservation behavior.
-3. Implement #186 runtime limits and cancellation boundaries.
-4. Implement #185 provider abstraction and optional fleet-wide backend.
-5. Implement #188 archive/restore and non-destructive WAL recovery procedures.
-6. Run integrated offline fault-injection and platform CI, update `docs/SESSION_HANDOFF.md` and `ROADMAP.md`, and keep recurring scheduling disabled until all release gates pass.
+1. **Completed:** PR #183 inline-credential rejection is merged.
+2. **Partially implemented:** PR #190 adds explicit transient classification, capped exponential backoff with jitter, durable not-before scheduling, and bounded attempt/elapsed budgets. Retries are restricted to pre-discovery failures with no staged candidate. This does not complete #187.
+3. Complete #187: wall/monotonic clock semantics, backward/forward jump policy, partial-failure classification, and crash/lease-reclaim fault tests.
+4. Implement #186 runtime CPU/RSS limits and cancellation boundaries.
+5. Implement #185 provider abstraction and optional fleet-wide backend.
+6. Implement #188 archive/restore and non-destructive WAL recovery procedures.
+7. Run integrated offline fault-injection and platform CI, update `docs/SESSION_HANDOFF.md` and `ROADMAP.md`, and keep recurring scheduling disabled until all release gates pass.
 
 A design document or passing unit test alone does not certify production readiness. Each workstream requires exact-head CI and documented operational evidence.
