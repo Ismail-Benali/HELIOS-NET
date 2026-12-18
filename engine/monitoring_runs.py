@@ -64,7 +64,7 @@ def _reject_sensitive_payload_fields(value: Any) -> None:
         for key, child in value.items():
             if isinstance(key, str):
                 normalized = re.sub(r"[^a-z0-9]", "", key.casefold())
-                if normalized == "token" or any(
+                if normalized.endswith("token") or any(
                     fragment in normalized
                     for fragment in _SENSITIVE_PAYLOAD_KEY_FRAGMENTS
                 ):
