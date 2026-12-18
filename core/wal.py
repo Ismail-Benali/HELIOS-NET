@@ -17,7 +17,6 @@ import logging
 import os
 import stat
 import struct
-import subprocess  # nosec B404 - fixed PowerShell ACL helper; no shell or external input
 import threading
 import uuid
 from pathlib import Path
@@ -482,86 +481,306 @@ class TransactionalWAL:
             log.exception("failed to remove incomplete WAL key file %s", target)
 
     def _secure_windows_key_file(self, path: Path | None = None) -> None:
-        """Apply and verify an owner+SYSTEM-only protected NTFS DACL.
+        """Apply and verify a protected owner+SYSTEM NTFS DACL via Win32 APIs."""
+        import ctypes
+        from ctypes import wintypes
 
-        PowerShell/.NET is used only as a Windows security-descriptor API
-        surface; the executable and script are fixed, and the path is supplied
-        through an environment variable rather than interpolated into a command.
-        """
-        powershell = (
-            Path(os.environ.get("SystemRoot", r"C:\Windows"))
-            / "System32"
-            / "WindowsPowerShell"
-            / "v1.0"
-            / "powershell.exe"
-        )
-        script = r"""
-$ErrorActionPreference = 'Stop'
-$path = $env:HELIOS_WAL_KEY_PATH
-if (-not $path) { throw 'WAL key path was not supplied' }
-$owner = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
-$system = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-18')
-$acl = New-Object System.Security.AccessControl.FileSecurity
-$acl.SetAccessRuleProtection($true, $false)
-$acl.SetOwner($owner)
-$full = [System.Security.AccessControl.FileSystemRights]::FullControl
-$allow = [System.Security.AccessControl.AccessControlType]::Allow
-$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($owner, $full, $allow))
-$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($system, $full, $allow))
-Set-Acl -LiteralPath $path -AclObject $acl
-$verified = Get-Acl -LiteralPath $path
-if (-not $verified.AreAccessRulesProtected) { throw 'WAL key DACL still inherits parent permissions' }
-$verifiedOwner = $verified.Owner
-try { $verifiedOwner = ([System.Security.Principal.NTAccount]$verified.Owner).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch {}
-if ($verifiedOwner -ne $owner.Value) { throw 'WAL key owner does not match the current user' }
-$rules = @($verified.Access)
- $expected = @{}
-$expected[$owner.Value] = $true
-$expected[$system.Value] = $true
-if ($rules.Count -ne $expected.Count) { throw 'WAL key DACL must contain only owner and SYSTEM entries' }
-foreach ($rule in $rules) {
-    $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
-    if (-not $expected.ContainsKey($sid)) { throw 'WAL key DACL contains an unexpected principal' }
-    if ($rule.AccessControlType -ne $allow -or $rule.FileSystemRights -ne $full -or $rule.IsInherited) {
-        throw 'WAL key DACL contains a non-exact or inherited access rule'
-    }
-    $expected.Remove($sid)
-}
-if ($expected.Count -ne 0) { throw 'WAL key DACL is missing an expected principal' }
-Write-Output 'WAL key DACL verified'
-"""
+        win_dll = getattr(ctypes, "WinDLL", None)
+        if win_dll is None:
+            raise PermissionError("Win32 security APIs are unavailable")
+        advapi32 = win_dll("advapi32", use_last_error=True)
+        kernel32 = win_dll("kernel32", use_last_error=True)
+        get_last_error = getattr(ctypes, "get_last_error", lambda: 0)
+        format_error = getattr(ctypes, "FormatError", lambda code: f"Windows error {code}")
         target_path = path or self.key_path
-        env = os.environ.copy()
-        env["HELIOS_WAL_KEY_PATH"] = str(target_path)
-        try:
-            result = subprocess.run(
-                [
-                    str(powershell),
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-Command",
-                    script,
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=20,
-                env=env,
-                encoding="utf-8",
-                errors="replace",
-            )  # nosec B603 - fixed executable and constant script; path is passed via environment
-        except (OSError, subprocess.SubprocessError) as exc:
+
+        def fail(operation: str) -> None:
+            error_code = get_last_error()
+            detail = format_error(error_code)
             raise PermissionError(
-                "cannot establish and verify the WAL key's Windows DACL; refusing initialization"
-            ) from exc
-        if result.returncode != 0 or "WAL key DACL verified" not in result.stdout:
-            detail = (result.stderr or result.stdout or "no diagnostic output").strip()
-            raise PermissionError(
-                "cannot establish and verify the WAL key's Windows DACL; "
-                f"refusing initialization ({detail[:500]})"
+                f"{operation} failed for WAL key {target_path} "
+                f"(Windows error {error_code}: {detail})"
             )
+
+        class _SID_AND_ATTRIBUTES(ctypes.Structure):
+            _fields_ = [
+                ("Sid", ctypes.c_void_p),
+                ("Attributes", wintypes.DWORD),
+            ]
+
+        class _TOKEN_USER(ctypes.Structure):
+            _fields_ = [("User", _SID_AND_ATTRIBUTES)]
+
+        class _ACL_SIZE_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("AceCount", wintypes.DWORD),
+                ("AclBytesInUse", wintypes.DWORD),
+                ("AclBytesFree", wintypes.DWORD),
+            ]
+
+        class _ACE_HEADER(ctypes.Structure):
+            _fields_ = [
+                ("AceType", wintypes.BYTE),
+                ("AceFlags", wintypes.BYTE),
+                ("AceSize", wintypes.WORD),
+            ]
+
+        class _ACCESS_ALLOWED_ACE(ctypes.Structure):
+            _fields_ = [
+                ("Header", _ACE_HEADER),
+                ("Mask", wintypes.DWORD),
+                ("SidStart", wintypes.DWORD),
+            ]
+
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel32.LocalFree.restype = ctypes.c_void_p
+
+        advapi32.OpenProcessToken.argtypes = [
+            wintypes.HANDLE,
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.HANDLE),
+        ]
+        advapi32.OpenProcessToken.restype = wintypes.BOOL
+        advapi32.GetTokenInformation.argtypes = [
+            wintypes.HANDLE,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        advapi32.GetTokenInformation.restype = wintypes.BOOL
+        advapi32.ConvertSidToStringSidW.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(wintypes.LPWSTR),
+        ]
+        advapi32.ConvertSidToStringSidW.restype = wintypes.BOOL
+        advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = (
+            wintypes.BOOL
+        )
+        advapi32.SetFileSecurityW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+        ]
+        advapi32.SetFileSecurityW.restype = wintypes.BOOL
+        advapi32.GetFileSecurityW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        advapi32.GetFileSecurityW.restype = wintypes.BOOL
+        advapi32.GetSecurityDescriptorOwner.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(wintypes.BOOL),
+        ]
+        advapi32.GetSecurityDescriptorOwner.restype = wintypes.BOOL
+        advapi32.GetSecurityDescriptorDacl.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(wintypes.BOOL),
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(wintypes.BOOL),
+        ]
+        advapi32.GetSecurityDescriptorDacl.restype = wintypes.BOOL
+        advapi32.GetSecurityDescriptorControl.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(wintypes.WORD),
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        advapi32.GetSecurityDescriptorControl.restype = wintypes.BOOL
+        advapi32.GetAclInformation.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+        ]
+        advapi32.GetAclInformation.restype = wintypes.BOOL
+        advapi32.GetAce.argtypes = [
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(ctypes.c_void_p),
+        ]
+        advapi32.GetAce.restype = wintypes.BOOL
+        advapi32.EqualSid.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        advapi32.EqualSid.restype = wintypes.BOOL
+
+        token = wintypes.HANDLE()
+        if not advapi32.OpenProcessToken(
+            kernel32.GetCurrentProcess(), 0x0008, ctypes.byref(token)
+        ):
+            fail("OpenProcessToken")
+
+        security_descriptor = ctypes.c_void_p()
+        sid_string = wintypes.LPWSTR()
+        try:
+            required = wintypes.DWORD()
+            advapi32.GetTokenInformation(
+                token, 1, None, 0, ctypes.byref(required)
+            )
+            if required.value == 0:
+                fail("GetTokenInformation(size)")
+            token_buffer = ctypes.create_string_buffer(required.value)
+            if not advapi32.GetTokenInformation(
+                token,
+                1,
+                ctypes.cast(token_buffer, ctypes.c_void_p),
+                required.value,
+                ctypes.byref(required),
+            ):
+                fail("GetTokenInformation(TokenUser)")
+            token_user = ctypes.cast(
+                token_buffer, ctypes.POINTER(_TOKEN_USER)
+            ).contents
+            owner_sid = token_user.User.Sid
+            if not owner_sid:
+                raise PermissionError("current Windows token has no user SID")
+
+            if not advapi32.ConvertSidToStringSidW(
+                owner_sid, ctypes.byref(sid_string)
+            ):
+                fail("ConvertSidToStringSidW(owner)")
+            owner_sid_text = sid_string.value
+            kernel32.LocalFree(ctypes.cast(sid_string, ctypes.c_void_p))
+            sid_string = wintypes.LPWSTR()
+            if not owner_sid_text:
+                raise PermissionError("could not identify the current Windows user SID")
+
+            system_sid_text = "S-1-5-18"
+            expected_sids = {owner_sid_text, system_sid_text}
+            sddl_aces = "".join(
+                f"(A;;FA;;;{sid})" for sid in sorted(expected_sids)
+            )
+            sddl = f"D:P{sddl_aces}"
+            if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl, 1, ctypes.byref(security_descriptor), None
+            ):
+                fail("ConvertStringSecurityDescriptorToSecurityDescriptorW")
+
+            set_security = 0x00000004 | 0x80000000
+            if not advapi32.SetFileSecurityW(
+                str(target_path), set_security, security_descriptor
+            ):
+                fail("SetFileSecurityW")
+
+            needed = wintypes.DWORD()
+            get_security = 0x00000001 | 0x00000004
+            advapi32.GetFileSecurityW(
+                str(target_path), get_security, None, 0, ctypes.byref(needed)
+            )
+            if needed.value == 0:
+                fail("GetFileSecurityW(size)")
+            verified_buffer = ctypes.create_string_buffer(needed.value)
+            if not advapi32.GetFileSecurityW(
+                str(target_path),
+                get_security,
+                ctypes.cast(verified_buffer, ctypes.c_void_p),
+                needed.value,
+                ctypes.byref(needed),
+            ):
+                fail("GetFileSecurityW")
+
+            verified_descriptor = ctypes.cast(verified_buffer, ctypes.c_void_p)
+            verified_owner = ctypes.c_void_p()
+            owner_defaulted = wintypes.BOOL()
+            if not advapi32.GetSecurityDescriptorOwner(
+                verified_descriptor,
+                ctypes.byref(verified_owner),
+                ctypes.byref(owner_defaulted),
+            ):
+                fail("GetSecurityDescriptorOwner")
+            if not advapi32.EqualSid(verified_owner, owner_sid):
+                raise PermissionError("WAL key owner does not match the current user")
+
+            control = wintypes.WORD()
+            revision = wintypes.DWORD()
+            if not advapi32.GetSecurityDescriptorControl(
+                verified_descriptor, ctypes.byref(control), ctypes.byref(revision)
+            ):
+                fail("GetSecurityDescriptorControl")
+            if not control.value & 0x1000:
+                raise PermissionError("WAL key DACL still inherits parent permissions")
+
+            dacl_present = wintypes.BOOL()
+            dacl_defaulted = wintypes.BOOL()
+            dacl = ctypes.c_void_p()
+            if not advapi32.GetSecurityDescriptorDacl(
+                verified_descriptor,
+                ctypes.byref(dacl_present),
+                ctypes.byref(dacl),
+                ctypes.byref(dacl_defaulted),
+            ):
+                fail("GetSecurityDescriptorDacl")
+            if not dacl_present.value or not dacl:
+                raise PermissionError("WAL key has no explicit DACL")
+
+            acl_info = _ACL_SIZE_INFORMATION()
+            if not advapi32.GetAclInformation(
+                dacl,
+                ctypes.byref(acl_info),
+                ctypes.sizeof(acl_info),
+                2,
+            ):
+                fail("GetAclInformation")
+            if acl_info.AceCount != len(expected_sids):
+                raise PermissionError(
+                    "WAL key DACL must contain only owner and SYSTEM entries"
+                )
+
+            seen_sids: set[str] = set()
+            for index in range(acl_info.AceCount):
+                ace_pointer = ctypes.c_void_p()
+                if not advapi32.GetAce(dacl, index, ctypes.byref(ace_pointer)):
+                    fail("GetAce")
+                header = ctypes.cast(
+                    ace_pointer, ctypes.POINTER(_ACE_HEADER)
+                ).contents
+                if header.AceType != 0 or header.AceFlags != 0:
+                    raise PermissionError(
+                        "WAL key DACL contains a non-allow or inheritable ACE"
+                    )
+                ace = ctypes.cast(
+                    ace_pointer, ctypes.POINTER(_ACCESS_ALLOWED_ACE)
+                ).contents
+                if ace.Mask != 0x001F01FF:
+                    raise PermissionError(
+                        "WAL key DACL contains rights other than Full Control"
+                    )
+                sid_pointer = ctypes.c_void_p(
+                    ctypes.addressof(ace) + _ACCESS_ALLOWED_ACE.SidStart.offset
+                )
+                ace_sid_string = wintypes.LPWSTR()
+                if not advapi32.ConvertSidToStringSidW(
+                    sid_pointer, ctypes.byref(ace_sid_string)
+                ):
+                    fail("ConvertSidToStringSidW(ACE)")
+                ace_sid = ace_sid_string.value
+                kernel32.LocalFree(ctypes.cast(ace_sid_string, ctypes.c_void_p))
+                if ace_sid not in expected_sids or ace_sid in seen_sids:
+                    raise PermissionError(
+                        "WAL key DACL contains an unexpected or duplicate principal"
+                    )
+                seen_sids.add(ace_sid)
+
+            if seen_sids != expected_sids:
+                raise PermissionError("WAL key DACL is missing an expected principal")
+        finally:
+            if sid_string:
+                kernel32.LocalFree(ctypes.cast(sid_string, ctypes.c_void_p))
+            if security_descriptor:
+                kernel32.LocalFree(security_descriptor)
+            kernel32.CloseHandle(token)
+
 
     def _derive_keys(self, salt: bytes) -> tuple[bytes, bytes]:
         """Splits one PBKDF2 stretch into independent encryption and MAC keys."""
