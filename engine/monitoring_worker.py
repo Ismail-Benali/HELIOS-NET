@@ -18,6 +18,7 @@ import engine.monitoring_runs as monitoring_runs
 import engine.monitoring_store as monitoring_store
 import engine.verification_queue as verification_queue
 import engine.verification_worker as verification_worker
+from modules.discovery.assets import CollectionDeadlineExceeded
 from engine.dns_resolution import DNSResolution
 from engine.verification_lineage import validate_source_observation_ids
 
@@ -93,7 +94,7 @@ def run_next_monitoring_cycle(
         )
         remaining = deadline - clock()
         if delay >= remaining:
-            raise monitoring_collector.CollectionDeadlineExceeded(
+            raise CollectionDeadlineExceeded(
                 "global host request budget exceeds collection deadline"
             )
         if delay > 0:
