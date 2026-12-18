@@ -107,6 +107,26 @@ def test_enqueue_rejects_inline_credentials_before_persistence(tmp_path, payload
     assert count == 0
 
 
+def test_enqueue_rejects_credentials_in_idempotency_key(tmp_path):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue = MonitoringRunQueue(store)
+
+    with pytest.raises(ValueError, match="inline credential material"):
+        queue.enqueue(
+            "lab-monitor-01",
+            "Authorization: Bearer top-secret-value",
+            {},
+            now_epoch=1767225600,
+        )
+
+    with store._session() as connection:
+        count = connection.execute(
+            "SELECT COUNT(*) FROM monitoring_runs"
+        ).fetchone()[0]
+    assert count == 0
+
+
 def test_queue_requires_existing_baseline_and_bounds_pending_work(tmp_path):
     store = MonitoringStore(tmp_path)
     queue = MonitoringRunQueue(store, max_queued_per_monitoring=1)
