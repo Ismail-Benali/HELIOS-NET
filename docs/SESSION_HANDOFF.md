@@ -3,7 +3,7 @@
 > **Purpose:** This file is the durable source of truth for resuming HELIOS-NET work in any new ChatGPT session. Read it before making repository changes, then verify live GitHub state because PRs, commits, and CI results can change.
 
 **Repository:** https://github.com/Ismail-Benali/HELIOS-NET  
-**Last checkpoint:** 2026-12-17  
+**Last checkpoint:** 2026-12-18  
 **Default branch:** `master`
 
 ## 1. Mandatory collaboration rules
@@ -811,3 +811,14 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - The multi-process regression test uses Windows-compatible spawn, four writers, and 32 transactions, asserting all records survive and LSNs are contiguous and unique. The exact-head Windows and Linux CI jobs passed.
 - PR #177 is now eligible for merge from a CI perspective. Advisory locking only coordinates cooperating HELIOS processes. This does not close the separate production gates for secure key-file provisioning and Windows DACL verification, operator recovery of torn/incomplete tails, or versioned standard-AEAD migration.
 - WAL on-disk framing/encryption format was not migrated. No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithms changed. Recurring monitoring remains disabled.
+
+
+### 2026-12-18 — PR #177 merged and post-merge CI verified
+
+- PR #177 (cross-process WAL writer serialization) merged to `master` as merge commit `0d691524a4f73ed9389a86cd8e81b97d318c34e4`.
+- The exact PR head `9be8a0883fc3df8948171a18fdbbd4fb5d2794ac` passed all five required PR workflows before merge.
+- Post-merge CI on the merge commit also completed successfully: Build Pipeline run 892 (`50386067814`), Coverage run 548 (`50386067615`), Security run 560 (`50386067634`), Lint run 812 (`50386067630`), and Docker run 640 (`50386067781`). The Linux build included Go race detection and C ASan/UBSan; the Windows build and both native-wheel jobs passed. Optional signing, Linux benchmark-independent skipped jobs, and platform-specific optional steps remain skipped where configured; do not describe skipped steps as passed.
+- PR #177 adds an adjacent advisory lock file, using POSIX `flock` and Windows `msvcrt.locking`, held across transaction validation/LSN allocation/write/commit and used by standalone append and startup replay. The spawn-based contention test covers four processes and 32 transactions with unique contiguous LSNs.
+- Advisory locks coordinate cooperating HELIOS processes only. This merge does not complete key-file durability or Windows DACL verification, operator recovery of incomplete transaction tails, or versioned standard-AEAD migration. The custom v3 construction remains non-standard and requires a separately reviewed, versioned migration; no on-disk format change was made here.
+- No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithm changed. Recurring monitoring remains disabled.
+- Next: address key provisioning as a separately scoped security change. First define and test atomic key creation, file and parent-directory durability, POSIX permission verification, and an explicit Windows DACL enforcement/verification strategy. Do not silently weaken behavior when ACL verification fails. Keep torn-tail operator recovery and versioned AEAD migration separate.
