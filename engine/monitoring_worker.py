@@ -15,6 +15,7 @@ import core.scope as core_scope
 import engine.monitoring as monitoring
 import engine.monitoring_collector as monitoring_collector
 import engine.monitoring_runs as monitoring_runs
+from engine.monitoring_retry import TransientMonitoringError, retry_delay_seconds
 import engine.monitoring_store as monitoring_store
 import engine.verification_queue as verification_queue
 import engine.verification_worker as verification_worker
@@ -323,6 +324,16 @@ def run_next_monitoring_cycle(
                 raise exc
             if staged_after_error is not None:
                 raise exc
+            if isinstance(exc, TransientMonitoringError):
+                return queue.defer_retry(
+                    run_id,
+                    monitoring_id,
+                    owner_id,
+                    lease_token,
+                    now_epoch=current_epoch(),
+                    retry_after_seconds=retry_delay_seconds(run["attempt_count"]),
+                    error_type=type(exc).__name__,
+                )
             return queue.finish(
                 run_id,
                 monitoring_id,
