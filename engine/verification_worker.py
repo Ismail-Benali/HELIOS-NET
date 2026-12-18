@@ -118,6 +118,7 @@ def run_next_verification_task(
     resolve: Callable[..., Any] | None = None,
     probe: Callable[..., dict[str, Any]] | None = None,
     pace: Callable[[], None] | None = None,
+    host_request_gate: Callable[[str, float], None] | None = None,
     parent_run_id: str | None = None,
 ) -> dict[str, Any] | None:
     """Claim and execute no more than one explicitly queued verification task.
@@ -303,21 +304,24 @@ def run_next_verification_task(
                 "child and parent leases leave insufficient verification time"
             )
 
-        collection = collector(
-            scope=scope,
-            target=target,
-            seeds=seeds,
-            max_hosts=max_hosts,
-            max_requests=max_requests,
-            web_ports=web_ports,
-            timeout=timeout,
-            deadline_seconds=collection_budget,
-            clock=clock,
-            resolve=resolve,
-            probe=probe,
-            pace=guarded_pace,
-            reference=f"verification:{monitoring_id}:{task_id}:{attempt_id}",
-        )
+        collector_kwargs: dict[str, Any] = {
+            "scope": scope,
+            "target": target,
+            "seeds": seeds,
+            "max_hosts": max_hosts,
+            "max_requests": max_requests,
+            "web_ports": web_ports,
+            "timeout": timeout,
+            "deadline_seconds": collection_budget,
+            "clock": clock,
+            "resolve": resolve,
+            "probe": probe,
+            "pace": guarded_pace,
+            "reference": f"verification:{monitoring_id}:{task_id}:{attempt_id}",
+        }
+        if collector is collect_authorized_assets and host_request_gate is not None:
+            collector_kwargs["host_request_gate"] = host_request_gate
+        collection = collector(**collector_kwargs)
         if not isinstance(collection, dict):
             raise TypeError("verification collector must return an object")
         if collection.get("scope_fingerprint") != task["scope_fingerprint"]:
