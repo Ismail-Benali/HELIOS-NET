@@ -18,7 +18,6 @@ from typing import Any
 import core.scope as core_scope
 import engine.monitoring as monitoring
 from engine.monitoring_collector import collect_authorized_assets
-from modules.discovery.assets import CollectionDeadlineExceeded
 from engine.monitoring_store import _canonical_json
 from engine.verification_contracts import (
     EvidenceObservation,
@@ -28,6 +27,7 @@ from engine.verification_contracts import (
 )
 from engine.verification_lineage import validate_source_observation_ids
 from engine.verification_queue import VerificationQueue
+from modules.discovery.assets import CollectionDeadlineExceeded
 
 
 Collector = Callable[..., dict[str, Any]]
