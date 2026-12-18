@@ -1,0 +1,106 @@
+# Monitoring Stability Contracts
+
+**Status:** Design baseline for Issues #185–#188. This document is not evidence that the controls are implemented. Recurring monitoring remains disabled.
+
+## Goals and invariants
+
+- Every network action remains behind the exact active `ScopeEnforcer` and a valid lease/fencing token.
+- A denied or malformed target must be rejected before DNS, reservation, or socket activity.
+- Partial collection, transient DNS failure, cancellation, or retry exhaustion must never advance a complete checkpoint or make removals actionable.
+- Wall-clock timestamps are for audit/display. Deadlines, pacing, and elapsed durations use monotonic clocks.
+- No automatic destructive recovery, silent history pruning, scheduler activation, or WAL format/cryptography change is part of this work.
+- Existing RiskScorer, TemporalAssetGraph, anomaly, ranking, and evidence-correlation algorithms remain unchanged.
+
+## 1. Fleet-wide request governance — Issue #185
+
+### Contract
+
+Introduce a reservation-provider protocol with an atomic operation over:
+- a deployment namespace;
+- a normalized destination identity (hostname and, where relevant, destination IP);
+- a configured minimum interval and optional global token budget;
+- a bounded reservation TTL and caller deadline.
+
+The existing SQLite reservation implementation remains the local/shared-ledger backend. A distributed backend is optional and must use an atomic server-side primitive (for example Redis Lua or an equivalent transactional compare-and-set). It must not be implemented as a read-then-write client sequence.
+
+### Failure policy
+
+- If fleet-wide enforcement is configured as required and the provider is unavailable, timed out, or cannot prove the reservation, fail closed before the network request.
+- Never silently downgrade to per-process or per-SQLite limits.
+- A deployment that explicitly selects local mode must be clearly reported as single-ledger scope, not fleet-wide protection.
+- Reservation wait must fit within both the collection deadline and the current lease budget.
+- DNS accounting must state whether the unit is resolver invocation or individual A/AAAA wire query/retry. The first implementation may count resolver invocations, but must not claim wire-query-level enforcement.
+
+### Acceptance
+
+Two independent workers using distinct SQLite files but one distributed provider cannot exceed the configured host/global rate. Tests cover duplicate reservations, provider outage, timeout, expiry, clock skew, process restart, and no request after failed reservation.
+
+## 2. Runtime CPU/RSS governance — Issue #186
+
+### Contract
+
+Separate hard enforcement from telemetry:
+- Linux: container/cgroup limits are the hard deployment boundary; report detected cgroup v1/v2 CPU and memory limits.
+- Windows: use Job Objects for process memory/CPU controls where supported.
+- Other environments: report unsupported hard enforcement explicitly. Do not present sampled RSS checks as a hard cap.
+- Bound worker/process concurrency and queue admission before spawning work.
+- Cancellation must stop future DNS/probe callbacks, release or expire leases safely, and preserve staged-candidate recovery.
+
+Configuration must validate positive finite CPU/memory limits, process count, and cancellation grace period. A requested hard limit that cannot be enforced must fail startup or require an explicit non-production override; no silent best-effort mode.
+
+### Acceptance
+
+Platform integration tests prove a child process cannot exceed the configured hard memory/CPU policy (or prove the capability is unavailable and startup fails closed). Offline tests cover configuration, queue backpressure, cancellation, no post-cancel network callback, and lease fencing. Benchmarks record CPU time, peak RSS, queue wait, and cancellation latency.
+
+## 3. Retry, partial failure, and clock policy — Issue #187
+
+### Retry classification
+
+- Retryable: bounded transient resolver/network errors, provider throttling, and explicitly transient storage contention.
+- Terminal: scope denial, malformed input, credential rejection, incompatible schema, invalid lease/fencing token, and integrity/authentication failure.
+- Partial: any collection where a required in-scope family/host/probe budget/deadline did not complete. Partial runs are terminally recorded as partial and cannot stage or commit a complete candidate.
+- Retry attempts are explicit queue claims, bounded by configured attempts and total elapsed budget. Use capped exponential backoff with injected jitter and idempotency; no hidden infinite loop.
+
+### Time semantics
+
+- Use injected monotonic time for elapsed budgets, pacing, and in-process deadlines.
+- Use wall time for persisted audit timestamps and externally meaningful lease expiry only with a persisted watermark and explicit skew policy.
+- Backward wall-clock movement must not extend a lease or permit stale ownership. Large forward jumps must produce a classified clock anomaly and conservative lease handling rather than silently expiring/reclaiming work.
+- Monotonic clock reset/reboot invalidates old in-memory pacing slots; it must not rewrite audit history or lower persisted lease watermarks.
+- Revalidate owner, token, fencing generation, and expiry inside every durable mutation.
+
+### Acceptance
+
+Deterministic injected-clock tests cover backward/forward jumps, monotonic reset, lease expiry during collection/commit, retry exhaustion, duplicate retry, crash/reclaim, and partial DNS/HTTP outcomes. Invariants prove partial results cannot advance checkpoints or emit actionable removals.
+
+## 4. SQLite archive and WAL recovery — Issue #188
+
+### SQLite monitoring ledger
+
+- Quiesce new work and drain/expire leases before archival.
+- Use SQLite's online backup API or a documented consistent snapshot mechanism; do not copy only the main database file while WAL mode may be active.
+- Verify the backup with `PRAGMA integrity_check`, expected schema version, row counts/checkpoint continuity, and a restore into a new isolated directory.
+- Retain the source database and backup until restore verification succeeds. Archive and retention are operator-invoked; no silent deletion.
+
+### Encrypted HELIOS WAL
+
+- Preserve damaged/torn tails and original bytes.
+- Diagnose frame boundaries, authentication/integrity failures, incomplete transaction envelopes, and commit-marker state without modifying the source.
+- Recovery must be a separate operator-approved action that writes a recovered copy and records what was discarded or retained.
+- Never truncate, rewrite, or regenerate keys automatically. Do not change current on-disk format or cryptographic construction in this work.
+- Standard AEAD migration remains a separate independently reviewed and versioned migration.
+
+### Acceptance
+
+Fault-injection tests cover process termination during append/transaction, disk-full/write failure, torn final frame, incomplete transaction, backup during active writes, restore verification, and refusal to overwrite damaged source data. Runbooks include commands, expected outputs, stop conditions, backup retention, and explicit data-loss warnings.
+
+## Delivery order
+
+1. Complete and verify the pending inline-credential rejection change (PR #183).
+2. Implement #187 first because its time/retry contracts underpin safe resource and distributed reservation behavior.
+3. Implement #186 runtime limits and cancellation boundaries.
+4. Implement #185 provider abstraction and optional fleet-wide backend.
+5. Implement #188 archive/restore and non-destructive WAL recovery procedures.
+6. Run integrated offline fault-injection and platform CI, update `docs/SESSION_HANDOFF.md` and `ROADMAP.md`, and keep recurring scheduling disabled until all release gates pass.
+
+A design document or passing unit test alone does not certify production readiness. Each workstream requires exact-head CI and documented operational evidence.
