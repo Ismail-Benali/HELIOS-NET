@@ -252,6 +252,7 @@ class MonitoringRunQueue:
             raise ValueError(
                 "idempotency_key must be a non-empty string of at most 200 chars"
             )
+        _reject_inline_credentials(idempotency_key)
         if not isinstance(payload, dict):
             raise TypeError("payload must be an object")
         _reject_inline_credentials(payload)
