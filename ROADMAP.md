@@ -320,3 +320,21 @@ Windows DACLs; operator recovery for incomplete/torn transaction tails; and a
 separately versioned standard-AEAD format plus offline migration. No existing
 WAL on-disk framing/encryption format changed in PR #177. Recurring monitoring
 remains disabled, and protected analysis algorithms remain unchanged.
+
+
+## Performance workstream closure and next WAL gate — 2026-12-18
+
+Issues #138 (SQLite persistence profiling) and #145 (complete-snapshot
+reconciliation profiling) are closed as completed. SQLite work was delivered
+through merged PRs #139, #140, #142, #143, and #144. Temporal reconciliation
+optimization was delivered through merged PR #147; its exact head passed the
+full seven-workflow validation, including the dedicated profile. The 500-cycle
+growing-workload reconciliation time fell 79.7%; the stable-workload overhead
+remains documented. Do not pursue further persistence or graph optimization
+without a new representative workload and measured justification.
+
+The next WAL task is tracked in Issue #178: atomic/durable key provisioning and
+verified POSIX permissions / Windows DACLs. This is separate from versioned
+AEAD migration and operator recovery of incomplete tails. No existing WAL
+format changes, protected algorithm changes, or recurring monitoring are
+authorized by this checkpoint.
