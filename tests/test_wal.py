@@ -439,7 +439,9 @@ def test_multiple_processes_serialize_transactions_and_lsn(tmp_path):
         if process.is_alive():
             process.terminate()
             process.join()
-            pytest.fail("WAL writer process deadlocked while waiting for the process lock")
+            pytest.fail(
+                "WAL writer process deadlocked while waiting for the process lock"
+            )
         assert process.exitcode == 0
 
     records = TransactionalWAL(wal_path).replay()
