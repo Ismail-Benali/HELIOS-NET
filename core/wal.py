@@ -427,6 +427,10 @@ class TransactionalWAL:
                     "WAL ends with an uncommitted transaction; refusing new transactions"
                 )
             with self._lock:
+                # Another thread using this same instance may have won the
+                # process lock while this caller was waiting for it.
+                if self._active_txn:
+                    raise RuntimeError("a WAL transaction is already active")
                 self._active_txn = True
                 self._txn_id = uuid.uuid4().hex
                 self._txn_buffer = []
