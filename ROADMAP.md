@@ -52,7 +52,7 @@ business logic or bypass scope enforcement.
 | Priority | Work | State | Completion evidence |
 |---|---|---|---|
 | P2 | WAL durability and cryptographic review | **Transaction atomicity and cross-process serialization merged (PRs #176–#177)** | PR #172 fail-closed review, PR #173 integrity hardening, and PR #176 durable transaction markers are merged. PR #177 added a cross-platform advisory lock held from begin through commit/rollback, locks standalone append and startup replay, refreshes LSN under the lock, and adds spawn-based multi-process contention tests. Exact head `5fd7956c179f883b125793bfdb317298fb871602` passed Build Pipeline on Ubuntu and Windows, Coverage, Security (Trivy/CodeQL/Dependency Review), Lint (Python/C/Go/Rust), and Docker. Windows DACL/key provisioning, torn-tail operator recovery, and versioned standard-AEAD migration remain open production gates. |
-| P2 | Resource governance | **Partially implemented — PRs #169 and #181 merged** | Shared SQLite global pending cap (500), four active child leases, one lease per worker, cross-monitor orphan retirement, and bounded dry-run-first terminal-observation retention are implemented. PR #181 merged transactional per-host request-slot reservations for DNS and HTTP probes, keyed by normalized hostname and destination IP, across workers sharing one SQLite ledger; exact-head CI passed on both Linux and Windows. Deployment CPU/RSS limits, provider-backed credential references and expiry/rotation, cross-database/fleet-wide rate governance, and broader cancellation/resource measurements remain open. Monitoring requests are credential-free; PR #183 adds rejection of inline secret material before persistence. Recurring monitoring remains disabled. |
+| P2 | Resource governance | **Partially implemented — PRs #169 and #181 merged** | Shared SQLite global pending cap (500), four active child leases, one lease per worker, cross-monitor orphan retirement, and bounded dry-run-first terminal-observation retention are implemented. PR #181 merged transactional per-host request-slot reservations for DNS and HTTP probes, keyed by normalized hostname and destination IP, across workers sharing one SQLite ledger; exact-head CI passed on both Linux and Windows. PR #183 inline-credential rejection and PR #190 bounded pre-discovery transient retry scheduling are merged. Deployment CPU/RSS limits, provider-backed credential references and expiry/rotation, cross-database/fleet-wide rate governance, clock-skew/partial-failure policy, and broader cancellation/resource measurements remain open. Monitoring requests are credential-free. Recurring monitoring remains disabled. |
 
 ## P3 — Continuous asset monitoring
 
@@ -70,9 +70,9 @@ implemented. PR #181 merged shared per-host request-slot reservations for DNS an
 HTTP probes across workers using the same SQLite ledger; exact-head CI passed
 on Linux and Windows. Post-merge validation also passed on master commit
 `b3d0e8d`: Build Pipeline, Lint, Coverage, Security, and Docker all succeeded. Recurring network collection remains disabled until deployment
-CPU/RSS governance, provider-backed credential expiry/rotation (inline secrets are rejected and credentialed collection is disabled), bounded retry/backoff, broader
-failure/cancellation measurements, and operator policy review are implemented
-and tested. Global queue/worker caps and bounded operator-invoked retention are
+CPU/RSS governance, provider-backed credential expiry/rotation (inline secrets are rejected and credentialed collection is disabled), complete clock-skew/partial-failure
+policy, broader failure/cancellation measurements, and operator policy review
+are implemented and tested. Global queue/worker caps and bounded operator-invoked retention are
 implemented by PR #169.
 
 Offline snapshot and drift contracts live in `engine/monitoring.py`; durable
@@ -359,3 +359,14 @@ The WAL on-disk format and encryption bytes are unchanged. Remaining WAL gates
 are independent cryptographic review/versioned AEAD migration and operator
 recovery for torn transaction tails. Protected algorithms remain unchanged,
 and recurring monitoring remains disabled.
+
+
+## Operational stability checkpoint — 2026-12-18
+
+- PR #189 merged the operational design contracts for Issues #185–#188. The document is a design baseline, not proof of implementation.
+- PR #190 merged as `9bcdae1f808baf9984ae7398195bd9b21d0aeee3`. Exact PR head `f16b9f009cb46943606e9956a9b9ca5a6a1f618a` passed all six required workflows: Build Pipeline, Coverage, Lint, Security, Docker, and SQLite Persistence Baseline.
+- PR #190 implements explicit transient-error classification, capped exponential backoff with jitter, durable not-before scheduling, and bounded attempt/elapsed budgets. Automatic retry is restricted to pre-discovery failures with no staged candidate. Partial outcomes remain non-actionable; no background scheduler is enabled.
+- Issue #187 remains open for wall/monotonic clock semantics, backward/forward clock-jump handling, broad partial-failure classification, and crash/lease-reclaim fault tests.
+- Next delivery order: finish #187, then implement #186 hard CPU/RSS enforcement, #185 distributed fleet-wide request reservations, and #188 SQLite archive/restore plus non-destructive WAL recovery. Exact-head CI and platform integration evidence are required for each.
+- Independent WAL cryptographic review and a separately versioned AEAD migration remain separate production gates. Do not alter the existing WAL format or crypto in these operational increments.
+- Recurring monitoring remains disabled; Dashboard remains deferred; protected analysis algorithms remain unchanged.
