@@ -180,6 +180,7 @@ class VerificationQueue:
             raise ValueError("parent_run_id must be non-empty")
         if not isinstance(idempotency_key, str) or not idempotency_key.strip():
             raise ValueError("idempotency_key must be non-empty")
+        _reject_inline_credentials(idempotency_key)
         if not isinstance(scope_fingerprint, str) or not scope_fingerprint.strip():
             raise ValueError("scope_fingerprint must be non-empty")
         if not isinstance(request, dict):
