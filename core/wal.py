@@ -262,7 +262,21 @@ class TransactionalWAL:
                 self._verify_posix_key_permissions(fd)
             else:
                 self._secure_windows_key_file()
-            os.fsync(fd)
+
+            # Open a separate read/write descriptor after permissions have
+            # been repaired. fsync on a read-only descriptor is not portable.
+            sync_flags = os.O_RDWR
+            if hasattr(os, "O_BINARY"):
+                sync_flags |= os.O_BINARY
+            if hasattr(os, "O_NOFOLLOW"):
+                sync_flags |= os.O_NOFOLLOW
+            sync_fd = os.open(self.key_path, sync_flags)
+            try:
+                self._verify_key_file_identity(os.fstat(sync_fd))
+                os.fsync(sync_fd)
+            finally:
+                os.close(sync_fd)
+
             os.lseek(fd, 0, os.SEEK_SET)
             chunks: list[bytes] = []
             while True:
