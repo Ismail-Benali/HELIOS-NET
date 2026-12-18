@@ -101,12 +101,21 @@ class MonitoringRunQueue:
                     claimed_lease_hash TEXT,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
+                    available_at REAL NOT NULL DEFAULT 0,
                     UNIQUE (monitoring_id, idempotency_key),
                     FOREIGN KEY (monitoring_id)
                         REFERENCES monitoring_state(monitoring_id)
                 )
                 """
             )
+            columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(monitoring_runs)")
+            }
+            if "available_at" not in columns:
+                connection.execute(
+                    "ALTER TABLE monitoring_runs ADD COLUMN available_at REAL NOT NULL DEFAULT 0"
+                )
             connection.execute(
                 """
                 CREATE INDEX IF NOT EXISTS idx_monitoring_runs_queue
@@ -230,6 +239,7 @@ class MonitoringRunQueue:
             "claimed_owner": row["claimed_owner"],
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
+            "available_at": float(row["available_at"]),
         }
 
     def enqueue(
@@ -381,13 +391,13 @@ class MonitoringRunQueue:
                     """
                     SELECT * FROM monitoring_runs
                     WHERE monitoring_id = ?
-                      AND (state = 'queued'
+                      AND ((state = 'queued' AND available_at <= ?)
                            OR (state = 'running' AND claimed_lease_hash != ?))
                     ORDER BY CASE state WHEN 'running' THEN 0 ELSE 1 END,
                              created_at, run_id
                     LIMIT 1
                     """,
-                    (monitoring_id, token_hash),
+                    (monitoring_id, float(now_epoch), token_hash),
                 ).fetchone()
                 if row is None:
                     connection.commit()
@@ -457,6 +467,116 @@ class MonitoringRunQueue:
                     (row["run_id"],),
                 ).fetchone()
                 return {**self._row_to_dict(claimed), "resumed": resumed}
+            except Exception:
+                connection.rollback()
+                raise
+
+    def defer_retry(
+        self,
+        run_id: str,
+        monitoring_id: str,
+        owner_id: str,
+        lease_token: str,
+        *,
+        now_epoch: int | float,
+        retry_after_seconds: float,
+        error_type: str,
+    ) -> dict[str, Any]:
+        """Return an explicitly transient, unstaged run to the bounded queue."""
+        monitoring_id = _validate_monitoring_id(monitoring_id)
+        if not isinstance(run_id, str) or not _RUN_ID_RE.fullmatch(run_id):
+            raise ValueError("run_id must be a 32-character lowercase hex identifier")
+        if (
+            isinstance(retry_after_seconds, bool)
+            or not isinstance(retry_after_seconds, (int, float))
+            or not math.isfinite(retry_after_seconds)
+            or not 0.1 <= retry_after_seconds <= 3600
+        ):
+            raise ValueError("retry_after_seconds must be between 0.1 and 3600")
+        if (
+            not isinstance(error_type, str)
+            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]{0,79}", error_type)
+        ):
+            raise ValueError("error_type must be a short identifier")
+        with self.store._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                now_text, token_hash, sequence = self._require_lease(
+                    connection, monitoring_id, owner_id, lease_token, now_epoch
+                )
+                row = connection.execute(
+                    "SELECT * FROM monitoring_runs WHERE run_id = ? AND monitoring_id = ?",
+                    (run_id, monitoring_id),
+                ).fetchone()
+                if row is None:
+                    raise KeyError(f"monitoring run {run_id!r} does not exist")
+                if (
+                    row["state"] != "running"
+                    or row["claimed_owner"] != owner_id.strip()
+                    or row["claimed_lease_hash"] != token_hash
+                ):
+                    raise ValueError("monitoring run is owned by another lease")
+                candidate = connection.execute(
+                    "SELECT 1 FROM monitoring_run_candidates WHERE run_id = ?",
+                    (run_id,),
+                ).fetchone()
+                if candidate is not None:
+                    raise ValueError("a staged candidate must be recovered, not retried")
+                if int(row["attempt_count"]) >= int(row["max_attempts"]):
+                    failure = {
+                        "reason": "retry_budget_exhausted",
+                        "last_error_type": error_type,
+                        "completeness": "none",
+                        "removals_actionable": False,
+                    }
+                    connection.execute(
+                        """
+                        UPDATE monitoring_runs
+                        SET state = 'failed', outcome_json = ?, current_step = NULL,
+                            claimed_owner = NULL, claimed_lease_hash = NULL,
+                            updated_at = ?
+                        WHERE run_id = ?
+                        """,
+                        (_canonical_json(failure), now_text, run_id),
+                    )
+                    self.store._audit(
+                        connection,
+                        monitoring_id,
+                        sequence,
+                        "monitoring_run_retry_exhausted",
+                        {"run_id": run_id, **failure},
+                        now_text,
+                    )
+                else:
+                    available_at = float(now_epoch) + float(retry_after_seconds)
+                    connection.execute(
+                        """
+                        UPDATE monitoring_runs
+                        SET state = 'queued', available_at = ?, current_step = NULL,
+                            claimed_owner = NULL, claimed_lease_hash = NULL,
+                            updated_at = ?
+                        WHERE run_id = ?
+                        """,
+                        (available_at, now_text, run_id),
+                    )
+                    self.store._audit(
+                        connection,
+                        monitoring_id,
+                        sequence,
+                        "monitoring_run_retry_scheduled",
+                        {
+                            "run_id": run_id,
+                            "attempt": int(row["attempt_count"]),
+                            "retry_after_seconds": float(retry_after_seconds),
+                            "error_type": error_type,
+                        },
+                        now_text,
+                    )
+                connection.commit()
+                updated = connection.execute(
+                    "SELECT * FROM monitoring_runs WHERE run_id = ?", (run_id,)
+                ).fetchone()
+                return self._row_to_dict(updated)
             except Exception:
                 connection.rollback()
                 raise
