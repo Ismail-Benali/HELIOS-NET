@@ -123,6 +123,68 @@ def test_enqueue_rejects_credentials_in_idempotency_key(tmp_path):
     assert count == 0
 
 
+def test_retry_schedule_is_durable_and_not_claimed_before_due_time(tmp_path):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue = MonitoringRunQueue(store)
+    queued = queue.enqueue("lab-monitor-01", "retry-once", {}, now_epoch=1767225600)
+    lease = _lease(store, "worker-a", 1767225601)
+    claimed = queue.claim_next(
+        "lab-monitor-01", "worker-a", lease["lease_token"], now_epoch=1767225602
+    )
+    assert claimed["attempt_count"] == 1
+
+    deferred = queue.defer_retry(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-a",
+        lease["lease_token"],
+        now_epoch=1767225603,
+        retry_after_seconds=5,
+        error_type="TransientMonitoringError",
+    )
+    assert deferred["state"] == "queued"
+    assert deferred["available_at"] == 1767225608
+
+    assert (
+        queue.claim_next(
+            "lab-monitor-01", "worker-a", lease["lease_token"], now_epoch=1767225607
+        )
+        is None
+    )
+    retried = queue.claim_next(
+        "lab-monitor-01", "worker-a", lease["lease_token"], now_epoch=1767225608
+    )
+    assert retried is not None
+    assert retried["run_id"] == queued["run_id"]
+    assert retried["attempt_count"] == 2
+
+
+def test_retry_budget_exhaustion_is_terminal_and_non_actionable(tmp_path):
+    store = MonitoringStore(tmp_path)
+    _baseline(store)
+    queue = MonitoringRunQueue(store)
+    queued = queue.enqueue(
+        "lab-monitor-01", "retry-exhausted", {}, now_epoch=1767225600, max_attempts=1
+    )
+    lease = _lease(store, "worker-a", 1767225601)
+    queue.claim_next(
+        "lab-monitor-01", "worker-a", lease["lease_token"], now_epoch=1767225602
+    )
+    failed = queue.defer_retry(
+        queued["run_id"],
+        "lab-monitor-01",
+        "worker-a",
+        lease["lease_token"],
+        now_epoch=1767225603,
+        retry_after_seconds=5,
+        error_type="TransientMonitoringError",
+    )
+    assert failed["state"] == "failed"
+    assert failed["outcome"]["reason"] == "retry_budget_exhausted"
+    assert failed["outcome"]["removals_actionable"] is False
+
+
 def test_queue_requires_existing_baseline_and_bounds_pending_work(tmp_path):
     store = MonitoringStore(tmp_path)
     queue = MonitoringRunQueue(store, max_queued_per_monitoring=1)

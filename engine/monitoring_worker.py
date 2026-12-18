@@ -18,6 +18,7 @@ import engine.monitoring_runs as monitoring_runs
 import engine.monitoring_store as monitoring_store
 import engine.verification_queue as verification_queue
 import engine.verification_worker as verification_worker
+from engine.monitoring_retry import TransientMonitoringError, retry_delay_seconds
 from modules.discovery.assets import CollectionDeadlineExceeded
 from engine.dns_resolution import DNSResolution
 from engine.verification_lineage import validate_source_observation_ids
@@ -323,6 +324,19 @@ def run_next_monitoring_cycle(
                 raise exc
             if staged_after_error is not None:
                 raise exc
+            current_run = queue.get_run(run_id)
+            if isinstance(exc, TransientMonitoringError) and current_run[
+                "completed_steps"
+            ] in ([], ["preflight"]):
+                return queue.defer_retry(
+                    run_id,
+                    monitoring_id,
+                    owner_id,
+                    lease_token,
+                    now_epoch=current_epoch(),
+                    retry_after_seconds=retry_delay_seconds(run["attempt_count"]),
+                    error_type=type(exc).__name__,
+                )
             return queue.finish(
                 run_id,
                 monitoring_id,
