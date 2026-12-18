@@ -523,6 +523,11 @@ class MonitoringRunQueue:
                     or row["claimed_lease_hash"] != token_hash
                 ):
                     raise ValueError("monitoring run is owned by another lease")
+                completed_steps = json.loads(row["completed_steps_json"])
+                if completed_steps not in ([], ["preflight"]):
+                    raise ValueError(
+                        "automatic retry is limited to failures before discovery completes"
+                    )
                 candidate = connection.execute(
                     "SELECT 1 FROM monitoring_run_candidates WHERE run_id = ?",
                     (run_id,),
