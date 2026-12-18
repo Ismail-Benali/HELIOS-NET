@@ -544,3 +544,37 @@ def test_child_completion_is_rejected_after_parent_termination(tmp_path):
             now_epoch=1767225606,
         )
     assert queue.get_task(task["task_id"])["state"] == "running"
+
+
+
+@pytest.mark.parametrize(
+    "request",
+    [
+        {"api_key": "must-not-be-persisted"},
+        {"credentials": {"password": "secret"}},
+        {"nested": [{"refresh_token": "secret"}]},
+    ],
+)
+def test_verification_enqueue_rejects_credential_fields_before_persistence(
+    tmp_path, request
+):
+    store, _, parent, lease, fingerprint = _parent(tmp_path)
+    queue = VerificationQueue(store)
+
+    with pytest.raises(ValueError, match="credentialed monitoring is unsupported"):
+        queue.enqueue(
+            parent_run_id=parent["run_id"],
+            monitoring_id="verify-lab",
+            idempotency_key="credential-rejection",
+            scope_fingerprint=fingerprint,
+            request=request,
+            parent_owner_id="parent-worker",
+            parent_lease_token=lease["lease_token"],
+            now_epoch=1767225603,
+        )
+
+    with store._session() as connection:
+        count = connection.execute(
+            "SELECT COUNT(*) FROM verification_tasks"
+        ).fetchone()[0]
+    assert count == 0
