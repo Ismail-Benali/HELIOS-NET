@@ -428,7 +428,9 @@ def test_multiple_processes_serialize_transactions_and_lsn(tmp_path):
     TransactionalWAL(wal_path)
     context = multiprocessing.get_context("spawn")
     processes = [
-        context.Process(target=_multiprocess_wal_writer, args=(str(wal_path), worker, 8))
+        context.Process(
+            target=_multiprocess_wal_writer, args=(str(wal_path), worker, 8)
+        )
         for worker in range(4)
     ]
     for process in processes:
