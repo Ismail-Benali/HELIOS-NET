@@ -762,3 +762,12 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - PR #174 was superseded and closed; PR #176 is the merged replacement based on the post-PR-175 master.
 - Next: implement cross-process WAL writer locking and LSN serialization around the complete validate/replay/allocate/write sequence, with multi-process contention/crash tests. Keep secure key provisioning/Windows DACL, operator recovery for incomplete tails, and versioned standard-AEAD migration as separate production gates.
 - No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithms changed. Recurring monitoring remains disabled.
+
+
+### 2026-12-18 — WAL cross-process serialization (PR #177)
+
+- PR #177 branch `fix/wal-cross-process-serialization` adds an advisory lock file adjacent to each WAL. POSIX uses `fcntl.flock`; Windows uses `msvcrt.locking`.
+- A transaction holds the lock from `begin()` through `commit()` or `rollback()`, covering replay/validation, LSN allocation, data fsync, and commit-marker fsync. Standalone appends and startup LSN replay also take the same lock. The lock is released by the OS if a process exits unexpectedly.
+- Added a spawn-based four-process contention test (32 transactions) asserting all records survive and LSNs are exactly unique and contiguous.
+- This remains under CI/review; do not claim cross-platform runtime validation until Windows and POSIX jobs pass on the exact PR head. Advisory locks coordinate cooperating HELIOS processes only; they do not protect against external tools that ignore the lock file.
+- Remaining production gates: key-file durability and Windows DACL verification, operator recovery of incomplete transaction tails, and a separately versioned standard-AEAD migration. No analysis/scoring algorithms or recurring monitoring behavior changed.
