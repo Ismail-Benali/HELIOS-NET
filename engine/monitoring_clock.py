@@ -13,7 +13,6 @@ import sys
 import time
 import uuid
 
-
 _LINUX_BOOT_ID = pathlib.Path("/proc/sys/kernel/random/boot_id")
 _WINDOWS_SYSTEM_BOOT_ENVIRONMENT_INFORMATION = 90
 
