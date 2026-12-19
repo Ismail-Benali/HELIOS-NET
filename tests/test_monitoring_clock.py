@@ -55,3 +55,12 @@ def test_monotonic_now_returns_non_negative_float() -> None:
     value = monitoring_clock.monotonic_now()
     assert isinstance(value, float)
     assert value >= 0
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), -1.0, True, "1"])
+def test_monotonic_now_rejects_invalid_values(
+    monkeypatch: pytest.MonkeyPatch, invalid: object
+) -> None:
+    monkeypatch.setattr(monitoring_clock.time, "monotonic", lambda: invalid)
+    with pytest.raises(RuntimeError, match="invalid monotonic"):
+        monitoring_clock.monotonic_now()
