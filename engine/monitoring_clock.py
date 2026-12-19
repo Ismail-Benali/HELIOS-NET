@@ -43,7 +43,7 @@ def _windows_boot_id() -> str:
         _fields_ = [
             ("boot_identifier", ctypes.c_ubyte * 16),
             ("firmware_type", ctypes.c_uint32),
-            ("boot_flags", ctypes.c_uint64),
+            ("boot_flags", ctypes.c_uint32),
         ]
 
     try:
