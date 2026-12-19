@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import ctypes
 import math
+import pathlib
 import sys
+import time
 import uuid
-from pathlib import Path
-from time import monotonic
 
 
-_LINUX_BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+_LINUX_BOOT_ID = pathlib.Path("/proc/sys/kernel/random/boot_id")
 _WINDOWS_SYSTEM_BOOT_ENVIRONMENT_INFORMATION = 90
 
 
@@ -93,7 +93,7 @@ def system_boot_id() -> str:
 
 def monotonic_now() -> float:
     """Return a validated monotonic timestamp for the current boot epoch."""
-    value = monotonic()
+    value = time.monotonic()
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise RuntimeError("operating system returned an invalid monotonic timestamp")
     try:
