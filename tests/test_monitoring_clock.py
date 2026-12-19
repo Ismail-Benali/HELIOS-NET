@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sys
 import uuid
 
 import pytest
@@ -10,6 +9,7 @@ from engine import monitoring_clock
 
 def test_linux_boot_id_is_normalized_and_stable(monkeypatch: pytest.MonkeyPatch) -> None:
     expected = uuid.uuid4()
+
     class _BootIdFile:
         def read_text(self, *, encoding: str) -> str:
             assert encoding == "ascii"
