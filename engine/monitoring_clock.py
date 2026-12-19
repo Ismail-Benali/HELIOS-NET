@@ -6,8 +6,6 @@ process identifier: neither is sufficient to decide whether a persisted
 monotonic timestamp belongs to the current clock epoch.
 """
 
-from __future__ import annotations
-
 import ctypes
 import math
 import pathlib
