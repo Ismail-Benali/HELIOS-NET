@@ -7,7 +7,9 @@ import pytest
 from engine import monitoring_clock
 
 
-def test_linux_boot_id_is_normalized_and_stable(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_linux_boot_id_is_normalized_and_stable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     expected = uuid.uuid4()
 
     class _BootIdFile:
@@ -20,7 +22,9 @@ def test_linux_boot_id_is_normalized_and_stable(monkeypatch: pytest.MonkeyPatch)
     assert monitoring_clock.system_boot_id() == str(expected)
 
 
-@pytest.mark.parametrize("contents", ["", "not-a-uuid", "00000000-0000-0000-0000-000000000000"])
+@pytest.mark.parametrize(
+    "contents", ["", "not-a-uuid", "00000000-0000-0000-0000-000000000000"]
+)
 def test_linux_boot_id_fails_closed(
     monkeypatch: pytest.MonkeyPatch, contents: str
 ) -> None:
@@ -76,9 +80,16 @@ def test_windows_boot_id_reads_native_guid_layout(
         restype = None
 
         def __call__(self, _info_class, output, output_size, _returned_length):
-            assert _info_class == monitoring_clock._WINDOWS_SYSTEM_BOOT_ENVIRONMENT_INFORMATION
+            assert (
+                _info_class
+                == monitoring_clock._WINDOWS_SYSTEM_BOOT_ENVIRONMENT_INFORMATION
+            )
             assert output_size == 24
-            payload = expected.bytes_le + (1).to_bytes(4, "little") + (0).to_bytes(4, "little")
+            payload = (
+                expected.bytes_le
+                + (1).to_bytes(4, "little")
+                + (0).to_bytes(4, "little")
+            )
             monitoring_clock.ctypes.memmove(output, payload, len(payload))
             return 0
 
@@ -86,7 +97,9 @@ def test_windows_boot_id_reads_native_guid_layout(
         NtQuerySystemInformation = _Query()
 
     monkeypatch.setattr(monitoring_clock.sys, "platform", "win32")
-    monkeypatch.setattr(monitoring_clock.ctypes, "WinDLL", lambda _name: _Ntdll(), raising=False)
+    monkeypatch.setattr(
+        monitoring_clock.ctypes, "WinDLL", lambda _name: _Ntdll(), raising=False
+    )
     assert monitoring_clock._windows_boot_id() == str(expected)
 
 
