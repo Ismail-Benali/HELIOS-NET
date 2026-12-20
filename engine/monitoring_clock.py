@@ -63,7 +63,9 @@ def _windows_boot_id() -> str:
             None,
         )
         if status != 0:
-            raise OSError(f"NtQuerySystemInformation failed: 0x{status & 0xFFFFFFFF:08x}")
+            raise OSError(
+                f"NtQuerySystemInformation failed: 0x{status & 0xFFFFFFFF:08x}"
+            )
         identifier = uuid.UUID(bytes_le=bytes(result.boot_identifier))
     except (AttributeError, OSError, TypeError, ValueError) as exc:
         raise RuntimeError("cannot determine the Windows boot epoch") from exc
