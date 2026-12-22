@@ -29,7 +29,7 @@ from engine.monitoring import (
 )
 
 _ALERT_ID_RE = re.compile(r"alert:[0-9a-f]{24}", re.ASCII)
-_DB_SCHEMA_VERSION = 5
+_DB_SCHEMA_VERSION = 6
 _DEFAULT_MAX_DB_BYTES = 256 * 1024 * 1024
 _MAX_EVENTS_PER_CYCLE = 5000
 _INLINE_CREDENTIAL_FIELDS = {
@@ -213,6 +213,7 @@ class MonitoringStore:
         *,
         max_db_bytes: int = _DEFAULT_MAX_DB_BYTES,
         busy_timeout_ms: int = 5000,
+        wall_clock_backward_tolerance: int | float = 0.0,
     ) -> None:
         if (
             isinstance(max_db_bytes, bool)
@@ -227,6 +228,15 @@ class MonitoringStore:
             or busy_timeout_ms > 120000
         ):
             raise ValueError("busy_timeout_ms must be between 1 and 120000")
+        if (
+            isinstance(wall_clock_backward_tolerance, bool)
+            or not isinstance(wall_clock_backward_tolerance, (int, float))
+            or not math.isfinite(wall_clock_backward_tolerance)
+            or not 0 <= wall_clock_backward_tolerance <= 60
+        ):
+            raise ValueError(
+                "wall_clock_backward_tolerance must be between 0 and 60 seconds"
+            )
         root = Path(data_dir)
         root.mkdir(parents=True, exist_ok=True)
         self.data_dir = root.resolve()
@@ -237,6 +247,7 @@ class MonitoringStore:
             raise ValueError("monitoring database path escapes data directory")
         self.max_db_bytes = max_db_bytes
         self.busy_timeout_ms = busy_timeout_ms
+        self.wall_clock_backward_tolerance = float(wall_clock_backward_tolerance)
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
@@ -276,7 +287,7 @@ class MonitoringStore:
     def _initialize(self) -> None:
         with self._session() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1, 2, 3, 4, _DB_SCHEMA_VERSION):
+            if version not in (0, 1, 2, 3, 4, 5, _DB_SCHEMA_VERSION):
                 raise RuntimeError(
                     f"unsupported monitoring database schema version: {version}"
                 )
@@ -344,8 +355,13 @@ class MonitoringStore:
                         lease_token TEXT NOT NULL,
                         expires_at REAL NOT NULL,
                         last_now REAL NOT NULL,
+                        boot_id TEXT NOT NULL DEFAULT '',
                         FOREIGN KEY (monitoring_id)
                             REFERENCES monitoring_state(monitoring_id)
+                    );
+                    CREATE TABLE IF NOT EXISTS monitoring_boot_epoch (
+                        singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+                        boot_id TEXT NOT NULL
                     );
                     CREATE TABLE IF NOT EXISTS host_request_slots (
                         host_key TEXT PRIMARY KEY,
@@ -386,13 +402,14 @@ class MonitoringStore:
                         );
                     CREATE INDEX IF NOT EXISTS idx_audit_monitoring
                         ON audit_events(monitoring_id, id);
-                    PRAGMA user_version = 5;
+                    PRAGMA user_version = 6;
                     COMMIT;
                     """
                 )
             except Exception:
                 connection.rollback()
                 raise
+            self._migrate_boot_columns(connection)
         try:
             self.db_path.chmod(0o600)
         except OSError:
@@ -581,9 +598,8 @@ class MonitoringStore:
             elapsed = clock() - clock_started
             if not math.isfinite(elapsed) or elapsed < 0:
                 raise ValueError("monotonic clock moved backwards")
-            commit_epoch = float(now_epoch) + elapsed
             lease = connection.execute(
-                "SELECT owner_id, lease_token, expires_at, last_now "
+                "SELECT owner_id, lease_token, expires_at, last_now, boot_id "
                 "FROM monitoring_leases WHERE monitoring_id = ?",
                 (monitoring_id,),
             ).fetchone()
@@ -593,8 +609,9 @@ class MonitoringStore:
                 or lease["lease_token"] != lease_token
             ):
                 raise ValueError("monitoring lease ownership changed")
-            if commit_epoch < lease["last_now"]:
-                raise ValueError("scheduler clock moved backwards")
+            self.enforce_lease_boot_epoch(connection, lease["boot_id"])
+            commit_base = self._accepted_wall_now(now_epoch, lease["last_now"])
+            commit_epoch = commit_base + elapsed
             if lease["expires_at"] <= commit_epoch:
                 raise ValueError("monitoring lease has expired")
             run = connection.execute(
@@ -635,7 +652,7 @@ class MonitoringStore:
                     ):
                         raise ValueError("complete run-fencing arguments are required")
                     lease = connection.execute(
-                        "SELECT owner_id, lease_token, expires_at, last_now "
+                        "SELECT owner_id, lease_token, expires_at, last_now, boot_id "
                         "FROM monitoring_leases WHERE monitoring_id = ?",
                         (monitoring_id,),
                     ).fetchone()
@@ -645,9 +662,9 @@ class MonitoringStore:
                         or lease["lease_token"] != lease_token
                     ):
                         raise ValueError("monitoring lease ownership changed")
-                    if float(now_epoch) < lease["last_now"]:
-                        raise ValueError("scheduler clock moved backwards")
-                    if lease["expires_at"] <= float(now_epoch):
+                    self.enforce_lease_boot_epoch(connection, lease["boot_id"])
+                    accepted_now = self._accepted_wall_now(now_epoch, lease["last_now"])
+                    if lease["expires_at"] <= accepted_now:
                         raise ValueError("monitoring lease has expired")
                     run = connection.execute(
                         "SELECT state, claimed_owner, claimed_lease_hash "
@@ -679,7 +696,7 @@ class MonitoringStore:
                     connection.execute(
                         "UPDATE monitoring_leases SET last_now = ? "
                         "WHERE monitoring_id = ?",
-                        (float(now_epoch), monitoring_id),
+                        (accepted_now, monitoring_id),
                     )
                 prior_cycle = connection.execute(
                     "SELECT diff_json FROM cycles WHERE monitoring_id = ? AND sequence = ?",
@@ -1299,6 +1316,206 @@ class MonitoringStore:
             raise ValueError("lease_seconds must be between 1 and 3600")
         return owner_id.strip(), float(lease_seconds)
 
+    def _migrate_boot_columns(self, connection: sqlite3.Connection) -> None:
+        """Add the schema-v6 boot-epoch columns to pre-existing tables."""
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS monitoring_boot_epoch (
+                    singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+                    boot_id TEXT NOT NULL
+                )
+                """
+            )
+            for table in ("monitoring_leases", "monitoring_runs"):
+                columns = {
+                    row["name"]
+                    for row in connection.execute(f"PRAGMA table_info({table})")
+                }
+                if columns and "boot_id" not in columns:
+                    connection.execute(
+                        f"ALTER TABLE {table} "
+                        "ADD COLUMN boot_id TEXT NOT NULL DEFAULT ''"
+                    )
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+
+    @staticmethod
+    def _validate_boot_id(boot_id: str) -> str:
+        if (
+            not isinstance(boot_id, str)
+            or not boot_id.strip()
+            or len(boot_id.strip()) > 128
+            or re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]{0,127}", boot_id.strip())
+            is None
+        ):
+            raise ValueError(
+                "boot_id must be a non-empty identifier of at most 128 characters"
+            )
+        return boot_id.strip()
+
+    def _accepted_wall_now(
+        self, now_epoch: int | float, last_now: int | float
+    ) -> float:
+        """Return the accepted wall-clock now against the persisted watermark.
+
+        A backward wall-clock jump within the configured tolerance clamps to
+        the watermark so the watermark never moves backwards. A larger jump
+        fails closed. Forward jumps are accepted as-is: they can only shorten
+        remaining lease validity, never extend it.
+        """
+        now = float(now_epoch)
+        watermark = float(last_now)
+        if now >= watermark:
+            return now
+        if watermark - now <= self.wall_clock_backward_tolerance:
+            return watermark
+        raise ValueError("scheduler clock moved backwards")
+
+    @staticmethod
+    def _registered_boot_epoch(connection: sqlite3.Connection) -> str | None:
+        row = connection.execute(
+            "SELECT boot_id FROM monitoring_boot_epoch WHERE singleton = 1"
+        ).fetchone()
+        return None if row is None else str(row["boot_id"])
+
+    def enforce_lease_boot_epoch(
+        self, connection: sqlite3.Connection, lease_boot_id: Any
+    ) -> None:
+        """Fail closed when a lease belongs to another OS boot epoch."""
+        registered = self._registered_boot_epoch(connection)
+        if registered is not None and str(lease_boot_id) != registered:
+            raise ValueError("monitoring lease belongs to another OS boot epoch")
+
+    def _ensure_boot_epoch(
+        self, connection: sqlite3.Connection, boot_id: str, now_text: str
+    ) -> dict[str, Any]:
+        """Register the OS boot epoch and recover earlier-boot state in place.
+
+        Recovery is required only when the persisted epoch changes: leases
+        from another boot epoch are reset with an audit record, interrupted
+        runs are returned to the queue, staged candidates survive untouched,
+        and global host request slots from the old monotonic epoch are
+        cleared. Re-registering the same epoch is a no-op.
+        """
+        epoch = self._registered_boot_epoch(connection)
+        if epoch == boot_id:
+            return {"registered": False, "recovered_leases": 0, "recovered_runs": 0}
+
+        def _sequence(monitoring_id: str) -> int:
+            state = connection.execute(
+                "SELECT last_sequence FROM monitoring_state WHERE monitoring_id = ?",
+                (monitoring_id,),
+            ).fetchone()
+            return int(state["last_sequence"]) if state is not None else 0
+
+        if epoch is None:
+            connection.execute(
+                "INSERT INTO monitoring_boot_epoch (singleton, boot_id) VALUES (1, ?)",
+                (boot_id,),
+            )
+        else:
+            connection.execute(
+                "UPDATE monitoring_boot_epoch SET boot_id = ? WHERE singleton = 1",
+                (boot_id,),
+            )
+        recovered_leases = 0
+        stale_leases = connection.execute(
+            "SELECT monitoring_id, owner_id, boot_id FROM monitoring_leases "
+            "WHERE boot_id != ?",
+            (boot_id,),
+        ).fetchall()
+        for lease in stale_leases:
+            self._audit(
+                connection,
+                lease["monitoring_id"],
+                _sequence(lease["monitoring_id"]),
+                "scheduler_lease_boot_reset",
+                {
+                    "old_boot_id": str(lease["boot_id"]),
+                    "old_owner_id": str(lease["owner_id"]),
+                    "new_boot_id": boot_id,
+                },
+                now_text,
+            )
+            recovered_leases += 1
+        connection.execute(
+            "DELETE FROM monitoring_leases WHERE boot_id != ?", (boot_id,)
+        )
+        recovered_runs = 0
+        runs_table = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+            ("monitoring_runs",),
+        ).fetchone()
+        if runs_table is not None:
+            stale_runs = connection.execute(
+                "SELECT run_id, monitoring_id, boot_id FROM monitoring_runs "
+                "WHERE state = 'running' AND boot_id != ?",
+                (boot_id,),
+            ).fetchall()
+            for run in stale_runs:
+                self._audit(
+                    connection,
+                    run["monitoring_id"],
+                    _sequence(run["monitoring_id"]),
+                    "monitoring_run_boot_recovered",
+                    {
+                        "run_id": str(run["run_id"]),
+                        "old_boot_id": str(run["boot_id"]),
+                        "new_boot_id": boot_id,
+                    },
+                    now_text,
+                )
+                recovered_runs += 1
+            connection.execute(
+                """
+                UPDATE monitoring_runs
+                SET state = 'queued', available_at = 0, current_step = NULL,
+                    claimed_owner = NULL, claimed_lease_hash = NULL,
+                    boot_id = ?, updated_at = ?
+                WHERE state = 'running' AND boot_id != ?
+                """,
+                (boot_id, now_text, boot_id),
+            )
+            connection.execute(
+                "UPDATE monitoring_runs SET boot_id = ? "
+                "WHERE state = 'queued' AND boot_id != ?",
+                (boot_id, boot_id),
+            )
+        connection.execute("DELETE FROM host_request_slots")
+        connection.execute("DELETE FROM host_request_clock")
+        return {
+            "registered": True,
+            "recovered_leases": recovered_leases,
+            "recovered_runs": recovered_runs,
+        }
+
+    def register_boot_epoch(
+        self, boot_id: str, *, now_epoch: int | float
+    ) -> dict[str, Any]:
+        """Register the current OS boot epoch and recover earlier-boot state.
+
+        Reboot recovery is explicit, transactional, and auditable. Wall-clock
+        timestamps in the audit trail are records only; they never extend or
+        preserve lease validity across boot epochs. A lease from another boot
+        epoch is dead regardless of any wall-clock reading because no process
+        from that boot can still hold it.
+        """
+        boot_id = self._validate_boot_id(boot_id)
+        now_text = self._lease_timestamp(now_epoch)
+        with self._session() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                report = self._ensure_boot_epoch(connection, boot_id, now_text)
+                connection.commit()
+                return report
+            except Exception:
+                connection.rollback()
+                raise
+
     def acquire_lease(
         self,
         monitoring_id: str,
@@ -1306,21 +1523,27 @@ class MonitoringStore:
         *,
         now_epoch: int | float,
         lease_seconds: int | float = 60,
+        boot_id: str | None = None,
     ) -> dict[str, Any]:
         """Atomically acquire or take over an expired per-monitoring lease.
 
         Time is injected by the caller for deterministic tests. A clock value
         earlier than the last accepted value is rejected; callers must not
-        interpret an active lease as permission to start a second run.
+        interpret an active lease as permission to start a second run. When a
+        boot identifier is supplied, the OS boot epoch is registered first and
+        any earlier-boot lease is recovered before acquisition.
         """
         monitoring_id = _validate_monitoring_id(monitoring_id)
         owner_id, duration = self._validate_lease_request(owner_id, lease_seconds)
         now_text = self._lease_timestamp(now_epoch)
         token = uuid.uuid4().hex
-        expires_at = float(now_epoch) + duration
         with self._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
+                if boot_id is not None:
+                    normalized_boot = self._validate_boot_id(boot_id)
+                    self._ensure_boot_epoch(connection, normalized_boot, now_text)
+                lease_boot = self._registered_boot_epoch(connection) or ""
                 state = connection.execute(
                     "SELECT last_sequence FROM monitoring_state WHERE monitoring_id = ?",
                     (monitoring_id,),
@@ -1335,9 +1558,8 @@ class MonitoringStore:
                     (monitoring_id,),
                 ).fetchone()
                 if lease is not None:
-                    if float(now_epoch) < lease["last_now"]:
-                        raise ValueError("scheduler clock moved backwards")
-                    if lease["expires_at"] > float(now_epoch):
+                    accepted_now = self._accepted_wall_now(now_epoch, lease["last_now"])
+                    if lease["expires_at"] > accepted_now:
                         denied = {
                             "requesting_owner": owner_id,
                             "current_owner": lease["owner_id"],
@@ -1347,7 +1569,7 @@ class MonitoringStore:
                         connection.execute(
                             "UPDATE monitoring_leases SET last_now = ? "
                             "WHERE monitoring_id = ?",
-                            (float(now_epoch), monitoring_id),
+                            (accepted_now, monitoring_id),
                         )
                         self._audit(
                             connection,
@@ -1365,21 +1587,41 @@ class MonitoringStore:
                         }
                     connection.execute(
                         "UPDATE monitoring_leases SET owner_id = ?, lease_token = ?, "
-                        "expires_at = ?, last_now = ? WHERE monitoring_id = ?",
-                        (owner_id, token, expires_at, float(now_epoch), monitoring_id),
+                        "expires_at = ?, last_now = ?, boot_id = ? "
+                        "WHERE monitoring_id = ?",
+                        (
+                            owner_id,
+                            token,
+                            accepted_now + duration,
+                            accepted_now,
+                            lease_boot,
+                            monitoring_id,
+                        ),
                     )
                     action = "scheduler_lease_recovered"
                 else:
                     connection.execute(
                         "INSERT INTO monitoring_leases "
-                        "(monitoring_id, owner_id, lease_token, expires_at, last_now) "
-                        "VALUES (?, ?, ?, ?, ?)",
-                        (monitoring_id, owner_id, token, expires_at, float(now_epoch)),
+                        "(monitoring_id, owner_id, lease_token, expires_at, "
+                        "last_now, boot_id) "
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                        (
+                            monitoring_id,
+                            owner_id,
+                            token,
+                            float(now_epoch) + duration,
+                            float(now_epoch),
+                            lease_boot,
+                        ),
                     )
                     action = "scheduler_lease_acquired"
                 payload = {
                     "owner_id": owner_id,
-                    "expires_at": expires_at,
+                    "expires_at": (
+                        accepted_now + duration
+                        if lease is not None
+                        else float(now_epoch) + duration
+                    ),
                     "lease_action": action,
                 }
                 self._check_capacity(_canonical_json(payload))
@@ -1396,7 +1638,7 @@ class MonitoringStore:
                     "acquired": True,
                     "owner_id": owner_id,
                     "lease_token": token,
-                    "expires_at": expires_at,
+                    "expires_at": payload["expires_at"],
                     "recovered": action == "scheduler_lease_recovered",
                 }
             except Exception:
@@ -1429,7 +1671,7 @@ class MonitoringStore:
                     (monitoring_id,),
                 ).fetchone()
                 lease = connection.execute(
-                    "SELECT owner_id, lease_token, expires_at, last_now "
+                    "SELECT owner_id, lease_token, expires_at, last_now, boot_id "
                     "FROM monitoring_leases WHERE monitoring_id = ?",
                     (monitoring_id,),
                 ).fetchone()
@@ -1437,16 +1679,17 @@ class MonitoringStore:
                     raise ValueError("monitoring lease does not exist")
                 if lease["owner_id"] != owner_id or lease["lease_token"] != lease_token:
                     raise ValueError("monitoring lease ownership changed")
-                if float(now_epoch) < lease["last_now"]:
-                    raise ValueError("scheduler clock moved backwards")
-                if lease["expires_at"] <= float(now_epoch):
+                self.enforce_lease_boot_epoch(connection, lease["boot_id"])
+                accepted_now = self._accepted_wall_now(now_epoch, lease["last_now"])
+                if lease["expires_at"] <= accepted_now:
                     raise ValueError("expired monitoring lease cannot be renewed")
+                expires_at = accepted_now + duration
                 connection.execute(
                     "UPDATE monitoring_leases SET expires_at = ?, last_now = ? "
                     "WHERE monitoring_id = ? AND owner_id = ? AND lease_token = ?",
                     (
                         expires_at,
-                        float(now_epoch),
+                        accepted_now,
                         monitoring_id,
                         owner_id,
                         lease_token,
@@ -1492,7 +1735,8 @@ class MonitoringStore:
                     (monitoring_id,),
                 ).fetchone()
                 lease = connection.execute(
-                    "SELECT owner_id, lease_token, last_now FROM monitoring_leases "
+                    "SELECT owner_id, lease_token, last_now, boot_id "
+                    "FROM monitoring_leases "
                     "WHERE monitoring_id = ?",
                     (monitoring_id,),
                 ).fetchone()
@@ -1502,8 +1746,8 @@ class MonitoringStore:
                 if lease["owner_id"] != owner_id or lease["lease_token"] != lease_token:
                     connection.commit()
                     return False
-                if float(now_epoch) < lease["last_now"]:
-                    raise ValueError("scheduler clock moved backwards")
+                self.enforce_lease_boot_epoch(connection, lease["boot_id"])
+                accepted_now = self._accepted_wall_now(now_epoch, lease["last_now"])
                 payload = {"owner_id": owner_id}
                 self._check_capacity(_canonical_json(payload))
                 # Keep the row as a per-monitoring clock watermark. Deleting it
@@ -1511,7 +1755,7 @@ class MonitoringStore:
                 connection.execute(
                     "UPDATE monitoring_leases SET owner_id = '', lease_token = '', "
                     "expires_at = 0, last_now = ? WHERE monitoring_id = ?",
-                    (float(now_epoch), monitoring_id),
+                    (accepted_now, monitoring_id),
                 )
                 self._audit(
                     connection,
