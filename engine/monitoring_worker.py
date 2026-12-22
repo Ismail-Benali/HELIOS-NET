@@ -44,6 +44,7 @@ def run_next_monitoring_cycle(
     verification_collector: Collector | None = None,
     verification_resolve: Callable[[str], list[str] | DNSResolution] | None = None,
     verification_probe: Callable[..., dict[str, Any]] | None = None,
+    boot_id: str | None = None,
 ) -> dict[str, Any] | None:
     """Claim and execute no more than one explicitly queued monitoring run.
 
@@ -55,6 +56,10 @@ def run_next_monitoring_cycle(
     The caller must supply an existing lease and the exact authorization
     policy. This function does not acquire leases, renew credentials, schedule
     work, or perform another run after the claimed run finishes.
+
+    When an OS boot identifier is supplied, it is registered on the shared
+    ledger first: a reboot since the last persisted epoch recovers earlier-boot
+    leases and requeues interrupted runs before any claim is attempted.
     """
     if not isinstance(queue, monitoring_runs.MonitoringRunQueue):
         raise TypeError("queue must be a MonitoringRunQueue")
@@ -70,6 +75,9 @@ def run_next_monitoring_cycle(
         or not math.isfinite(now_epoch)
     ):
         raise ValueError("now_epoch must be a finite Unix timestamp")
+
+    if boot_id is not None:
+        queue.store.register_boot_epoch(boot_id, now_epoch=now_epoch)
 
     clock_started = clock()
 

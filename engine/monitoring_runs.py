@@ -99,6 +99,7 @@ class MonitoringRunQueue:
                     outcome_json TEXT,
                     claimed_owner TEXT,
                     claimed_lease_hash TEXT,
+                    boot_id TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
                     available_at REAL NOT NULL DEFAULT 0,
@@ -115,6 +116,10 @@ class MonitoringRunQueue:
             if "available_at" not in columns:
                 connection.execute(
                     "ALTER TABLE monitoring_runs ADD COLUMN available_at REAL NOT NULL DEFAULT 0"
+                )
+            if "boot_id" not in columns:
+                connection.execute(
+                    "ALTER TABLE monitoring_runs ADD COLUMN boot_id TEXT NOT NULL DEFAULT ''"
                 )
             connection.execute(
                 """
@@ -165,7 +170,7 @@ class MonitoringRunQueue:
         now_text = _timestamp(now_epoch)
         lease = connection.execute(
             """
-            SELECT owner_id, lease_token, expires_at, last_now
+            SELECT owner_id, lease_token, expires_at, last_now, boot_id
             FROM monitoring_leases WHERE monitoring_id = ?
             """,
             (monitoring_id,),
@@ -174,13 +179,13 @@ class MonitoringRunQueue:
             raise ValueError("monitoring lease does not exist")
         if lease["owner_id"] != owner or lease["lease_token"] != lease_token:
             raise ValueError("monitoring lease ownership changed")
-        if float(now_epoch) < lease["last_now"]:
-            raise ValueError("scheduler clock moved backwards")
-        if lease["expires_at"] <= float(now_epoch):
+        self.store.enforce_lease_boot_epoch(connection, lease["boot_id"])
+        accepted_now = self.store._accepted_wall_now(now_epoch, lease["last_now"])
+        if lease["expires_at"] <= accepted_now:
             raise ValueError("monitoring lease has expired")
         connection.execute(
             "UPDATE monitoring_leases SET last_now = ? WHERE monitoring_id = ?",
-            (float(now_epoch), monitoring_id),
+            (accepted_now, monitoring_id),
         )
         state = connection.execute(
             "SELECT last_sequence FROM monitoring_state WHERE monitoring_id = ?",
@@ -237,6 +242,7 @@ class MonitoringRunQueue:
             if row["outcome_json"] is not None
             else None,
             "claimed_owner": row["claimed_owner"],
+            "boot_id": row["boot_id"],
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
             "available_at": float(row["available_at"]),
@@ -250,10 +256,14 @@ class MonitoringRunQueue:
         *,
         now_epoch: int | float,
         max_attempts: int = 3,
+        boot_id: str | None = None,
     ) -> dict[str, Any]:
         """Persist a run request; identical idempotency retries return the same run."""
         monitoring_id = _validate_monitoring_id(monitoring_id)
         created_at = _timestamp(now_epoch)
+        run_boot_id = (
+            self.store._validate_boot_id(boot_id) if boot_id is not None else ""
+        )
         if (
             not isinstance(idempotency_key, str)
             or not idempotency_key.strip()
@@ -323,8 +333,9 @@ class MonitoringRunQueue:
                     INSERT INTO monitoring_runs
                         (run_id, monitoring_id, idempotency_key, payload_digest,
                          payload_json, state, attempt_count, max_attempts,
-                         completed_steps_json, progress_json, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, 'queued', 0, ?, '[]', '{}', ?, ?)
+                         completed_steps_json, progress_json, boot_id,
+                         created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, 'queued', 0, ?, '[]', '{}', ?, ?, ?)
                     """,
                     (
                         run_id,
@@ -333,6 +344,7 @@ class MonitoringRunQueue:
                         payload_digest,
                         payload_json,
                         max_attempts,
+                        run_boot_id,
                         created_at,
                         created_at,
                     ),
@@ -432,11 +444,13 @@ class MonitoringRunQueue:
                 current_step = (
                     _STEPS[len(completed)] if len(completed) < len(_STEPS) else None
                 )
+                claim_boot_id = self.store._registered_boot_epoch(connection) or ""
                 connection.execute(
                     """
                     UPDATE monitoring_runs
                     SET state = 'running', attempt_count = ?, claimed_owner = ?,
-                        claimed_lease_hash = ?, current_step = ?, updated_at = ?
+                        claimed_lease_hash = ?, current_step = ?, boot_id = ?,
+                        updated_at = ?
                     WHERE run_id = ?
                     """,
                     (
@@ -444,6 +458,7 @@ class MonitoringRunQueue:
                         owner_id.strip(),
                         token_hash,
                         current_step,
+                        claim_boot_id,
                         now_text,
                         row["run_id"],
                     ),
