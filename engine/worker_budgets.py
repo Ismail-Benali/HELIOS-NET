@@ -22,7 +22,7 @@ import ctypes
 import math
 import os
 import pathlib
-import subprocess
+import subprocess  # nosec B404 - spawns the operator-authorized worker under platform limits
 import sys
 import threading
 import time
@@ -485,7 +485,7 @@ def create_hard_limited_process(
             raise HardLimitsUnavailableError(
                 "Windows Job Object limits are only enforceable on Windows"
             )
-        process = subprocess.Popen(command)
+        process = subprocess.Popen(command)  # nosec B603 - operator-supplied fixed argv, shell=False
         job_handle, enforcement = _assign_windows_job_limits(
             process.pid, budgets, decision
         )
@@ -495,7 +495,7 @@ def create_hard_limited_process(
             raise HardLimitsUnavailableError(
                 "cgroup limits are only enforceable on Linux deployments"
             )
-        process = subprocess.Popen(command)
+        process = subprocess.Popen(command)  # nosec B603 - operator-supplied fixed argv, shell=False
         enforcement = {
             "mechanism": mechanism,
             "platform": sys.platform,
@@ -875,12 +875,12 @@ def _linux_clock_ticks_per_second() -> int:
 
 def _linux_self_snapshot() -> dict[str, Any]:
     if not sys.platform.startswith("linux"):
-        raise RuntimeError("the /proc snapshot is only available on Linux")
+        raise RuntimeError("the /proc snapshot is only only available on Linux")
     peak_rss_bytes: int | None = None
     status_text = _read_optional_text(_PROC_STATUS)
     if status_text is not None:
         for line in status_text.splitlines():
-            if line.startswith("VmHWM:"):
+            if line.startswith("VmHWM:")
                 parts = line.split()
                 if len(parts) >= 2:
                     peak_rss_bytes = int(parts[1]) * 1024
