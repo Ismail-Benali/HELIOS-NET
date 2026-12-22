@@ -14,21 +14,21 @@ import threading
 import time
 
 import pytest
-
 from core.scope import ScopeEnforcer
 from engine.graph.model import Evidence, TypedAssetGraph
 from engine.monitoring import build_snapshot
 from engine.monitoring_runs import MonitoringRunQueue
 from engine.monitoring_store import MonitoringStore
 from engine.monitoring_worker import run_next_monitoring_cycle
+from engine.verification_queue import VerificationQueue
 from engine.worker_budgets import (
     HardLimitCapability,
     HardLimitsUnavailableError,
     WorkerAdmissionGate,
     WorkerAdmissionRejectedError,
     WorkerBudgets,
-    WorkerCancelledError,
     WorkerCancellationToken,
+    WorkerCancelledError,
     WorkerResourceTelemetry,
     cancellation_guarded_host_request,
     cancellation_guarded_pace,
@@ -39,7 +39,6 @@ from engine.worker_budgets import (
     parse_memory_limit,
     validate_startup_budgets,
 )
-from engine.verification_queue import VerificationQueue
 
 
 def _cgroup_capability(
@@ -202,9 +201,7 @@ def test_validate_startup_budgets_fails_closed_when_not_enforceable():
     with pytest.raises(HardLimitsUnavailableError, match="tighter"):
         validate_startup_budgets(WorkerBudgets(cpu_budget=1.0), looser)
     with pytest.raises(HardLimitsUnavailableError, match="tighter"):
-        validate_startup_budgets(
-            WorkerBudgets(rss_ceiling_bytes=1 << 30), looser
-        )
+        validate_startup_budgets(WorkerBudgets(rss_ceiling_bytes=1 << 30), looser)
     with pytest.raises(HardLimitsUnavailableError, match="cannot be enforced"):
         validate_startup_budgets(WorkerBudgets(cpu_budget=1.0), _UNSUPPORTED_CAPABILITY)
 
@@ -256,7 +253,9 @@ def test_create_hard_limited_process_enforces_the_platform_boundary():
 def test_create_hard_limited_process_fails_closed_off_mechanism_platform():
     budgets = WorkerBudgets(cpu_budget=1.0, rss_ceiling_bytes=64 * 1024 * 1024)
     if sys.platform.startswith("linux"):
-        with pytest.raises(HardLimitsUnavailableError, match="only enforceable on Windows"):
+        with pytest.raises(
+            HardLimitsUnavailableError, match="only enforceable on Windows"
+        ):
             create_hard_limited_process(
                 [sys.executable, "-c", "pass"], budgets, capability=_WINDOWS_CAPABILITY
             )
@@ -322,9 +321,7 @@ def test_cancellation_token_is_idempotent_and_stops_callbacks():
 
     live = WorkerCancellationToken()
     pace_calls: list[int] = []
-    guarded_pace = cancellation_guarded_pace(
-        live, pace=lambda: pace_calls.append(1)
-    )
+    guarded_pace = cancellation_guarded_pace(live, pace=lambda: pace_calls.append(1))
     guarded_pace()
     assert pace_calls == [1]
     live.cancel()
