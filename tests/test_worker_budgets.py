@@ -224,15 +224,17 @@ def test_create_hard_limited_process_enforces_the_platform_boundary():
         cancellation_grace_seconds=1.0,
     )
     if sys.platform.startswith("linux"):
-        capability = _cgroup_capability(2.0, 512 * 1024 * 1024)
+        # The synthetic platform cap must be at least as tight as the request:
+        # a looser cgroup cannot enforce the requested ceiling and fails closed.
+        capability = _cgroup_capability(0.5, 32 * 1024 * 1024)
         worker = create_hard_limited_process(
             [sys.executable, "-c", "pass"], budgets, capability=capability
         )
         assert worker.wait(timeout=60) == 0
         assert worker.enforcement["mechanism"] == "cgroup_v2"
         assert worker.enforcement["hard_limit_status"] == "enforced"
-        assert worker.enforcement["cpu_limit_cores"] == 2.0
-        assert worker.enforcement["memory_limit_bytes"] == 512 * 1024 * 1024
+        assert worker.enforcement["cpu_limit_cores"] == 0.5
+        assert worker.enforcement["memory_limit_bytes"] == 32 * 1024 * 1024
     elif sys.platform == "win32":
         allocation = (
             "import sys; data = bytearray(256 * 1024 * 1024); "
