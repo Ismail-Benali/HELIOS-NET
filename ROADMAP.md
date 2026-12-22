@@ -31,7 +31,7 @@ certified by this milestone.
 | P1 | Evidence correlation | Done | Correlates evidence only across the same typed graph subject; preserves provenance, exact reuse occurrences, corroboration, and conflicts without mutating source evidence (PR #106). |
 | P1 | Campaign-to-risk reporting | Done | Campaign findings flow through typed graph ingestion, behavioral analysis, risk scoring, and persisted JSON reports; out-of-scope evidence fails closed (PR #107). |
 | P1 | Anomaly quality benchmark | Done — synthetic | Versioned labeled corpus and deterministic precision/recall/F1 evaluator; synthetic false-positive challenges are explicit and are not field-accuracy claims (PR #108). |
-| P1 | Versioned serialized contracts | Done — v1 | JSON Schema Draft 2020-12 contracts, producer/consumer fixtures, compatibility rules, and breaking-change migration policy for observations, anomalies, graph, correlation, risk, and campaign reports (PR #109).
+| P1 | Versioned serialized contracts | Done — v1 | JSON Schema Draft 2020-12 contracts, producer/consumer fixtures, compatibility rules, and breaking-change migration policy for observations, anomalies, graph, correlation, risk, and campaign reports (PR #109). |
 
 **Exit gate:** equivalent inputs produce consistent normalized findings;
 engine selection and fallback are visible in reports; every risk score can be
@@ -255,7 +255,7 @@ platform-specific steps were skipped, not passed.
 Still open: deployment CPU/RSS limits, per-host request-rate budgets,
 credential lifecycle, broader
 end-to-end/report/reference-dataset scenarios, and independent WAL
-cryptographic review. Recurring scheduling remains disabled. No protected
+ryptographic review. Recurring scheduling remains disabled. No protected
 scoring, graph, anomaly, ranking, or evidence-correlation algorithms changed.
 
 
@@ -366,7 +366,33 @@ and recurring monitoring remains disabled.
 - PR #189 merged the operational design contracts for Issues #185–#188. The document is a design baseline, not proof of implementation.
 - PR #190 merged as `9bcdae1f808baf9984ae7398195bd9b21d0aeee3`. Exact PR head `f16b9f009cb46943606e9956a9b9ca5a6a1f618a` passed all six required workflows: Build Pipeline, Coverage, Lint, Security, Docker, and SQLite Persistence Baseline.
 - PR #190 implements explicit transient-error classification, capped exponential backoff with jitter, durable not-before scheduling, and bounded attempt/elapsed budgets. Automatic retry is restricted to pre-discovery failures with no staged candidate. Partial outcomes remain non-actionable; no background scheduler is enabled.
-- Issue #187 remains open for wall/monotonic clock semantics, backward/forward clock-jump handling, broad partial-failure classification, and crash/lease-reclaim fault tests.
-- Next delivery order: finish #187, then implement #186 hard CPU/RSS enforcement, #185 distributed fleet-wide request reservations, and #188 SQLite archive/restore plus non-destructive WAL recovery. Exact-head CI and platform integration evidence are required for each.
+- Issue #187 was subsequently closed on 2026-12-22 by PR #196 (see the boot-epoch checkpoint below); the wall/monotonic clock semantics, clock-jump handling, and crash/lease-reclaim fault tests it called for are delivered.
+- Delivery order adopted on 2026-12-22: implement #186 hard CPU/RSS enforcement next, then #188 SQLite archive/restore plus non-destructive WAL recovery, then #185 distributed fleet-wide request reservations without weakening delegation boundaries, and finally the end-to-end reliability scenarios (conflicting-evidence adjudication, cross-process crash/recovery, reference-dataset evaluation). Exact-head CI and platform integration evidence are required for each.
 - Independent WAL cryptographic review and a separately versioned AEAD migration remain separate production gates. Do not alter the existing WAL format or crypto in these operational increments.
 - Recurring monitoring remains disabled; Dashboard remains deferred; protected analysis algorithms remain unchanged.
+
+
+## Boot-epoch lease fencing and clock semantics — merged 2026-12-22 (Issue #187 closed)
+
+Issue #187 is closed as completed. Two production increments, four dependency
+bumps, and one documentation synchronization landed on `master` on 2026-12-22:
+
+- PR #191 merged as `b234830029320ebd84bd70535e8de34304843994` (exact head `f18cd71`, CI-validated including Windows): the foundation slice — boot-epoch identity and a validated monotonic clock accessor.
+- PR #196 merged as `4fc7ee64617a1735339ac17bdda23de78b0b26e8` and closed Issue #187: schema v6 boot-epoch lease fencing. `register_boot_epoch()` maintains the singleton epoch table; `monitoring_leases`/`monitoring_runs` carry `boot_id`; acquire/renew/release/claim/`commit_cycle()` validate owner, token, and boot id together; reboot recovery is transactional (stale leases deleted under audit `scheduler_lease_boot_reset`, interrupted runs requeued preserving staged candidates under audit `monitoring_run_boot_recovered`, stale host slots cleared). Backward clock tolerance is configurable 0–60 s, strict zero by default: within tolerance the observed wall clock is clamped to the watermark without extending any lease; forward jumps are accepted as-is. CI: all 20 checks green on the exact head `f5f48a28`, including Windows; Build Pipeline run 50955617029. Local: 1394 passed / 125 skipped; covered by `tests/test_monitoring_boot_epoch.py` (9 tests) and `tests/test_monitoring_store_migrations.py`.
+- Dependency bumps merged the same day: mypy 2.5.0 (#192, `777f3611`), ruff 0.17.8 (#193, `44183071`), pytest-asyncio 1.5.0 (#195, `8753c43d`), PyYAML 6.0.5 (#194, `2c40ae44`; dependabot rebased its own branch to resolve the requirements-dev conflict).
+- PR #197 merged as `2b9ddf77fa68c18abee5e6a855921d63009a535c`: `docs/SESSION_HANDOFF.md` and `docs/CONTINUOUS-MONITORING.md` now describe the discovery step as it is implemented — an operator-invoked one-shot worker calling `engine.monitoring_collector.collect_authorized_assets()` under the current lease — and document the v6 fencing and clock semantics. This roadmap update completes that documentation truth pass.
+
+
+## Adopted risk-closure order — 2026-12-22
+
+The operator-approved order for the next phase (closing engineering risks):
+
+1. P0 — Unify engineering truth (roadmap, handoff, and monitoring contracts describing the code as implemented): completed 2026-12-22 via PR #197 and this roadmap synchronization.
+2. P1 — Resource Governance: close #186 with OS-level CPU/RSS limits and cancellation.
+3. P2 — Storage Recovery: close #188 with SQLite archive/restore and non-destructive WAL recovery, including interruption tests.
+4. P3 — Distributed Governance: study and close #185 without weakening delegation boundaries and without silent fallback to a local limiter.
+5. P4 — End-to-End Reliability: complete the monitoring, recovery, and conflicting-evidence scenarios and evaluate them on a reference dataset.
+
+Recurring monitoring remains disabled throughout; protected analysis algorithms
+remain unchanged; the independent WAL cryptographic review and the versioned
+AEAD migration remain separate production gates.
