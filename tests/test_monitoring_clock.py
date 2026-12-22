@@ -117,6 +117,8 @@ def test_windows_boot_id_fails_closed_on_native_error(
         NtQuerySystemInformation = _Query()
 
     monkeypatch.setattr(monitoring_clock.sys, "platform", "win32")
-    monkeypatch.setattr(monitoring_clock.ctypes, "WinDLL", lambda _name: _Ntdll(), raising=False)
+    monkeypatch.setattr(
+        monitoring_clock.ctypes, "WinDLL", lambda _name: _Ntdll(), raising=False
+    )
     with pytest.raises(RuntimeError, match="Windows boot epoch"):
         monitoring_clock._windows_boot_id()
