@@ -100,6 +100,43 @@ current owner and opaque token. A persisted clock watermark rejects backward
 time movement, including after a lease is released. The caller supplies the
 Unix timestamp so lease behavior can be tested deterministically.
 
+## Boot-epoch lease fencing and clock semantics (schema v6)
+
+Schema v6 adds OS boot-epoch fencing to the durable ledger. The operating-system
+boot identifier comes from the merged clock foundation: Linux reads
+`/proc/sys/kernel/random/boot_id`, Windows reads the native boot identifier via
+`NtQuerySystemInformation`, and unsupported platforms or invalid identifiers
+fail closed. Boot identity is never synthesized from wall-clock time minus
+uptime, because that is invalid under wall-clock jumps.
+
+`MonitoringStore.register_boot_epoch(boot_id, now_epoch=...)` persists the
+boot identifier in a `monitoring_boot_epoch` singleton table; the
+`monitoring_leases` and `monitoring_runs` tables carry a `boot_id` column.
+Populated schema-v5 databases are migrated in place when the epoch is first
+registered, and registering the already-persisted epoch is an idempotent no-op.
+
+Every fenced boundary — acquire, renew, release, claim, and `commit_cycle()` —
+verifies the lease owner, the opaque token, and the persisted boot epoch
+together. A holder from a previous OS boot therefore fails closed at every
+boundary: a zombie worker cannot renew, release, claim, or commit with a
+pre-reboot token, and a fenced commit additionally revalidates the run claim,
+the immutable staged candidate digest, and the lease boot epoch in one
+transaction.
+
+Wall-clock audit timestamps remain separate from deadline watermarks.
+Backward wall-clock jumps beyond the configured `wall_clock_backward_tolerance`
+(0-60 seconds, default strict zero) fail closed; jumps within the tolerance
+clamp to the persisted watermark and never extend lease lifetime. Forward
+jumps are accepted as-is — they can only shorten lease validity.
+
+Registering a changed epoch performs transactional reboot recovery:
+earlier-boot leases are deleted (audit `scheduler_lease_boot_reset`),
+interrupted runs are requeued with their immutable staged candidates preserved
+(audit `monitoring_run_boot_recovered`), and stale global host request slots
+are cleared. Recovery is idempotent, and the one-shot worker registers the
+epoch before claiming so a reboot between queue operations is reconciled
+first.
+
 ## Durable run lifecycle (offline queue contract)
 
 `engine.monitoring_runs.MonitoringRunQueue` adds a durable queue on the same
@@ -124,7 +161,11 @@ Consumers must not use partial results to infer removals.
 The lifecycle is ordered:
 
 1. `preflight` — validate the run request and its authorization context.
-2. `discovery` — collection stage reserved for a future runner integration.
+2. `discovery` — collection stage executed by the operator-invoked one-shot
+   worker through `engine.monitoring_collector.collect_authorized_assets()`
+   under the current lease, with per-host request-slot pacing and collection
+   deadline enforcement. Partial collection is recorded terminally and never
+   committed as a snapshot.
 3. `normalization` — normalize collected observations.
 4. `analysis` — graph, evidence, anomaly, and risk analysis.
 5. `commit` — persist the verified snapshot/diff checkpoint.
@@ -148,7 +189,9 @@ SHA-256 digest are stored durably and capped at 4 MiB. Re-staging byte-equivalen
 content is idempotent; changing the candidate for the same run is rejected.
 After a crash, the next lease holder calls `load_candidate()` and must reuse
 those exact bytes rather than recollecting a new snapshot. Partial candidates
-cannot be staged.
+cannot be staged. The staged candidate also survives an OS reboot: registering a
+changed boot epoch requeues the interrupted run without discarding it, and
+committing the same staged candidate after recovery is idempotent.
 
 The worker then calls `MonitoringStore.commit_cycle()` with the run ID, current
 owner/token, injected timestamp, and candidate digest. The store verifies the
@@ -179,8 +222,12 @@ Terminal outcomes explicitly distinguish `succeeded/complete`,
 `partial/partial`, `failed/none`, and `cancelled/none`. Partial or failed
 observations are never marked as safe to interpret missing assets as removals.
 The run queue remains a persistence/state-machine contract only: it does not
-start a scheduler, perform retries automatically, invoke discovery runners,
-resolve DNS, open sockets, or enable recurring collection.
+start a scheduler or enable recurring collection, and it performs no network I/O
+itself. The operator-invoked one-shot worker bridges the queue to the authorized
+collector; transient pre-discovery failures may be deferred for a bounded retry
+(capped exponential backoff with injectable jitter, attempt and elapsed-time
+ceilings), which is worker-invoked and never a background loop. All other
+failures remain terminal.
 
 The one-shot monitoring worker now reserves per-host request slots in the
 shared SQLite ledger. Reservations serialize DNS and HTTP probes (including
@@ -203,10 +250,13 @@ attempted. Future support must use opaque secret references and define provider,
 expiry, rotation, revocation, and audit behavior without persisting raw secrets.
 
 A production scheduler still needs a reviewed trigger policy, credential
-lifecycle/expiry handling, deployment CPU/RSS governance, retry/backoff and
-partial-failure/clock-skew policy, and operator-controlled archive/retention
-operations. Scheduled network collection remains disabled until those controls
-are implemented and tested.
+lifecycle/expiry handling, deployment CPU/RSS governance, and
+operator-controlled archive/retention operations. The bounded retry/backoff
+policy and the partial-failure/clock-skew/watermark semantics are now
+implemented (merged PRs #190 and #196); they cover pre-discovery transient
+retry deferral, wall-clock tolerance clamping, and boot-epoch fencing, and they
+do not activate any automatic scheduler. Scheduled network collection remains
+disabled until the remaining controls are implemented and tested.
 
 ## Scope-bound asset collector adapter
 
@@ -235,22 +285,26 @@ authorized IPs are retained even when no HTTP service is open, preventing an
 empty service list from erasing known host inventory. A partial result must not
 be passed to removal analysis or committed as a successful snapshot.
 
-This adapter does not enqueue or execute durable runs, create baselines, commit
-snapshots, or schedule recurring collection. Those lifecycle operations remain
-an explicit follow-up; scheduled network collection stays disabled.
+This adapter is the collector actually executed by the one-shot worker during
+the `discovery` lifecycle step; it is no longer reserved for a future runner
+integration. It still does not enqueue or execute durable runs, create
+baselines, or schedule recurring collection; those lifecycle operations remain
+explicit, and scheduled network collection stays disabled.
 
 ## Operational limits and non-goals
 
 - The queue alone does not invoke work. An operator-invoked one-shot worker
-  executes the built-in collector under a valid parent lease; recurring scheduling
-  and automatic retries remain disabled. Custom injected collectors must enforce
-  equivalent host-request gating themselves.
+  executes the built-in collector under a valid parent lease; recurring
+  scheduling remains disabled. Transient pre-discovery failures may be deferred
+  for a bounded, worker-invoked retry; all other failures remain terminal, and
+  partial collection is never actionable. Custom injected collectors must
+  enforce equivalent host-request gating themselves.
 - No recurring network collection is activated. The store serializes writes,
-  bounds its database size, and provides a shared per-host request-slot ledger
-  for one-shot workers using the same SQLite database. It does not impose a
-  deployment CPU/RSS ceiling or coordinate request limits across separate
-  monitoring databases. An operator-controlled archive/retention policy remains
-  required.
+  bounds its database size, fences leases by OS boot epoch, and provides a
+  shared per-host request-slot ledger for one-shot workers using the same
+  SQLite database. It does not impose a deployment CPU/RSS ceiling or
+  coordinate request limits across separate monitoring databases. An
+  operator-controlled archive/retention policy remains required.
 - A missing observation is not proof that an asset was removed. Operators
   should distinguish a complete successful snapshot from a partial/failed
   collection before treating removals as actionable.
@@ -263,7 +317,7 @@ an explicit follow-up; scheduled network collection stays disabled.
 Run:
 
 ```bash
-python -m pytest tests/test_monitoring.py tests/test_monitoring_worker.py tests/test_scope.py tests/test_typed_asset_graph.py
+python -m pytest tests/test_monitoring.py tests/test_monitoring_worker.py tests/test_monitoring_boot_epoch.py tests/test_monitoring_store_migrations.py tests/test_scope.py tests/test_typed_asset_graph.py
 ```
 
 The fixture tests exercise deterministic baselines, authorized and denied
@@ -273,3 +327,9 @@ digest tampering, durable restart/checkpoint behavior, transaction rollback,
 idempotent cycle retries, symlink rejection, and database-size limits. The
 monitoring worker tests also cover parent/child verification, source-evidence
 lineage, unresolved summaries, and offline campaign risk-report integration.
+The boot-epoch suite covers idempotent registration, epoch-change lease reset
+with run requeue, staged-candidate survival across a simulated reboot with
+idempotent commit replay, foreign-boot fail-closed boundaries, clock-skew
+tolerance semantics, populated v5-to-v6 migration, host-slot clearing, and
+worker registration order. The migration suite asserts schema version 6, the
+`boot_id` columns, and the `monitoring_boot_epoch` table.
