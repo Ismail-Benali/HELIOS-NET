@@ -153,12 +153,8 @@ class WorkerBudgets:
             cpu_budget=config.get("cpu_budget"),
             rss_ceiling_bytes=config.get("rss_ceiling_bytes"),
             queue_backpressure=config.get("queue_backpressure", 16),
-            cancellation_grace_seconds=config.get(
-                "cancellation_grace_seconds", 5.0
-            ),
-            non_production_override=config.get(
-                "non_production_override", False
-            ),
+            cancellation_grace_seconds=config.get("cancellation_grace_seconds", 5.0),
+            non_production_override=config.get("non_production_override", False),
         )
 
 
@@ -258,19 +254,14 @@ def _detect_linux_cgroup_capability() -> HardLimitCapability:
             cpu_limit=cpu_limit,
             memory_limit=memory_limit,
             detail=(
-                f"cgroup v2 detected: cpu.max={cpu_text!r}, "
-                f"memory.max={memory_text!r}"
+                f"cgroup v2 detected: cpu.max={cpu_text!r}, memory.max={memory_text!r}"
             ),
         )
     memory_text = _read_optional_text(
         _LINUX_CGROUP_ROOT / "memory" / "memory.limit_in_bytes"
     )
-    quota_text = _read_optional_text(
-        _LINUX_CGROUP_ROOT / "cpu" / "cpu.cfs_quota_us"
-    )
-    period_text = _read_optional_text(
-        _LINUX_CGROUP_ROOT / "cpu" / "cpu.cfs_period_us"
-    )
+    quota_text = _read_optional_text(_LINUX_CGROUP_ROOT / "cpu" / "cpu.cfs_quota_us")
+    period_text = _read_optional_text(_LINUX_CGROUP_ROOT / "cpu" / "cpu.cfs_period_us")
     if memory_text is not None or quota_text is not None:
         memory_limit = (
             parse_memory_limit(memory_text) if memory_text is not None else None
@@ -630,8 +621,7 @@ def _assign_windows_job_limits(
     if budgets.cpu_budget is not None:
         rate = _CpuRateControl()
         rate.ControlFlags = (
-            _JOB_OBJECT_CPU_RATE_CONTROL_ENABLE
-            | _JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP
+            _JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | _JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP
         )
         rate.Value.CpuRate = int(round(budgets.cpu_budget * 10_000))
         if (
@@ -948,9 +938,7 @@ def _windows_self_snapshot() -> dict[str, Any]:
     ]
     psapi.GetProcessMemoryInfo.restype = ctypes.c_int
     if psapi.GetProcessMemoryInfo(process, ctypes.byref(memory), memory.cb) == 0:
-        raise RuntimeError(
-            f"GetProcessMemoryInfo failed: {ctypes.get_last_error()}"
-        )
+        raise RuntimeError(f"GetProcessMemoryInfo failed: {ctypes.get_last_error()}")
     created = _FileTime()
     exited = _FileTime()
     kernel_time = _FileTime()
@@ -968,12 +956,8 @@ def _windows_self_snapshot() -> dict[str, Any]:
         == 0
     ):
         raise RuntimeError(f"GetProcessTimes failed: {ctypes.get_last_error()}")
-    user_seconds = (
-        (user_time.high << 32 | user_time.low) / 10_000_000
-    )
-    kernel_seconds = (
-        (kernel_time.high << 32 | kernel_time.low) / 10_000_000
-    )
+    user_seconds = (user_time.high << 32 | user_time.low) / 10_000_000
+    kernel_seconds = (kernel_time.high << 32 | kernel_time.low) / 10_000_000
     return {
         "peak_rss_bytes": int(memory.PeakWorkingSetSize),
         "cpu_time_seconds": user_seconds + kernel_seconds,
@@ -1013,9 +997,7 @@ class WorkerResourceTelemetry:
             "cpu_time_seconds": current["cpu_time_seconds"],
             "queue_wait_event_count": len(self._queue_wait_events),
             "max_queue_wait_seconds": max(self._queue_wait_events, default=0.0),
-            "cancellation_latency_event_count": len(
-                self._cancellation_latency_events
-            ),
+            "cancellation_latency_event_count": len(self._cancellation_latency_events),
             "max_cancellation_latency_seconds": max(
                 self._cancellation_latency_events, default=0.0
             ),
