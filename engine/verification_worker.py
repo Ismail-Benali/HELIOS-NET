@@ -27,6 +27,7 @@ from engine.verification_contracts import (
 )
 from engine.verification_lineage import validate_source_observation_ids
 from engine.verification_queue import VerificationQueue
+from engine.worker_budgets import WorkerCancelledError, WorkerCancellationToken
 from modules.discovery.assets import CollectionDeadlineExceeded
 
 
@@ -121,6 +122,7 @@ def run_next_verification_task(
     pace: Callable[[], None] | None = None,
     host_request_gate: Callable[[str, float], None] | None = None,
     parent_run_id: str | None = None,
+    cancellation: WorkerCancellationToken | None = None,
 ) -> dict[str, Any] | None:
     """Claim and execute no more than one explicitly queued verification task.
 
@@ -129,6 +131,11 @@ def run_next_verification_task(
     before collection, at every pacing/network boundary, and before evidence
     persistence/completion. The observation is append-only and the returned
     status remains UNRESOLVED for parent-owned aggregation.
+
+    When a cancellation token is supplied it is checked before every pacing
+    and host-request boundary. After cancellation no DNS/probe callback runs;
+    the claimed task stays recoverable under its lease fence instead of being
+    completed as an error or consuming an attempt.
     """
     if not isinstance(queue, VerificationQueue):
         raise TypeError("queue must be a VerificationQueue")
@@ -136,6 +143,10 @@ def run_next_verification_task(
         raise TypeError("scope must be an explicit ScopeEnforcer")
     if not callable(clock) or not callable(collector):
         raise TypeError("clock and collector must be callable")
+    if cancellation is not None and not isinstance(
+        cancellation, WorkerCancellationToken
+    ):
+        raise TypeError("cancellation must be a WorkerCancellationToken")
     if (
         isinstance(now_epoch, bool)
         or not isinstance(now_epoch, (int, float))
@@ -167,6 +178,8 @@ def run_next_verification_task(
     last_pace = [clock_started]
 
     def guarded_pace() -> None:
+        if cancellation is not None:
+            cancellation.raise_if_cancelled()
         queue.assert_active(
             task_id,
             worker_id,
@@ -323,6 +336,8 @@ def run_next_verification_task(
         if collector is collect_authorized_assets:
 
             def guarded_host_request(host: str, deadline: float) -> None:
+                if cancellation is not None:
+                    cancellation.raise_if_cancelled()
                 queue.assert_active(
                     task_id,
                     worker_id,
@@ -469,6 +484,11 @@ def run_next_verification_task(
             },
             now_epoch=current_epoch(),
         )
+    except WorkerCancelledError:
+        # Cancellation preserves the lease fence: the claimed task stays
+        # recoverable under its lease instead of being completed as an error
+        # or consuming an attempt.
+        raise
     except (KeyError, TypeError, ValueError, OverflowError) as exc:
         return finish_unresolved(
             "verification_request_or_collection_invalid", type(exc).__name__

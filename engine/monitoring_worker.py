@@ -22,6 +22,7 @@ from engine.monitoring_retry import TransientMonitoringError, retry_delay_second
 from modules.discovery.assets import CollectionDeadlineExceeded
 from engine.dns_resolution import DNSResolution
 from engine.verification_lineage import validate_source_observation_ids
+from engine.worker_budgets import WorkerCancelledError, WorkerCancellationToken
 
 
 Collector = Callable[..., dict[str, Any]]
@@ -45,6 +46,7 @@ def run_next_monitoring_cycle(
     verification_resolve: Callable[[str], list[str] | DNSResolution] | None = None,
     verification_probe: Callable[..., dict[str, Any]] | None = None,
     boot_id: str | None = None,
+    cancellation: WorkerCancellationToken | None = None,
 ) -> dict[str, Any] | None:
     """Claim and execute no more than one explicitly queued monitoring run.
 
@@ -60,6 +62,11 @@ def run_next_monitoring_cycle(
     When an OS boot identifier is supplied, it is registered on the shared
     ledger first: a reboot since the last persisted epoch recovers earlier-boot
     leases and requeues interrupted runs before any claim is attempted.
+
+    When a cancellation token is supplied it is checked before every pacing
+    and host-request boundary. After cancellation no DNS/probe callback runs;
+    the claimed run, its staged candidate, and any child verification task stay
+    recoverable under their lease fences instead of being recorded as failed.
     """
     if not isinstance(queue, monitoring_runs.MonitoringRunQueue):
         raise TypeError("queue must be a MonitoringRunQueue")
@@ -69,6 +76,10 @@ def run_next_monitoring_cycle(
         raise TypeError("collector must be callable")
     if not callable(clock):
         raise TypeError("clock must be callable")
+    if cancellation is not None and not isinstance(
+        cancellation, WorkerCancellationToken
+    ):
+        raise TypeError("cancellation must be a WorkerCancellationToken")
     if (
         isinstance(now_epoch, bool)
         or not isinstance(now_epoch, (int, float))
@@ -90,6 +101,8 @@ def run_next_monitoring_cycle(
     last_pace = [clock_started]
 
     def guarded_host_request(host: str, deadline: float) -> None:
+        if cancellation is not None:
+            cancellation.raise_if_cancelled()
         queue.assert_lease(
             monitoring_id,
             owner_id,
@@ -120,6 +133,8 @@ def run_next_monitoring_cycle(
         )
 
     def guarded_pace() -> None:
+        if cancellation is not None:
+            cancellation.raise_if_cancelled()
         queue.assert_lease(
             monitoring_id,
             owner_id,
@@ -317,6 +332,11 @@ def run_next_monitoring_cycle(
             )
             if staged is None:
                 raise RuntimeError("staged candidate could not be reloaded")
+        except WorkerCancelledError:
+            # Operator cancellation is not a run failure: the claimed run and
+            # any staged candidate stay recoverable under the existing lease
+            # fence until the lease expires or reboot recovery requeues them.
+            raise
         except Exception as exc:
             # Fail terminally only if no immutable candidate exists. Once a
             # candidate is staged, leave the run recoverable under a new lease.
@@ -483,6 +503,7 @@ def run_next_monitoring_cycle(
                 pace=guarded_pace,
                 host_request_gate=guarded_host_request,
                 parent_run_id=run_id,
+                cancellation=cancellation,
             )
             if child_result is None:
                 break
