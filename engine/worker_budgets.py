@@ -875,12 +875,12 @@ def _linux_clock_ticks_per_second() -> int:
 
 def _linux_self_snapshot() -> dict[str, Any]:
     if not sys.platform.startswith("linux"):
-        raise RuntimeError("the /proc snapshot is only only available on Linux")
+        raise RuntimeError("the /proc snapshot is only available on Linux")
     peak_rss_bytes: int | None = None
     status_text = _read_optional_text(_PROC_STATUS)
     if status_text is not None:
         for line in status_text.splitlines():
-            if line.startswith("VmHWM:")
+            if line.startswith("VmHWM:"):
                 parts = line.split()
                 if len(parts) >= 2:
                     peak_rss_bytes = int(parts[1]) * 1024
