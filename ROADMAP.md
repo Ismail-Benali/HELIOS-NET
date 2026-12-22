@@ -312,7 +312,7 @@ counted as passing.
 
 The WAL now serializes cooperating processes through an adjacent advisory
 lock file (POSIX `flock`; Windows `msvcrt.locking`). Transaction lock lifetime
-covers validation through durable commit; standalone append and startup replay
+overs validation through durable commit; standalone append and startup replay
 use the same lock. The four-process/32-transaction test verifies record
 preservation and unique contiguous LSNs. This does not protect against external
 writers that ignore the lock file.
@@ -441,8 +441,11 @@ bounded-allocation kill test), off-platform fail-closed dispatch, bounded
 hard-kill termination, cancellation idempotency, no post-cancel network
 callbacks with preserved lease-fenced recoverable state, admission
 backpressure and bounded timeout, and telemetry reporting. No test is
-skipped; each CI platform executes the path it supports. Exact-head CI on
-the PR head is the merge gate.
+skipped; each CI platform executes the path it supports. The Linux branch
+of the platform-boundary test uses a synthetic cgroup capability at least
+as tight as the request; a looser platform cap cannot enforce the
+requested ceiling and fails closed. Exact-head CI on the PR head is the
+merge gate.
 
 No scheduler or recurring monitoring is enabled. No RiskScorer,
 TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation
