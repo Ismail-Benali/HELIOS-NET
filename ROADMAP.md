@@ -255,7 +255,7 @@ platform-specific steps were skipped, not passed.
 Still open: deployment CPU/RSS limits, per-host request-rate budgets,
 credential lifecycle, broader
 end-to-end/report/reference-dataset scenarios, and independent WAL
-ryptographic review. Recurring scheduling remains disabled. No protected
+cryptographic review. Recurring scheduling remains disabled. No protected
 scoring, graph, anomaly, ranking, or evidence-correlation algorithms changed.
 
 
