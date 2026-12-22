@@ -52,7 +52,7 @@ business logic or bypass scope enforcement.
 | Priority | Work | State | Completion evidence |
 |---|---|---|---|
 | P2 | WAL durability and cryptographic review | **Transaction atomicity and cross-process serialization merged (PRs #176–#177)** | PR #172 fail-closed review, PR #173 integrity hardening, and PR #176 durable transaction markers are merged. PR #177 added a cross-platform advisory lock held from begin through commit/rollback, locks standalone append and startup replay, refreshes LSN under the lock, and adds spawn-based multi-process contention tests. Exact head `5fd7956c179f883b125793bfdb317298fb871602` passed Build Pipeline on Ubuntu and Windows, Coverage, Security (Trivy/CodeQL/Dependency Review), Lint (Python/C/Go/Rust), and Docker. Windows DACL/key provisioning, torn-tail operator recovery, and versioned standard-AEAD migration remain open production gates. |
-| P2 | Resource governance | **Partially implemented — PRs #169 and #181 merged** | Shared SQLite global pending cap (500), four active child leases, one lease per worker, cross-monitor orphan retirement, and bounded dry-run-first terminal-observation retention are implemented. PR #181 merged transactional per-host request-slot reservations for DNS and HTTP probes, keyed by normalized hostname and destination IP, across workers sharing one SQLite ledger; exact-head CI passed on both Linux and Windows. PR #183 inline-credential rejection and PR #190 bounded pre-discovery transient retry scheduling are merged. Deployment CPU/RSS limits, provider-backed credential references and expiry/rotation, cross-database/fleet-wide rate governance, clock-skew/partial-failure policy, and broader cancellation/resource measurements remain open. Monitoring requests are credential-free. Recurring monitoring remains disabled. |
+| P2 | Resource governance | **Partially implemented — PRs #169 and #181 merged** | Shared SQLite global pending cap (500), four active child leases, one lease per worker, cross-monitor orphan retirement, and bounded dry-run-first terminal-observation retention are implemented. PR #181 merged transactional per-host request-slot reservations for DNS and HTTP probes, keyed by normalized hostname and destination IP, across workers sharing one SQLite ledger; exact-head CI passed on both Linux and Windows. PR #183 inline-credential rejection and PR #190 bounded pre-discovery transient retry scheduling are merged. PR #199 implements deployment CPU/RSS hard limits (cgroup/Job-Object capability detection, fail-closed validation, bounded admission, cancellation, and telemetry). Provider-backed credential references and expiry/rotation, cross-database/fleet-wide rate governance, clock-skew/partial-failure policy, and broader resource measurements remain open. Monitoring requests are credential-free. Recurring monitoring remains disabled. |
 
 ## P3 — Continuous asset monitoring
 
@@ -396,3 +396,55 @@ The operator-approved order for the next phase (closing engineering risks):
 Recurring monitoring remains disabled throughout; protected analysis algorithms
 remain unchanged; the independent WAL cryptographic review and the versioned
 AEAD migration remain separate production gates.
+
+
+## Runtime worker CPU/RSS governance — 2026-12-23 (Issue #186 closed by PR #199)
+
+Issue #186 is delivered by PR #199 (`feat/worker-runtime-budgets`), which adds
+`engine/worker_budgets.py` and wires cancellation into both one-shot workers:
+
+- `WorkerBudgets` validates portable deployment configuration strictly: max
+  worker processes, CPU budget in cores, RSS ceiling in bytes, queue
+  backpressure, and cancellation grace period. Unknown keys and bools posing
+  as integers are rejected.
+- `detect_hard_limit_capability()` reports the platform boundary: Linux
+  cgroup v2 (`cpu.max`/`memory.max`) or v1 (`cpu.cfs_quota_us`/
+  `cpu.cfs_period_us`, `memory.limit_in_bytes`), Windows Job Objects, or
+  explicit unsupported.
+- `validate_startup_budgets()` fails closed (`HardLimitsUnavailableError`)
+  when a requested hard limit cannot be enforced: an unlimited cgroup, or a
+  cgroup cap looser than the request, cannot enforce the requested ceiling.
+  Only an explicit `non_production_override` permits unenforced operation,
+  reported as `unenforced_non_production_override`; sampled RSS is never
+  accepted as a hard cap.
+- `create_hard_limited_process()` spawns worker processes under the platform
+  boundary: Linux validates the deployment cgroup before spawning; Windows
+  assigns the child to a Job Object with `JOB_OBJECT_LIMIT_PROCESS_MEMORY`
+  and a CPU-rate hard cap; wrong-platform mechanisms fail closed.
+- `WorkerAdmissionGate` bounds concurrent worker admissions; waiting
+  requests are rejected once `queue_backpressure` is reached or the bounded
+  wait (default: the cancellation grace period) expires.
+- `WorkerCancellationToken` is checked before every pacing and host-request
+  network boundary in `run_next_monitoring_cycle()` and
+  `run_next_verification_task()`. After cancellation no DNS/probe callback
+  runs; the claimed run, its staged candidate, and the claimed child task
+  stay recoverable under their lease fences instead of being recorded as
+  failed.
+- `WorkerResourceTelemetry` reports peak RSS, CPU time, queue wait, and
+  cancellation latency as measurements with `hard_limit: False`.
+
+`tests/test_worker_budgets.py` covers configuration validation, cgroup
+parsers, real platform capability detection, fail-closed validation,
+platform-boundary spawning (the Linux job validates cgroup-bounded spawning;
+the Windows job proves Job Object memory enforcement with a
+bounded-allocation kill test), off-platform fail-closed dispatch, bounded
+hard-kill termination, cancellation idempotency, no post-cancel network
+callbacks with preserved lease-fenced recoverable state, admission
+backpressure and bounded timeout, and telemetry reporting. No test is
+skipped; each CI platform executes the path it supports. Exact-head CI on
+the PR head is the merge gate.
+
+No scheduler or recurring monitoring is enabled. No RiskScorer,
+TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation
+algorithm changed. Provider-backed credentials, cross-database/fleet-wide
+rate governance (#185), and SQLite/WAL archive-recovery (#188) remain open.
