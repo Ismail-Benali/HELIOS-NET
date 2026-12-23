@@ -52,6 +52,8 @@ Configuration must validate positive finite CPU/memory limits, process count, an
 
 Platform integration tests prove a child process cannot exceed the configured hard memory/CPU policy (or prove the capability is unavailable and startup fails closed). Offline tests cover configuration, queue backpressure, cancellation, no post-cancel network callback, and lease fencing. Benchmarks record CPU time, peak RSS, queue wait, and cancellation latency.
 
+**Status (2026-12-23):** Implemented by PR #199. `engine/worker_budgets.py` provides strict budget configuration, cgroup v1/v2 and Windows Job Object capability detection, fail-closed startup validation with an explicit non-production override, hard-limited process spawning (Job Object memory/CPU-rate on Windows; validated deployment cgroup as the hard boundary on Linux), a bounded worker admission gate with queue backpressure, a one-shot cancellation token checked before every pacing and host-request network boundary in both one-shot workers, and in-process peak-RSS/CPU-time/queue-wait/cancellation-latency telemetry reported as measurements, never as a hard cap. Cancellation stops subsequent network callbacks while the claimed run, its staged candidate, and the claimed child verification task stay lease-fenced and recoverable. Platform coverage: the Linux CI job validates cgroup-bounded spawning and the Windows CI job proves Job Object memory enforcement via a bounded-allocation kill test; both platforms prove off-mechanism fail-closed dispatch. Exact-head CI is the merge gate for PR #199.
+
 ## 3. Retry, partial failure, and clock policy — Issue #187
 
 ### Retry classification
@@ -99,7 +101,7 @@ Fault-injection tests cover process termination during append/transaction, disk-
 1. **Completed:** PR #183 inline-credential rejection is merged.
 2. **Partially implemented:** PR #190 adds explicit transient classification, capped exponential backoff with jitter, durable not-before scheduling, and bounded attempt/elapsed budgets. Retries are restricted to pre-discovery failures with no staged candidate. This does not complete #187.
 3. Complete #187: wall/monotonic clock semantics, backward/forward jump policy, partial-failure classification, and crash/lease-reclaim fault tests.
-4. Implement #186 runtime CPU/RSS limits and cancellation boundaries.
+4. **Completed:** #186 runtime CPU/RSS limits and cancellation boundaries are implemented by PR #199, pending its exact-head CI merge gate.
 5. Implement #185 provider abstraction and optional fleet-wide backend.
 6. Implement #188 archive/restore and non-destructive WAL recovery procedures.
 7. Run integrated offline fault-injection and platform CI, update `docs/SESSION_HANDOFF.md` and `ROADMAP.md`, and keep recurring scheduling disabled until all release gates pass.
