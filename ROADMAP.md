@@ -51,7 +51,7 @@ business logic or bypass scope enforcement.
 
 | Priority | Work | State | Completion evidence |
 |---|---|---|---|
-| P2 | WAL durability and cryptographic review | **Transaction atomicity and cross-process serialization merged (PRs #176–#177)** | PR #172 fail-closed review, PR #173 integrity hardening, and PR #176 durable transaction markers are merged. PR #177 added a cross-platform advisory lock held from begin through commit/rollback, locks standalone append and startup replay, refreshes LSN under the lock, and adds spawn-based multi-process contention tests. Exact head `5fd7956c179f883b125793bfdb317298fb871602` passed Build Pipeline on Ubuntu and Windows, Coverage, Security (Trivy/CodeQL/Dependency Review), Lint (Python/C/Go/Rust), and Docker. Windows DACL/key provisioning, torn-tail operator recovery, and versioned standard-AEAD migration remain open production gates. |
+| P2 | WAL durability and cryptographic review | **Transaction atomicity, cross-process serialization, and key provisioning merged; archive/recovery runbooks delivered (PRs #176, #177, #179, #200)** | PR #172 fail-closed review, PR #173 integrity hardening, and PR #176 durable transaction markers are merged. PR #177 added a cross-platform advisory lock held from begin through commit/rollback, locks standalone append and startup replay, refreshes LSN under the lock, and adds spawn-based multi-process contention tests. PR #179 delivered atomic/durable key provisioning with verified Windows DACLs. PR #200 (Issue #188) delivers the monitoring archive/restore procedures and non-destructive torn-tail operator recovery with fault-injection tests. The versioned standard-AEAD migration and the independent cryptographic review remain open production gates. |
 | P2 | Resource governance | **Partially implemented — PRs #169 and #181 merged** | Shared SQLite global pending cap (500), four active child leases, one lease per worker, cross-monitor orphan retirement, and bounded dry-run-first terminal-observation retention are implemented. PR #181 merged transactional per-host request-slot reservations for DNS and HTTP probes, keyed by normalized hostname and destination IP, across workers sharing one SQLite ledger; exact-head CI passed on both Linux and Windows. PR #183 inline-credential rejection and PR #190 bounded pre-discovery transient retry scheduling are merged. PR #199 implements deployment CPU/RSS hard limits (cgroup/Job-Object capability detection, fail-closed validation, bounded admission, cancellation, and telemetry). Provider-backed credential references and expiry/rotation, cross-database/fleet-wide rate governance, clock-skew/partial-failure policy, and broader resource measurements remain open. Monitoring requests are credential-free. Recurring monitoring remains disabled. |
 
 ## P3 — Continuous asset monitoring
@@ -67,8 +67,8 @@ business logic or bypass scope enforcement.
 Parent/child lifecycle checks, explicit parent-owned request orchestration,
 source-reference lineage validation, and monitoring-to-report integration are
 implemented. PR #181 merged shared per-host request-slot reservations for DNS and
-HTTP probes across workers using the same SQLite ledger; exact-head CI passed
-on Linux and Windows. Post-merge validation also passed on master commit
+HTTP probes across workers using the same SQLite ledger; exact-head CI passed on
+Linux and Windows. Post-merge validation also passed on master commit
 `b3d0e8d`: Build Pipeline, Lint, Coverage, Security, and Docker all succeeded. Recurring network collection remains disabled until deployment
 CPU/RSS governance, provider-backed credential expiry/rotation (inline secrets are rejected and credentialed collection is disabled), complete clock-skew/partial-failure
 policy, broader failure/cancellation measurements, and operator policy review
@@ -87,8 +87,8 @@ scheduling or unrestricted discovery.
 - Initial P0 scope and contract hardening was merged in PR #31. The follow-up P0 audit and remediation is now merged in PR #68; the current P0 exit gate passed Ubuntu and Windows CI.
 - Graph analytics are available on both the Rust core and Python: the same
   directed/weighted inputs produce the same route, ranking and cut points, and
-  only the reported engine changes. The native core is an accelerator, never a
-  prerequisite.
+  only the reported engine changes. The native core is an accelerator, never
+  a prerequisite.
 - The Go scanner is a process/NDJSON component. The C core supports both a
   line-oriented JSON process interface and an in-process shared-library FFI
   path. Rust is exposed through a C ABI. These components do not share one
@@ -123,8 +123,8 @@ scheduling or unrestricted discovery.
   graph records certificate identity and a directed certificate_for edge to
   the observed host, with bounded certificate metadata and evidence provenance.
 - Repository hygiene was tightened (PR #49): private security reporting, a
-  documented threat model, issue templates, a 60-second local quickstart, and
-  a ruff pre-commit hook aligned with the CI version.
+  documented threat model, issue templates, a 60-second local quickstart, and a
+  ruff pre-commit hook aligned with the CI version.
 - The capability contract is authoritative: `core/accel.py` derives each
   backend's advertised capabilities from `core/native_contract.py`, every
   capability names a tested entrypoint, `helios doctor` prints the matrix, and
@@ -158,7 +158,7 @@ this document that refer to the child queue as proposed or awaiting PR review.
 PR #157 is merged. The queue is durable infrastructure, not an end-to-end
 verification system.
 
-PR #159 subsequently closed the parent lifecycle race at child claim,
+PR #159 subsequently closed the parent/child lifecycle race at child claim,
 active-operation assertion, and completion; PR #163 extends this fence to the
 parent candidate's committed state and adds the one-shot child executor. The
 remaining gate is explicit parent-owned request orchestration and aggregation.
@@ -169,7 +169,6 @@ The roadmap and persistent handoff are the companion status documents. No
 algorithm changes are authorized by this documentation update.
 
 
-
 ## Current implementation checkpoint — 2026-12-16
 
 - PR #158 synchronized the persistent handoff, monitoring contracts and roadmap.
@@ -178,16 +177,13 @@ algorithm changes are authorized by this documentation update.
   renew either lease.
 - PR #160 enforces the existing 16-byte minimum for WAL environment keys. The
   independent WAL cryptographic review and any AEAD migration remain open.
-- PR #161 is merged; the standard asset runner uses the typed cancellable
+- PR #161 is merged; the standard `asset_runner` now uses the typed cancellable
   A/AAAA resolver, preserves partial-family status, and supports internal DNS
   resolver injection.
 - PR #163 is merged as `f87e8c07831206fa8502f75414723b869b99779b`.
-  Its one-shot executor validates the immutable parent candidate and both
+  Its one-shot executor loads the immutable staged parent candidate and both
   leases, stores immutable provenance-bearing observations, and leaves all
   outcomes UNRESOLVED.
-- PR #165 merged parent-owned explicit request orchestration and unresolved
-  summary. Next: validate source-reference lineage against originating evidence,
-  broaden end-to-end/report scenarios, and implement global resource governance.
 - No RiskScorer, TemporalAssetGraph, anomaly, ranking, or evidence-correlation
   algorithm changes are part of these increments. Recurring scheduling remains
   disabled.
@@ -198,8 +194,8 @@ algorithm changes are authorized by this documentation update.
 
 - PR #161 merged as `9abf1f1e90be6216d320e3bc499c8c99d5002721`; the
   standard `asset_runner` now uses the typed dual-stack resolver.
-- PR #163 merged as `f87e8c07831206fa8502f75414723b869b99779b`. Its
-  one-shot executor loads the immutable staged parent candidate under the child
+- PR #163 merged as `f87e8c07831206fa8502f75414723b869b99779b`. Its one-shot
+  executor loads the immutable staged parent candidate under the child
   lease, enforces both lease boundaries and the parent candidate's uncommitted
   state, persists append-only provenance-bearing observations with digest
   checks, and never marks an observation confirmed or contradicted.
@@ -227,6 +223,7 @@ algorithm changes are authorized by this documentation update.
   independent WAL cryptographic review remain open. Recurring scheduling stays
   disabled; no scoring, graph, anomaly, ranking, or correlation algorithms
   changed.
+
 ## Resource governance checkpoint — 2026-12-16
 
 - PR #165 integrated explicit parent-owned verification requests and summaries. Parent commits remain blocked while child tasks are queued/running; complete and partial observations remain UNRESOLVED pending a future approved adjudication policy.
@@ -255,7 +252,7 @@ platform-specific steps were skipped, not passed.
 Still open: deployment CPU/RSS limits, per-host request-rate budgets,
 credential lifecycle, broader
 end-to-end/report/reference-dataset scenarios, and independent WAL
-cryptographic review. Recurring scheduling remains disabled. No protected
+cryptographic review. Recurring monitoring remains disabled. No protected
 scoring, graph, anomaly, ranking, or evidence-correlation algorithms changed.
 
 
@@ -288,13 +285,13 @@ disabled; protected analysis algorithms remain unchanged.
 
 Merged as `7903ebee83e737dfff83b42caf302b1ace453598`. Exact PR head
 `f2aa6a255170a90773fa9ba45d92062cd8b573b0` passed Build Pipeline
-(Linux/Windows), Coverage (1,450 tests), Lint, Security, and Docker.
+(Linux/Windows), Coverage, Security, and Docker.
 
 The monitoring integration test now exercises baseline → parent collection
 → child verification → unresolved parent summary → offline campaign risk
 report. It asserts service-state flapping, evidence correlation, anomaly-linked
-risk rationale, and serialization while preserving the child's
-`UNRESOLVED` state. Test-only change; no production algorithms changed.
+risk rationale, and serialization while preserving the child's `UNRESOLVED`
+state. Test-only change; no production algorithms changed.
 
 Remaining: broader reference-dataset/failure-recovery scenarios, deployment
 CPU/RSS and request-rate budgets, credential lifecycle, and independent WAL
@@ -329,7 +326,7 @@ remains disabled, and protected analysis algorithms remain unchanged.
 Issues #138 (SQLite persistence profiling) and #145 (complete-snapshot
 reconciliation profiling) are closed as completed. SQLite work was delivered
 through merged PRs #139, #140, #142, #143, and #144. Temporal reconciliation
-optimization was delivered through merged PR #147; its exact head passed the
+optimization was delivered through PR #147; its exact head passed the
 full seven-workflow validation, including the dedicated profile. The 500-cycle
 growing-workload reconciliation time fell 79.7%; the stable-workload overhead
 remains documented. Do not pursue further persistence or graph optimization
@@ -349,10 +346,10 @@ Issue #178 and PR #179 are complete. PR #179 was merged to
 all five post-merge workflows passed, including Linux and Windows build/test
 jobs and the native Windows DACL integration test. The implementation
 serializes key resolution under the WAL process lock, creates keys exclusively,
-verifies POSIX mode/ownership or a protected Windows owner+SYSTEM DACL, handles
-short writes, fsyncs the key and POSIX parent directory where supported, and
-fails closed on permission or durability errors. Malformed keys are atomically
-replaced only when the WAL is empty; non-empty WALs fail closed.
+verifies POSIX mode/ownership or a protected Windows owner+SYSTEM DACL,
+handles short writes, fsyncs the key and POSIX parent directory where
+supported, and fails closed on permission or durability errors. Malformed keys
+are atomically replaced only when the WAL is empty; non-empty WALs fail closed.
 `docs/WAL-KEY-SECURITY.md` documents the threat model and recovery policy.
 
 The WAL on-disk format and encryption bytes are unchanged. Remaining WAL gates
@@ -391,7 +388,7 @@ The operator-approved order for the next phase (closing engineering risks):
 2. P1 — Resource Governance: close #186 with OS-level CPU/RSS limits and cancellation.
 3. P2 — Storage Recovery: close #188 with SQLite archive/restore and non-destructive WAL recovery, including interruption tests.
 4. P3 — Distributed Governance: study and close #185 without weakening delegation boundaries and without silent fallback to a local limiter.
-5. P4 — End-to-End Reliability: complete the monitoring, recovery, and conflicting-evidence scenarios and evaluate them on a reference dataset.
+5. P4 — End-to-end Reliability: complete the monitoring, recovery, and conflicting-evidence scenarios and evaluate them on a reference dataset.
 
 Recurring monitoring remains disabled throughout; protected analysis algorithms
 remain unchanged; the independent WAL cryptographic review and the versioned
@@ -452,3 +449,51 @@ No scheduler or recurring monitoring is enabled. No RiskScorer,
 TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation
 algorithm changed. Provider-backed credentials, cross-database/fleet-wide
 rate governance (#185), and SQLite/WAL archive-recovery (#188) remain open.
+
+
+## Monitoring archive and WAL recovery — 2026-12-24 (Issue #188, PR #200)
+
+Issue #188 is delivered by PR #200 (`feat/monitoring-archive-recovery`),
+which adds `engine/monitoring_archive.py`, `core/wal_recovery.py`, the
+runbook `docs/OPERATIONS-ARCHIVE-RECOVERY.md`, and the fault-injection
+suites `tests/test_monitoring_archive.py` and `tests/test_wal_recovery.py`:
+
+- Ledger archival is quiesce-gated and uses SQLite's online backup API
+  exclusively; the main database file is never copied ad hoc.
+  `check_quiesce()`/`wait_for_quiesce()` report active lease and queued/
+  running run blockers with a bounded, injectable-clock wait that fails
+  closed on timeout; expired leases count as drained.
+- `archive_ledger()` composes the quiesce gate, backup-API snapshot, and
+  verification (integrity_check, foreign_key_check, schema version, per-table
+  row counts, checkpoint continuity against the source) into one operator
+  procedure. A failed copy is removed; existing destinations are refused.
+- `restore_archive()` restores into a new isolated directory and is verified
+  against the backup (row counts and checkpoints must match exactly) before
+  the restore is reported; existing targets are refused.
+- No deletion, pruning, or rewriting of ledger history exists in the module;
+  retention stays an operator decision documented in the runbook.
+- `diagnose_wal()` walks a damaged encrypted WAL read-only and classifies torn
+  frame headers, invalid frame lengths, torn payloads, authentication
+  failures, invalid payloads, transaction-envelope violations, and incomplete
+  transaction tails; it reports the durable committed prefix offset and a
+  source digest, and never modifies the source log, its key file, or its lock
+  file, and never mints keys.
+- `recover_wal_copy()` is the separate operator-approved action
+  (`operator_approval=True` required): it writes a recovered copy containing
+  only the durable committed prefix, copies an existing key file verbatim
+  (never regenerating key material), verifies the copy replays exactly the
+  diagnosed committed records, and records the discarded byte range and
+  reason in a sidecar report. The source is never truncated, rewritten, or
+  re-keyed; failed copies are cleaned up.
+- Fault-injection coverage (no skips, platform-neutral): process kill
+  mid-transaction and mid-write (spawn children, `os._exit`), interrupted
+  commit markers, power-loss truncation, torn payloads, tampered ciphertext,
+  disk-full cleanup, backup during uncommitted writes, hot-journal rollback
+  after a killed writer, reference row-loss and checkpoint-regression
+  detection, and overwrite refusal at every destination.
+
+The WAL on-disk format and cryptographic construction are unchanged; the
+versioned standard-AEAD migration and the independent cryptographic review
+remain separate gates. Exact-head CI on the PR head is the merge gate. No
+scheduler or recurring monitoring is enabled, and no protected analysis
+algorithm changed.
