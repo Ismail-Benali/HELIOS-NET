@@ -445,7 +445,8 @@ skipped; each CI platform executes the path it supports. The Linux branch
 of the platform-boundary test uses a synthetic cgroup capability at least
 as tight as the request; a looser platform cap cannot enforce the
 requested ceiling and fails closed. Exact-head CI on the PR head is the
-merge gate.
+merge gate. The new test module's import grouping follows the repository's
+isort first-party layout.
 
 No scheduler or recurring monitoring is enabled. No RiskScorer,
 TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation
