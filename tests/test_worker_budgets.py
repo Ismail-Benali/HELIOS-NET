@@ -14,14 +14,14 @@ import threading
 import time
 
 import pytest
+
 from core.scope import ScopeEnforcer
 from engine.graph.model import Evidence, TypedAssetGraph
 from engine.monitoring import build_snapshot
 from engine.monitoring_runs import MonitoringRunQueue
 from engine.monitoring_store import MonitoringStore
-from engine.verification_queue import VerificationQueue
-
 from engine.monitoring_worker import run_next_monitoring_cycle
+from engine.verification_queue import VerificationQueue
 from engine.worker_budgets import (
     HardLimitCapability,
     HardLimitsUnavailableError,
