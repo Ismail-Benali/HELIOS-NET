@@ -19,8 +19,9 @@ from engine.graph.model import Evidence, TypedAssetGraph
 from engine.monitoring import build_snapshot
 from engine.monitoring_runs import MonitoringRunQueue
 from engine.monitoring_store import MonitoringStore
-from engine.monitoring_worker import run_next_monitoring_cycle
 from engine.verification_queue import VerificationQueue
+
+from engine.monitoring_worker import run_next_monitoring_cycle
 from engine.worker_budgets import (
     HardLimitCapability,
     HardLimitsUnavailableError,
@@ -262,11 +263,13 @@ def test_create_hard_limited_process_fails_closed_off_mechanism_platform():
                 [sys.executable, "-c", "pass"], budgets, capability=_WINDOWS_CAPABILITY
             )
     elif sys.platform == "win32":
+        # The cgroup fixture must validate against the request so the failure
+        # reaches the mechanism dispatch guard, not startup validation.
         with pytest.raises(HardLimitsUnavailableError, match="Linux deployments"):
             create_hard_limited_process(
                 [sys.executable, "-c", "pass"],
                 budgets,
-                capability=_cgroup_capability(2.0, 8 << 30),
+                capability=_cgroup_capability(0.5, 32 * 1024 * 1024),
             )
     with pytest.raises(HardLimitsUnavailableError):
         create_hard_limited_process(
