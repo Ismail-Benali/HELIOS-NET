@@ -113,6 +113,42 @@ def test_redis_requires_operator_initialized_namespace_and_expected_epoch():
         wrong_epoch.reserve(make_reservation_id("wrong-epoch-request"), "app.example.test", budget)
 
 
+def test_redis_process_identity_change_requires_explicit_reconciliation():
+    namespace = f"identity-{uuid.uuid4().hex[:16]}"
+    provider, epoch = _new_provider(namespace)
+
+    class ChangedIdentityClient:
+        def __init__(self, client: object) -> None:
+            self.client = client
+
+        def info(self, section: str) -> dict[str, str]:
+            return {"run_id": "simulated-new-redis-process-id"}
+
+        def get(self, key: str) -> object:
+            return self.client.get(key)
+
+        def set(self, key: str, value: str, *, nx: bool = False) -> object:
+            return self.client.set(key, value, nx=nx)
+
+        def eval(self, script: str, numkeys: int, *args: object) -> object:
+            return self.client.eval(script, numkeys, *args)
+
+    changed = RedisRequestGovernance(
+        ChangedIdentityClient(provider._client),
+        namespace=namespace,
+        coordinator_epoch=epoch,
+    )
+    budget = RequestBudget(namespace=namespace)
+    with pytest.raises(RequestGovernanceStateError):
+        changed.reserve(make_reservation_id("pre-reconcile-identity"), "app.example.test", budget)
+    with pytest.raises(ValueError, match="operator_approval"):
+        changed.reconcile_namespace()
+    assert changed.reconcile_namespace(operator_approval=True) is True
+    assert changed.reserve(
+        make_reservation_id("post-reconcile-identity"), "app.example.test", budget
+    ).backend == "redis-single-primary"
+
+
 def test_two_processes_with_distinct_sqlite_ledgers_share_atomic_global_and_host_budget(tmp_path):
     assert REDIS_URL is not None
     namespace = f"fleet-{uuid.uuid4().hex[:16]}"
