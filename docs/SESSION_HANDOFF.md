@@ -201,3 +201,15 @@ Closed-unmerged records preserved: #146 (superseded by #147), #154 (duplicate sn
 - The pre-synchronization PR #204 head `901373c3b39b50fd901d01f1af5629b396df15a7` had all eight workflow runs green, including Linux/Windows Build Pipeline, Coverage, Lint, Security, Docker, SQLite Persistence Baseline, alert-index benchmark, and dedicated Redis governance integration. Those results predate this synchronization; all required workflows must be green again on the new exact head before merge.
 - PR #204 remains the candidate integration for Issue #185. Issue #185 must remain open until the PR is merged. PR #205's WAL-only change is superseded by the WAL fix already merged through #201. PR #203's handoff condensation is incorporated here; if #204 merges, #203 should be closed as superseded. PR #202 remains a design-only draft.
 - No recurring scheduler or autonomous collection is enabled. No scope expansion, credential bypass, RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithm changes were made. Exact-head CI remains the merge gate.
+
+
+## 12. WAL v4 cryptographic work — checkpoint 2026-12-24
+
+- Verified live `master` tip: `bad68e82df8ae14cbc13952db37816d90b5653fb` (the earlier section 3 snapshot claiming a different master SHA and Issue #185 open is stale; refresh it during the next handoff cleanup).
+- Created Issue #206: WAL v4 standard AEAD design, compatibility, migration, and independent review.
+- Proposal branch: `security/wal-v4-aead-design`; design commit: `cb8470bae4781cd2b8dc1d22d292548db6a93ddb`.
+- Added `docs/WAL-V4-AEAD-DESIGN.md`: threat model, proposed library/AEAD selection criteria, key lifecycle, unresolved nonce gate, required verification, migration, release gates, and cryptographic change-control policy.
+- No source code, WAL bytes, v1/v2/v3 readers, or existing cipher implementation was changed.
+- Candidate direction is a maintained `cryptography` AEAD API (AES-256-GCM initial candidate); this is not yet approved. Nonce construction and crash/restart uniqueness remain explicit design gates.
+- Do not implement the v4 codec or alter v1/v2/v3 cryptographic code until the algorithm/KDF/nonce/key-lifecycle ADR is reviewed and approved. Do not claim cryptographic assurance from CI alone.
+- Important: section 3 above is stale regarding the current master SHA and Issue #185. Reconcile the whole status section against live GitHub before relying on it.
