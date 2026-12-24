@@ -38,6 +38,7 @@ jobs:
     services:
       redis:
         image: redis:7.4-alpine
+        command: redis-server --appendonly yes --appendfsync always
         ports:
           - 6379:6379
         options: >-
