@@ -20,10 +20,9 @@ def _no_wal_environment_key(monkeypatch):
 
 
 def _commit(wal_path: Path, op: str, data: dict | None = None) -> None:
+    """Write one standalone committed record (a single durable frame)."""
     wal = TransactionalWAL(wal_path)
-    wal.begin()
     wal.append(op, data or {"n": 1})
-    wal.commit()
 
 
 def _commit_transaction(wal_path: Path, ops: list) -> None:
@@ -235,8 +234,8 @@ def test_recover_wal_copy_discards_torn_tail_and_writes_sidecar_report(tmp_path)
     wal_path = tmp_path / "torn-tail.wal"
     _commit(wal_path, "FIRST", {"v": 1})
     _commit(wal_path, "SECOND", {"v": 2})
-    source_before = wal_path.read_bytes()
     _append_bytes(wal_path, struct.pack("!I", 64) + b"torn-partial-frame")
+    source_before = wal_path.read_bytes()
 
     result = recover_wal_copy(
         wal_path, tmp_path / "recovered.wal", operator_approval=True
@@ -330,9 +329,7 @@ def test_disk_full_during_recovery_cleans_up_partial_copy(tmp_path, monkeypatch)
 
     monkeypatch.setattr(wal_recovery, "_fsync_file", fail_fsync)
     with pytest.raises(WALRecoveryError, match="simulated disk full"):
-        recover_wal_copy(
-            wal_path, tmp_path / "recovered.wal", operator_approval=True
-        )
+        recover_wal_copy(wal_path, tmp_path / "recovered.wal", operator_approval=True)
 
     assert not (tmp_path / "recovered.wal").exists()
     assert not (tmp_path / "recovered.wal.key").exists()
@@ -405,4 +402,118 @@ def test_power_loss_truncation_discards_and_records_the_last_record(tmp_path):
     assert ops == ["FIRST"]
     sidecar = json.loads(Path(result["sidecar_report"]).read_text(encoding="utf-8"))
     assert sidecar["discarded"]["reason"] == "truncated WAL record payload"
-    assert sidecar["discarded"]["length"] == 1
+    assert sidecar["discarded"]["length"] == result["discarded_bytes"]
+    assert sidecar["source_reverified"] is True
+    assert sidecar["source_modified"] is False
+
+
+def test_recovery_refuses_pre_existing_artifacts_and_never_deletes_them(tmp_path):
+    wal_path = tmp_path / "ownership.wal"
+    _commit(wal_path, "STABLE")
+    source_before = wal_path.read_bytes()
+
+    key_sentinel = tmp_path / "rec.wal.key"
+    key_sentinel.write_bytes(b"stale-key-material")
+    with pytest.raises(
+        WALRecoveryError, match="refusing to overwrite existing artifact"
+    ):
+        recover_wal_copy(wal_path, tmp_path / "rec.wal", operator_approval=True)
+    assert key_sentinel.read_bytes() == b"stale-key-material"
+    assert not (tmp_path / "rec.wal").exists()
+
+    key_sentinel.unlink()
+    lock_sentinel = tmp_path / "rec.wal.lock"
+    lock_sentinel.write_bytes(b"stale-lock")
+    with pytest.raises(
+        WALRecoveryError, match="refusing to overwrite existing artifact"
+    ):
+        recover_wal_copy(wal_path, tmp_path / "rec.wal", operator_approval=True)
+    assert lock_sentinel.read_bytes() == b"stale-lock"
+    assert not (tmp_path / "rec.wal").exists()
+
+    lock_sentinel.unlink()
+    sidecar_sentinel = tmp_path / "rec.wal.recovery.json"
+    sidecar_sentinel.write_text('{"stale": true}', encoding="utf-8")
+    with pytest.raises(
+        WALRecoveryError, match="refusing to overwrite existing artifact"
+    ):
+        recover_wal_copy(wal_path, tmp_path / "rec.wal", operator_approval=True)
+    assert sidecar_sentinel.read_text(encoding="utf-8") == '{"stale": true}'
+    assert not (tmp_path / "rec.wal").exists()
+    assert wal_path.read_bytes() == source_before
+
+
+def test_failed_sidecar_write_cleans_up_all_created_artifacts(tmp_path, monkeypatch):
+    import core.wal_recovery as wal_recovery
+
+    wal_path = tmp_path / "sidecar-fail.wal"
+    _commit(wal_path, "FIRST", {"v": 1})
+    _commit(wal_path, "SECOND", {"v": 2})
+    dest = tmp_path / "rec.wal"
+
+    def failing_dump(*args, **kwargs):
+        raise OSError("simulated disk full while writing the sidecar report")
+
+    monkeypatch.setattr(wal_recovery.json, "dump", failing_dump)
+
+    with pytest.raises(WALRecoveryError, match="recovery copy failed"):
+        recover_wal_copy(wal_path, dest, operator_approval=True)
+
+    # Every artifact on disk was created by this run and must be removed.
+    assert not dest.exists()
+    assert not dest.with_name(dest.name + ".key").exists()
+    assert not dest.with_name(dest.name + ".lock").exists()
+    assert not dest.with_name(dest.name + ".recovery.json").exists()
+
+
+def test_recovery_verifies_record_content_not_just_count(tmp_path, monkeypatch):
+    import core.wal_recovery as wal_recovery
+
+    wal_path = tmp_path / "content-verify.wal"
+    _commit(wal_path, "FIRST", {"v": 1})
+    _commit(wal_path, "SECOND", {"v": 2})
+
+    real_wal_class = wal_recovery.TransactionalWAL
+
+    class LyingReplay(real_wal_class):
+        def replay(self):
+            records = super().replay()
+            if len(records) == 2 and records[1].get("op") == "SECOND":
+                tampered = [dict(records[0]), dict(records[1])]
+                tampered[1]["data"] = {"v": 999}  # same count, different content
+                return tampered
+            return records
+
+    monkeypatch.setattr(wal_recovery, "TransactionalWAL", LyingReplay)
+    with pytest.raises(WALRecoveryError, match="does not replay the diagnosed"):
+        recover_wal_copy(wal_path, tmp_path / "rec.wal", operator_approval=True)
+
+    assert not (tmp_path / "rec.wal").exists()
+    assert not (tmp_path / "rec.wal.key").exists()
+    assert not (tmp_path / "rec.wal.recovery.json").exists()
+
+
+def test_recovery_detects_source_modified_during_copy(tmp_path, monkeypatch):
+    import core.wal_recovery as wal_recovery
+
+    wal_path = tmp_path / "concurrent.wal"
+    _commit(wal_path, "FIRST")
+    source_before = wal_path.read_bytes()
+    real_fsync = wal_recovery._fsync_file
+
+    def concurrent_writer(handle):
+        real_fsync(handle)
+        if handle.name == str(tmp_path / "rec.wal"):
+            # Another writer appends a torn frame while the copy is in flight.
+            with wal_path.open("ab") as writer:
+                writer.write(b"\x00\x00")
+
+    monkeypatch.setattr(wal_recovery, "_fsync_file", concurrent_writer)
+    with pytest.raises(WALRecoveryError, match="source WAL changed during recovery"):
+        recover_wal_copy(wal_path, tmp_path / "rec.wal", operator_approval=True)
+
+    assert not (tmp_path / "rec.wal").exists()
+    assert not (tmp_path / "rec.wal.key").exists()
+    # The concurrent writer's bytes stay on the source; recovery never
+    # modified it.
+    assert wal_path.read_bytes() == source_before + b"\x00\x00"
