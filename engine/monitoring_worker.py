@@ -19,17 +19,17 @@ import engine.monitoring_runs as monitoring_runs
 import engine.monitoring_store as monitoring_store
 import engine.verification_queue as verification_queue
 import engine.verification_worker as verification_worker
-from engine.monitoring_retry import TransientMonitoringError, retry_delay_seconds
-from modules.discovery.assets import CollectionDeadlineExceeded
 from engine.dns_resolution import DNSResolution
-from engine.verification_lineage import validate_source_observation_ids
+from engine.monitoring_retry import TransientMonitoringError, retry_delay_seconds
 from engine.request_governance import (
     RequestBudget,
     RequestGovernanceBackend,
     SQLiteRequestGovernance,
     make_reservation_id,
 )
+from engine.verification_lineage import validate_source_observation_ids
 from engine.worker_budgets import WorkerCancelledError, WorkerCancellationToken
+from modules.discovery.assets import CollectionDeadlineExceeded
 
 
 Collector = Callable[..., dict[str, Any]]
