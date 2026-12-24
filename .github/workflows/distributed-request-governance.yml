@@ -1,0 +1,67 @@
+name: Distributed Request Governance
+
+on:
+  pull_request:
+    paths:
+      - "engine/request_governance.py"
+      - "engine/monitoring_store.py"
+      - "engine/monitoring_worker.py"
+      - "engine/verification_worker.py"
+      - "tests/test_request_governance.py"
+      - "tests/test_distributed_request_governance.py"
+      - "pyproject.toml"
+      - ".github/workflows/distributed-request-governance.yml"
+  push:
+    branches: [master]
+    paths:
+      - "engine/request_governance.py"
+      - "engine/monitoring_store.py"
+      - "engine/monitoring_worker.py"
+      - "engine/verification_worker.py"
+      - "tests/test_request_governance.py"
+      - "tests/test_distributed_request_governance.py"
+      - "pyproject.toml"
+      - ".github/workflows/distributed-request-governance.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: distributed-request-governance-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  redis-contract:
+    name: Redis atomic reservation contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      HELIOS_REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install test and optional distributed dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          python -m pip install -e ".[distributed]"
+      - name: Run SQLite and Redis request-governance contracts
+        run: |
+          python -m pytest -q \
+            tests/test_request_governance.py \
+            tests/test_monitoring_host_rate_limit.py \
+            tests/test_distributed_request_governance.py
