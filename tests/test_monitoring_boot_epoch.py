@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import sqlite3
 
 import pytest
@@ -306,6 +307,22 @@ def test_lease_operations_fail_closed_on_foreign_boot_epoch_rows(tmp_path):
             lease_token=lease["lease_token"],
             now_epoch=1767225602,
             candidate_digest=_candidate_digest(_candidate()),
+        )
+
+
+def test_wall_clock_sub_ulp_rounding_is_not_a_clock_rollback(tmp_path):
+    store = MonitoringStore(tmp_path / "strict")
+    watermark = 1767225608.0310001
+    rounded_down = math.nextafter(watermark, -math.inf)
+
+    assert rounded_down < watermark
+    assert store._accepted_wall_now(rounded_down, watermark) == watermark
+
+    # A real rollback beyond the representational quantum still fails closed
+    # when the configured policy tolerance is zero.
+    with pytest.raises(ValueError, match="clock moved backwards"):
+        store._accepted_wall_now(
+            watermark - (10 * math.ulp(watermark)), watermark
         )
 
 
