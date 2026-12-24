@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import pytest
 
-pytest.importorskip("cryptography")
-
 from core.crypto.wal_v4_aead import (
     WalV4AEAD,
     WalV4AuthenticationError,
