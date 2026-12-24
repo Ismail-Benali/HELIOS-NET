@@ -122,7 +122,7 @@ Expected output (abbreviated):
   "verification": {
     "verified": true,
     "integrity_check": "ok",
-    "schema_version": 7,
+    "schema_version": 8,
     "journal_mode": "delete",
     "row_counts": { "...": "..." },
     "checkpoints": { "lab-monitor-01": 2 },
