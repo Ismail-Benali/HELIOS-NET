@@ -167,7 +167,7 @@ Cross-check with the sqlite3 CLI if desired:
 sqlite3 state/archive/monitoring-2026-12-24.sqlite3 "PRAGMA integrity_check;"
 # expected: ok
 sqlite3 state/archive/monitoring-2026-12-24.sqlite3 "PRAGMA user_version;"
-# expected: 7
+# expected: 8
 ```
 
 **Stop conditions:** `ArchiveVerificationError` names every failed check
