@@ -321,24 +321,82 @@ class RedisRequestGovernance:
     def _key(self, suffix: str) -> str:
         return f"helios:request-governance:{{{self._tag}}}:{suffix}"
 
+    def _current_marker(self) -> str:
+        try:
+            info = self._client.info("server")
+            run_id = info.get("run_id")
+        except Exception as exc:
+            raise RequestGovernanceUnavailable(
+                "could not read Redis coordinator identity"
+            ) from exc
+        if not isinstance(run_id, str) or not run_id:
+            raise RequestGovernanceStateError(
+                "Redis server did not expose a stable run_id"
+            )
+        return f"{self.coordinator_epoch}|{run_id}"
+
     def initialize_namespace(self) -> bool:
         """Explicitly bootstrap an empty namespace; never called by reserve()."""
+        marker = self._current_marker()
         try:
-            created = self._client.set(
-                self._key("state"), self.coordinator_epoch, nx=True
-            )
+            created = self._client.set(self._key("state"), marker, nx=True)
             if created:
                 return True
             current = self._client.get(self._key("state"))
+        except RequestGovernanceError:
+            raise
         except Exception as exc:
             raise RequestGovernanceUnavailable(
                 "could not initialize Redis governance namespace"
             ) from exc
-        if current != self.coordinator_epoch:
+        if current != marker:
             raise RequestGovernanceStateError(
-                "Redis governance namespace has a different or uncertain epoch"
+                "Redis namespace is already initialized under another coordinator identity"
             )
         return False
+
+    def reconcile_namespace(self, *, operator_approval: bool = False) -> bool:
+        """Acknowledge a Redis restart only after an operator verifies state continuity.
+
+        This preserves all reservation keys and changes only the coordinator
+        process-identity marker. It refuses missing or clock-uncertain state.
+        """
+        if operator_approval is not True:
+            raise RequestGovernanceConfigurationError(
+                "operator_approval=True is required for coordinator reconciliation"
+            )
+        marker = self._current_marker()
+        try:
+            current = self._client.get(self._key("state"))
+            if not isinstance(current, str) or current.startswith("uncertain:"):
+                raise RequestGovernanceStateError(
+                    "missing or clock-uncertain Redis state requires manual recovery"
+                )
+            if not current.startswith(f"{self.coordinator_epoch}|"):
+                raise RequestGovernanceStateError(
+                    "operator epoch does not match the persisted Redis namespace"
+                )
+            if current == marker:
+                return False
+            changed = self._client.eval(
+                "if redis.call('GET', KEYS[1]) == ARGV[1] then "
+                "redis.call('SET', KEYS[1], ARGV[2]); return 1 else return 0 end",
+                1,
+                self._key("state"),
+                current,
+                marker,
+            )
+        except RequestGovernanceError:
+            raise
+        except Exception as exc:
+            raise RequestGovernanceUnavailable(
+                "could not reconcile Redis coordinator identity"
+            ) from exc
+        if int(changed) != 1:
+            raise RequestGovernanceStateError(
+                "Redis namespace changed during operator reconciliation"
+            )
+        return True
 
     def reserve(
         self,
@@ -356,6 +414,7 @@ class RedisRequestGovernance:
             )
         host_key = normalize_host_key(host)
         fingerprint = _fingerprint(host_key, budget)
+        coordinator_marker = self._current_marker()
         host_hash = hashlib.sha256(host_key.encode("utf-8")).hexdigest()
         keys = [
             self._key("state"),
@@ -365,7 +424,7 @@ class RedisRequestGovernance:
             self._key(f"reservation:{hashlib.sha256(identifier.encode()).hexdigest()}"),
         ]
         args = [
-            self.coordinator_epoch,
+            coordinator_marker,
             fingerprint,
             str(round(float(budget.global_min_interval_seconds) * 1000)),
             str(round(float(budget.host_min_interval_seconds) * 1000)),
