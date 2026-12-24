@@ -6,6 +6,7 @@ schedule, loops over pending work, or starts recurring collection.
 
 from __future__ import annotations  # noqa: I001
 
+import hashlib
 import math
 from collections.abc import Callable
 from time import monotonic, sleep
@@ -18,11 +19,17 @@ import engine.monitoring_runs as monitoring_runs
 import engine.monitoring_store as monitoring_store
 import engine.verification_queue as verification_queue
 import engine.verification_worker as verification_worker
-from engine.monitoring_retry import TransientMonitoringError, retry_delay_seconds
-from modules.discovery.assets import CollectionDeadlineExceeded
 from engine.dns_resolution import DNSResolution
+from engine.monitoring_retry import TransientMonitoringError, retry_delay_seconds
+from engine.request_governance import (
+    RequestBudget,
+    RequestGovernanceBackend,
+    SQLiteRequestGovernance,
+    make_reservation_id,
+)
 from engine.verification_lineage import validate_source_observation_ids
 from engine.worker_budgets import WorkerCancelledError, WorkerCancellationToken
+from modules.discovery.assets import CollectionDeadlineExceeded
 
 
 Collector = Callable[..., dict[str, Any]]
@@ -47,6 +54,8 @@ def run_next_monitoring_cycle(
     verification_probe: Callable[..., dict[str, Any]] | None = None,
     boot_id: str | None = None,
     cancellation: WorkerCancellationToken | None = None,
+    request_governance: RequestGovernanceBackend | None = None,
+    request_budget: RequestBudget | None = None,
 ) -> dict[str, Any] | None:
     """Claim and execute no more than one explicitly queued monitoring run.
 
@@ -86,6 +95,29 @@ def run_next_monitoring_cycle(
         or not math.isfinite(now_epoch)
     ):
         raise ValueError("now_epoch must be a finite Unix timestamp")
+    if (
+        request_governance is not None
+        and collector is not monitoring_collector.collect_authorized_assets
+    ):
+        raise ValueError(
+            "distributed request governance requires the standard scope-bound collector"
+        )
+    if (request_governance is None) != (request_budget is None):
+        raise ValueError(
+            "request_governance and request_budget must be supplied together"
+        )
+    if request_governance is None:
+        request_governance = SQLiteRequestGovernance(queue.store)
+        request_budget = RequestBudget(
+            namespace=f"local-{hashlib.sha256(str(monitoring_id).encode()).hexdigest()[:16]}",
+            global_min_interval_seconds=0.0,
+            host_min_interval_seconds=0.1,
+        )
+    if not callable(getattr(request_governance, "reserve", None)) or not isinstance(
+        request_budget, RequestBudget
+    ):
+        raise TypeError("request governance requires a backend and RequestBudget")
+    reservation_counts: dict[str, int] = {}
 
     if boot_id is not None:
         queue.store.register_boot_epoch(boot_id, now_epoch=now_epoch)
@@ -109,22 +141,33 @@ def run_next_monitoring_cycle(
             lease_token,
             now_epoch=current_epoch(),
         )
-        delay = queue.store.reserve_host_request_slot(
-            host,
-            now_monotonic=clock(),
-            min_interval_seconds=0.1,
+        ordinal = reservation_counts.get(host, 0)
+        reservation_counts[host] = ordinal + 1
+        reservation_id = make_reservation_id(
+            "monitoring", monitoring_id, run_id, "resolver", host, ordinal
         )
+        if request_governance is None or request_budget is None:
+            raise RuntimeError("request governance was not configured")
+        reservation = request_governance.reserve(
+            reservation_id,
+            host,
+            request_budget,
+            now_monotonic=clock(),
+        )
+        delay = reservation.wait_seconds
         remaining = deadline - clock()
         if delay >= remaining:
             raise CollectionDeadlineExceeded(
-                "global host request budget exceeds collection deadline"
+                "request governance reservation exceeds collection deadline"
             )
         if delay > 0:
             sleep(delay)
         if clock() >= deadline:
             raise CollectionDeadlineExceeded(
-                "collection deadline exceeded while waiting for host request slot"
+                "collection deadline exceeded while waiting for request reservation"
             )
+        if cancellation is not None:
+            cancellation.raise_if_cancelled()
         queue.assert_lease(
             monitoring_id,
             owner_id,

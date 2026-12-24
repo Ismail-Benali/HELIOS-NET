@@ -29,7 +29,7 @@ from engine.monitoring import (
 )
 
 _ALERT_ID_RE = re.compile(r"alert:[0-9a-f]{24}", re.ASCII)
-_DB_SCHEMA_VERSION = 6
+_DB_SCHEMA_VERSION = 8
 _DEFAULT_MAX_DB_BYTES = 256 * 1024 * 1024
 _MAX_EVENTS_PER_CYCLE = 5000
 _INLINE_CREDENTIAL_FIELDS = {
@@ -287,7 +287,7 @@ class MonitoringStore:
     def _initialize(self) -> None:
         with self._session() as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1, 2, 3, 4, 5, _DB_SCHEMA_VERSION):
+            if version not in (0, 1, 2, 3, 4, 5, 6, 7, _DB_SCHEMA_VERSION):
                 raise RuntimeError(
                     f"unsupported monitoring database schema version: {version}"
                 )
@@ -371,6 +371,19 @@ class MonitoringStore:
                         singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
                         last_now REAL NOT NULL
                     );
+                    CREATE TABLE IF NOT EXISTS request_reservations (
+                        reservation_id TEXT PRIMARY KEY,
+                        request_fingerprint TEXT NOT NULL,
+                        host_key TEXT NOT NULL,
+                        scheduled_at REAL NOT NULL,
+                        expires_at REAL NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_request_reservations_expiry
+                        ON request_reservations(expires_at);
+                    CREATE TABLE IF NOT EXISTS request_governance_policies (
+                        policy_key TEXT PRIMARY KEY,
+                        policy_fingerprint TEXT NOT NULL
+                    );
                     CREATE TABLE IF NOT EXISTS temporal_graph_state (
                         monitoring_id TEXT PRIMARY KEY,
                         sequence INTEGER NOT NULL CHECK(sequence >= 0),
@@ -402,7 +415,7 @@ class MonitoringStore:
                         );
                     CREATE INDEX IF NOT EXISTS idx_audit_monitoring
                         ON audit_events(monitoring_id, id);
-                    PRAGMA user_version = 6;
+                    PRAGMA user_version = 8;
                     COMMIT;
                     """
                 )
@@ -1171,15 +1184,17 @@ class MonitoringStore:
         *,
         now_monotonic: int | float,
         min_interval_seconds: int | float = 0.1,
+        reservation_id: str | None = None,
+        reservation_fingerprint: str | None = None,
+        idempotency_retention_seconds: int = 3600,
+        policy_key: str | None = None,
+        policy_fingerprint: str | None = None,
     ) -> float:
-        """Reserve a globally serialized request slot for one normalized host.
+        """Reserve a per-host slot in this SQLite ledger.
 
-        Reservations are shared by every MonitoringStore instance using this
-        SQLite ledger. The returned delay is the caller's reserved wait; callers
-        must wait once and must not reserve again for the same network request.
-        A bounded row count and persisted monotonic clock watermark are enforced.
-        If the OS monotonic epoch resets (normally after reboot), stale slots are
-        cleared because no pre-reboot request can still be in flight.
+        Optional reservation identity makes the operation idempotent across
+        process restarts and lost responses. This remains a single-ledger
+        limiter; it does not coordinate independent SQLite databases.
         """
         if not isinstance(host, str) or not host.strip() or len(host.strip()) > 253:
             raise ValueError("host must be a non-empty hostname or IP address")
@@ -1217,6 +1232,39 @@ class MonitoringStore:
         if isinstance(min_interval_seconds, bool) or not 0.01 <= interval <= 60.0:
             raise ValueError("min_interval_seconds must be between 0.01 and 60")
 
+        if reservation_id is None:
+            if reservation_fingerprint is not None:
+                raise ValueError("reservation_fingerprint requires reservation_id")
+        else:
+            if not isinstance(reservation_id, str) or not re.fullmatch(
+                r"[A-Za-z0-9][A-Za-z0-9._:-]{15,127}", reservation_id
+            ):
+                raise ValueError("reservation_id must be 16-128 safe ASCII characters")
+            if (
+                not isinstance(reservation_fingerprint, str)
+                or re.fullmatch(r"[0-9a-f]{64}", reservation_fingerprint) is None
+            ):
+                raise ValueError("reservation_fingerprint must be a SHA-256 digest")
+            if (
+                isinstance(idempotency_retention_seconds, bool)
+                or not isinstance(idempotency_retention_seconds, int)
+                or not 60 <= idempotency_retention_seconds <= 86400
+            ):
+                raise ValueError(
+                    "idempotency_retention_seconds must be between 60 and 86400"
+                )
+
+        if policy_key is None:
+            if policy_fingerprint is not None:
+                raise ValueError("policy_fingerprint requires policy_key")
+        elif (
+            not isinstance(policy_key, str)
+            or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", policy_key) is None
+            or not isinstance(policy_fingerprint, str)
+            or re.fullmatch(r"[0-9a-f]{64}", policy_fingerprint) is None
+        ):
+            raise ValueError("policy key and fingerprint must be valid")
+
         with self._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
@@ -1232,6 +1280,7 @@ class MonitoringStore:
                     # time.monotonic() resets only when the OS boot epoch resets.
                     # No request from the previous boot can still be in flight.
                     connection.execute("DELETE FROM host_request_slots")
+                    connection.execute("DELETE FROM request_reservations")
                     connection.execute(
                         "UPDATE host_request_clock SET last_now = ? WHERE singleton = 1",
                         (now,),
@@ -1241,6 +1290,52 @@ class MonitoringStore:
                         "UPDATE host_request_clock SET last_now = ? WHERE singleton = 1",
                         (now,),
                     )
+
+                if policy_key is not None:
+                    policy_row = connection.execute(
+                        "SELECT policy_fingerprint FROM request_governance_policies "
+                        "WHERE policy_key = ?",
+                        (policy_key,),
+                    ).fetchone()
+                    if policy_row is None:
+                        connection.execute(
+                            "INSERT INTO request_governance_policies "
+                            "(policy_key, policy_fingerprint) VALUES (?, ?)",
+                            (policy_key, policy_fingerprint),
+                        )
+                    elif policy_row["policy_fingerprint"] != policy_fingerprint:
+                        raise ValueError(
+                            "request governance policy changed for this SQLite ledger"
+                        )
+
+                if reservation_id is not None:
+                    connection.execute(
+                        "DELETE FROM request_reservations WHERE expires_at <= ?",
+                        (now,),
+                    )
+                    existing = connection.execute(
+                        "SELECT request_fingerprint, host_key, scheduled_at "
+                        "FROM request_reservations WHERE reservation_id = ?",
+                        (reservation_id,),
+                    ).fetchone()
+                    if existing is not None:
+                        if (
+                            existing["request_fingerprint"] != reservation_fingerprint
+                            or existing["host_key"] != host_key
+                        ):
+                            raise ValueError(
+                                "reservation ID was reused for a different request or budget"
+                            )
+                        delay = max(0.0, float(existing["scheduled_at"]) - now)
+                        connection.commit()
+                        return delay
+                    count = connection.execute(
+                        "SELECT COUNT(*) FROM request_reservations"
+                    ).fetchone()[0]
+                    if count >= 100000:
+                        raise OverflowError(
+                            "global request reservation idempotency capacity reached"
+                        )
 
                 row = connection.execute(
                     "SELECT next_allowed_at FROM host_request_slots WHERE host_key = ?",
@@ -1252,20 +1347,33 @@ class MonitoringStore:
                     ).fetchone()[0]
                     if count >= 100000:
                         raise OverflowError("global host request-slot capacity reached")
-                    delay = 0.0
-                    next_allowed = now + interval
+                    scheduled_at = now
+                    next_allowed = scheduled_at + interval
                     connection.execute(
                         "INSERT INTO host_request_slots (host_key, next_allowed_at) "
                         "VALUES (?, ?)",
                         (host_key, next_allowed),
                     )
                 else:
-                    slot_at = max(now, float(row["next_allowed_at"]))
-                    delay = slot_at - now
+                    scheduled_at = max(now, float(row["next_allowed_at"]))
                     connection.execute(
                         "UPDATE host_request_slots SET next_allowed_at = ? "
                         "WHERE host_key = ?",
-                        (slot_at + interval, host_key),
+                        (scheduled_at + interval, host_key),
+                    )
+                delay = scheduled_at - now
+                if reservation_id is not None:
+                    connection.execute(
+                        "INSERT INTO request_reservations "
+                        "(reservation_id, request_fingerprint, host_key, scheduled_at, expires_at) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (
+                            reservation_id,
+                            reservation_fingerprint,
+                            host_key,
+                            scheduled_at,
+                            now + idempotency_retention_seconds,
+                        ),
                     )
                 connection.commit()
                 return delay
@@ -1371,12 +1479,6 @@ class MonitoringStore:
         watermark = float(last_now)
         if now >= watermark:
             return now
-
-        # Epoch timestamps are large floats. Adding a monotonic elapsed value
-        # to a wall-clock base can round down by one representable float step
-        # on some platforms (observed on Windows), even though the logical
-        # clock has not moved backwards. Ignore only that IEEE-754 rounding
-        # quantum; configured wall-clock rollback tolerance remains unchanged.
         representational_tolerance = max(math.ulp(now), math.ulp(watermark))
         if watermark - now <= max(
             self.wall_clock_backward_tolerance, representational_tolerance

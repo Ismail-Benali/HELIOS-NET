@@ -228,7 +228,7 @@ def test_archive_ledger_creates_verified_backup(tmp_path):
     assert backup_path.exists()
     verification = report["verification"]
     assert verification["integrity_check"] == "ok"
-    assert verification["schema_version"] == 6
+    assert verification["schema_version"] == 8
     assert verification["row_counts"]["monitoring_state"] == 1
     assert verification["row_counts"]["cycles"] >= 1
     assert verification["checkpoints"] == {"lab-monitor-01": 2}

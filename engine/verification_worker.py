@@ -25,6 +25,12 @@ from engine.verification_contracts import (
     VerificationExecution,
     VerificationResult,
 )
+from engine.request_governance import (
+    RequestBudget,
+    RequestGovernanceBackend,
+    SQLiteRequestGovernance,
+    make_reservation_id,
+)
 from engine.verification_lineage import validate_source_observation_ids
 from engine.verification_queue import VerificationQueue
 from engine.worker_budgets import WorkerCancelledError, WorkerCancellationToken
@@ -123,6 +129,8 @@ def run_next_verification_task(
     host_request_gate: Callable[[str, float], None] | None = None,
     parent_run_id: str | None = None,
     cancellation: WorkerCancellationToken | None = None,
+    request_governance: RequestGovernanceBackend | None = None,
+    request_budget: RequestBudget | None = None,
 ) -> dict[str, Any] | None:
     """Claim and execute no more than one explicitly queued verification task.
 
@@ -153,6 +161,30 @@ def run_next_verification_task(
         or not math.isfinite(now_epoch)
     ):
         raise ValueError("now_epoch must be a finite Unix timestamp")
+    if request_governance is not None and collector is not collect_authorized_assets:
+        raise ValueError(
+            "distributed request governance requires the standard scope-bound collector"
+        )
+    if (request_governance is None) != (request_budget is None):
+        raise ValueError(
+            "request_governance and request_budget must be supplied together"
+        )
+    if request_governance is not None and host_request_gate is not None:
+        raise ValueError(
+            "custom host_request_gate cannot be combined with request_governance"
+        )
+    if request_governance is None and host_request_gate is None:
+        request_governance = SQLiteRequestGovernance(queue.store)
+        request_budget = RequestBudget(
+            namespace=f"local-{hashlib.sha256(str(monitoring_id).encode()).hexdigest()[:16]}",
+            global_min_interval_seconds=0.0,
+            host_min_interval_seconds=0.1,
+        )
+    if request_governance is not None and (
+        not callable(getattr(request_governance, "reserve", None))
+        or not isinstance(request_budget, RequestBudget)
+    ):
+        raise TypeError("request governance requires a backend and RequestBudget")
 
     clock_started = clock()
 
@@ -176,6 +208,7 @@ def run_next_verification_task(
     generation = int(task["fencing_generation"])
     attempt_id = f"{task_id}:{task['attempt_count']}"
     last_pace = [clock_started]
+    reservation_counts: dict[str, int] = {}
 
     def guarded_pace() -> None:
         if cancellation is not None:
@@ -345,24 +378,35 @@ def run_next_verification_task(
                     generation,
                     now_epoch=current_epoch(),
                 )
-                if host_request_gate is None:
-                    delay = queue.store.reserve_host_request_slot(
-                        host,
-                        now_monotonic=clock(),
-                        min_interval_seconds=0.1,
+                if host_request_gate is not None:
+                    host_request_gate(host, deadline)
+                else:
+                    if request_governance is None or request_budget is None:
+                        raise RuntimeError("request governance was not configured")
+                    ordinal = reservation_counts.get(host, 0)
+                    reservation_counts[host] = ordinal + 1
+                    reservation_id = make_reservation_id(
+                        "verification", monitoring_id, task_id, host, ordinal
                     )
+                    reservation = request_governance.reserve(
+                        reservation_id,
+                        host,
+                        request_budget,
+                        now_monotonic=clock(),
+                    )
+                    delay = reservation.wait_seconds
                     if delay >= deadline - clock():
                         raise CollectionDeadlineExceeded(
-                            "global host request budget exceeds collection deadline"
+                            "request governance reservation exceeds collection deadline"
                         )
                     if delay > 0:
                         sleep(delay)
-                else:
-                    host_request_gate(host, deadline)
                 if clock() >= deadline:
                     raise CollectionDeadlineExceeded(
                         "collection deadline exceeded while waiting for host request slot"
                     )
+                if cancellation is not None:
+                    cancellation.raise_if_cancelled()
                 queue.assert_active(
                     task_id,
                     worker_id,
