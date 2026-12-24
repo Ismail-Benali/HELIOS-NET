@@ -231,3 +231,13 @@ Closed-unmerged records preserved: #146 (superseded by #147), #154 (duplicate sn
 - Explicitly require fail-closed behavior if nonce uniqueness cannot be established, including after backup restore/snapshot rollback.
 - Latest design commit: `d0b89c88537665ef6eb770fc6836a892b823016c`.
 - PR #207 remains draft intentionally. Its previously observed PR checks all passed, but no independent cryptographic reviewer has approved the design. Do not enable v4 or modify the legacy codec.
+
+
+## WAL v4 prototype direction — 2026-12-24
+
+- Preferred isolated prototype candidate is now AES-256-GCM-SIV (RFC 8452) through the maintained `cryptography` AEAD API, rather than ordinary AES-GCM as the first choice. Rationale: WAL has crash/restore/concurrency failure modes; GCM-SIV is nonce-misuse resistant, though nonce reuse still degrades security and remains prohibited operationally.
+- RFC 8452 is IRTF Informational, not Internet Standards Track. Do not describe it as an Internet Standard.
+- The `cryptography` API documents AESGCMSIV from version 42.0.0; actual availability depends on the linked OpenSSL backend. No silent fallback is allowed.
+- Added Issue #208 for an isolated compatibility, RFC-vector, tamper-test, Windows/Linux benchmark spike.
+- Updated `docs/WAL-V4-AEAD-DESIGN.md` in commit `da77ae96fca3b5c7adee2854950d18a279df6e35`.
+- No production source, `core/wal.py`, legacy codecs, or WAL data changed. This is a preferred prototype candidate, not a frozen format or production approval.
