@@ -117,6 +117,14 @@ def normalize_host_key(host: str) -> str:
         return normalized
 
 
+def make_reservation_id(*parts: object) -> str:
+    """Create a deterministic opaque ID for one logical worker request."""
+    if not parts:
+        raise ValueError("at least one reservation identity component is required")
+    material = "\0".join(str(part) for part in parts)
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
 def _validate_reservation_id(value: str) -> str:
     if not isinstance(value, str) or _RESERVATION_RE.fullmatch(value) is None:
         raise ValueError("reservation_id must be 16-128 safe ASCII characters")
