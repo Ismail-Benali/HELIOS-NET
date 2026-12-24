@@ -377,7 +377,8 @@ class RedisRequestGovernance:
         try:
             persistence = self._client.info("persistence")
             replication = self._client.info("replication")
-            configuration = self._client.config_get("appendfsync")
+            append_configuration = self._client.config_get("appendfsync")
+            memory_configuration = self._client.config_get("maxmemory-policy")
         except Exception as exc:
             raise RequestGovernanceUnavailable(
                 "could not verify Redis persistence and primary role"
@@ -385,11 +386,12 @@ class RedisRequestGovernance:
         if (
             persistence.get("aof_enabled") not in (1, "1")
             or persistence.get("aof_last_write_status") != "ok"
-            or configuration.get("appendfsync") != "always"
+            or append_configuration.get("appendfsync") != "always"
+            or memory_configuration.get("maxmemory-policy") != "noeviction"
             or replication.get("role") != "master"
         ):
             raise RequestGovernanceStateError(
-                "Redis requires a healthy AOF-backed primary with appendfsync=always"
+                "Redis requires a healthy AOF-backed primary, appendfsync=always, and noeviction"
             )
 
     def _current_marker(self) -> str:
