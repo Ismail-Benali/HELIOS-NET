@@ -380,6 +380,10 @@ class MonitoringStore:
                     );
                     CREATE INDEX IF NOT EXISTS idx_request_reservations_expiry
                         ON request_reservations(expires_at);
+                    CREATE TABLE IF NOT EXISTS request_governance_policies (
+                        policy_key TEXT PRIMARY KEY,
+                        policy_fingerprint TEXT NOT NULL
+                    );
                     CREATE TABLE IF NOT EXISTS temporal_graph_state (
                         monitoring_id TEXT PRIMARY KEY,
                         sequence INTEGER NOT NULL CHECK(sequence >= 0),
@@ -1183,6 +1187,8 @@ class MonitoringStore:
         reservation_id: str | None = None,
         reservation_fingerprint: str | None = None,
         idempotency_retention_seconds: int = 3600,
+        policy_key: str | None = None,
+        policy_fingerprint: str | None = None,
     ) -> float:
         """Reserve a per-host slot in this SQLite ledger.
 
@@ -1248,6 +1254,17 @@ class MonitoringStore:
                     "idempotency_retention_seconds must be between 60 and 86400"
                 )
 
+        if policy_key is None:
+            if policy_fingerprint is not None:
+                raise ValueError("policy_fingerprint requires policy_key")
+        elif (
+            not isinstance(policy_key, str)
+            or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", policy_key) is None
+            or not isinstance(policy_fingerprint, str)
+            or re.fullmatch(r"[0-9a-f]{64}", policy_fingerprint) is None
+        ):
+            raise ValueError("policy key and fingerprint must be valid")
+
         with self._session() as connection:
             connection.execute("BEGIN IMMEDIATE")
             try:
@@ -1273,6 +1290,23 @@ class MonitoringStore:
                         "UPDATE host_request_clock SET last_now = ? WHERE singleton = 1",
                         (now,),
                     )
+
+                if policy_key is not None:
+                    policy_row = connection.execute(
+                        "SELECT policy_fingerprint FROM request_governance_policies "
+                        "WHERE policy_key = ?",
+                        (policy_key,),
+                    ).fetchone()
+                    if policy_row is None:
+                        connection.execute(
+                            "INSERT INTO request_governance_policies "
+                            "(policy_key, policy_fingerprint) VALUES (?, ?)",
+                            (policy_key, policy_fingerprint),
+                        )
+                    elif policy_row["policy_fingerprint"] != policy_fingerprint:
+                        raise ValueError(
+                            "request governance policy changed for this SQLite ledger"
+                        )
 
                 if reservation_id is not None:
                     connection.execute(
