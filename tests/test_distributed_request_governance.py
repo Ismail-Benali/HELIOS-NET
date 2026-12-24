@@ -3,8 +3,8 @@ from __future__ import annotations
 import multiprocessing
 import os
 import queue as queue_module
-import time
 import uuid
+from typing import Any
 from collections import defaultdict
 
 import pytest
@@ -27,8 +27,8 @@ def _reserve_from_independent_ledger(
     epoch: str,
     data_dir: str,
     worker_id: str,
-    start_event: object,
-    output: object,
+    start_event: Any,
+    output: Any,
 ) -> None:
     from time import monotonic, sleep
 
@@ -110,6 +110,7 @@ def test_redis_requires_operator_initialized_namespace_and_expected_epoch():
 
 
 def test_two_processes_with_distinct_sqlite_ledgers_share_atomic_global_and_host_budget(tmp_path):
+    assert REDIS_URL is not None
     namespace = f"fleet-{uuid.uuid4().hex[:16]}"
     _, epoch = _new_provider(namespace)
     context = multiprocessing.get_context("spawn")
