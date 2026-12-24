@@ -35,6 +35,8 @@ The existing SQLite reservation implementation remains the local/shared-ledger b
 
 Two independent workers using distinct SQLite files but one distributed provider cannot exceed the configured host/global rate. Tests cover duplicate reservations, provider outage, timeout, expiry, clock skew, process restart, and no request after failed reservation.
 
+**Implementation status (2026-12-24):** Implemented in the distributed-governance work branch. `engine/request_governance.py` provides the backend protocol, validated fixed-spacing budgets, deterministic idempotency IDs, a schema-v7 SQLite adapter, and an optional Redis Lua adapter. Redis requires explicit namespace initialization and pins the namespace to both an operator epoch and the Redis process `run_id`; restart/promotion or clock uncertainty fails closed until an operator verifies persistence continuity and explicitly reconciles. Both one-shot monitoring and verification workers accept the same injected backend/budget while retaining scope, lease, cancellation, and deadline checks around waits. The new Redis CI workflow runs two independent processes with distinct SQLite files against one Redis service and checks global and per-host callback-start spacing. The Redis adapter is single-primary only; it does not promise strict global caps across asynchronous failover. Exact-head CI is still required before this implementation is treated as delivered. SQLite remains the default and explicitly rejects a non-zero global budget.
+
 ## 2. Runtime CPU/RSS governance — Issue #186
 
 ### Contract
@@ -105,7 +107,8 @@ Fault-injection tests cover process termination during append/transaction, disk-
 3. **Completed:** #187 wall/monotonic clock semantics, backward/forward jump policy, partial-failure classification, and crash/lease-reclaim fault tests are closed by PR #196.
 4. **Completed:** #186 runtime CPU/RSS limits and cancellation boundaries are implemented by PR #199.
 5. **Completed:** #188 archive/restore and non-destructive WAL recovery procedures are implemented by PR #200, pending its exact-head CI merge gate.
-6. Implement #185 provider abstraction and optional fleet-wide backend.
-7. Run integrated offline fault-injection and platform CI, update `docs/SESSION_HANDOFF.md` and `ROADMAP.md`, and keep recurring scheduling disabled until all release gates pass.
+6. **Implementation prepared:** #185 provider abstraction, idempotent SQLite reservations, optional Redis Lua coordinator, worker injection, and two-process/two-ledger Redis integration test are implemented on `feat/distributed-request-governance`; exact-head CI is pending.
+7. Verify Redis service integration, SQLite v6→v7 migration, Linux/Windows worker suites, and all exact-head checks; update `docs/SESSION_HANDOFF.md` and `ROADMAP.md` with the final evidence.
+8. Keep recurring scheduling disabled; do not claim strict HA/failover enforcement from asynchronous Redis replication.
 
 A design document or passing unit test alone does not certify production readiness. Each workstream requires exact-head CI and documented operational evidence.
