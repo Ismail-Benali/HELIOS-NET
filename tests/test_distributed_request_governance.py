@@ -19,9 +19,12 @@ from engine.request_governance import (
 )
 
 REDIS_URL = os.environ.get("HELIOS_REDIS_URL")
-pytestmark = pytest.mark.skipif(
-    not REDIS_URL, reason="HELIOS_REDIS_URL is not configured"
-)
+pytestmark = [
+    pytest.mark.redis_integration,
+    pytest.mark.skipif(
+        not REDIS_URL, reason="HELIOS_REDIS_URL is not configured"
+    ),
+]
 
 
 def _reserve_from_independent_ledger(
