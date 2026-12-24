@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 
 from engine.monitoring_store import MonitoringStore
@@ -79,3 +81,22 @@ def test_distinct_sqlite_ledgers_are_not_misrepresented_as_distributed(tmp_path)
     second_slot = second.reserve("e" * 64, "app.example.test", budget, now_monotonic=50.0)
     assert first_slot.wait_seconds == 0.0
     assert second_slot.wait_seconds == 0.0
+
+
+def test_schema_v6_migrates_request_idempotency_table_to_v7(tmp_path):
+    store = MonitoringStore(tmp_path)
+    with sqlite3.connect(store.db_path) as connection:
+        connection.execute("DROP TABLE request_reservations")
+        connection.execute("PRAGMA user_version = 6")
+
+    migrated = MonitoringStore(tmp_path)
+    with sqlite3.connect(migrated.db_path) as connection:
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+    assert version == 7
+    assert "request_reservations" in tables
