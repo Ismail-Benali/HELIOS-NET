@@ -23,6 +23,22 @@ def test_rfc8452_aes256_gcm_siv_empty_plaintext_vector() -> None:
     assert aead.decrypt(nonce, expected, b"") == b""
 
 
+def test_rfc8452_aes256_gcm_siv_eight_byte_vector() -> None:
+    # RFC 8452, Appendix C.2, Test Vector 2.
+    key = bytes.fromhex(
+        "01000000000000000000000000000000"
+        "00000000000000000000000000000000"
+    )
+    nonce = bytes.fromhex("030000000000000000000000")
+    plaintext = bytes.fromhex("0100000000000000")
+    expected = bytes.fromhex(
+        "c2ef328e5c71c83b843122130f7364b7"
+        "61e0b97427e3df28"
+    )
+
+    assert WalV4AEAD(key).encrypt(nonce, plaintext, b"") == expected
+
+
 def test_round_trip_with_authenticated_metadata() -> None:
     aead = WalV4AEAD(bytes(range(32)))
     nonce = bytes.fromhex("00112233445566778899aabb")
