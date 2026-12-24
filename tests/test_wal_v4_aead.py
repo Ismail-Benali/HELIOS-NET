@@ -101,7 +101,7 @@ def test_large_record_round_trip() -> None:
 def test_boundary_payload_round_trip(size: int) -> None:
     aead = WalV4AEAD(bytes(range(32)))
     nonce = bytes.fromhex("102132435465768798a9bacb")
-    plaintext = bytes((index % 251 for index in range(size)))
+    plaintext = bytes(index % 251 for index in range(size))
     ciphertext = aead.encrypt(nonce, plaintext, b"boundary-test")
     assert aead.decrypt(nonce, ciphertext, b"boundary-test") == plaintext
 
