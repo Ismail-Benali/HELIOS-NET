@@ -91,3 +91,39 @@ def test_large_record_round_trip() -> None:
     aad = b"format=v4;record=large"
     ciphertext = aead.encrypt(nonce, plaintext, aad)
     assert aead.decrypt(nonce, ciphertext, aad) == plaintext
+
+
+@pytest.mark.parametrize("size", [0, 1, 15, 16, 17, 4095, 4096, 4097, 65536])
+def test_boundary_payload_round_trip(size: int) -> None:
+    aead = WalV4AEAD(bytes(range(32)))
+    nonce = bytes.fromhex("102132435465768798a9bacb")
+    plaintext = bytes((index % 251 for index in range(size)))
+    ciphertext = aead.encrypt(nonce, plaintext, b"boundary-test")
+    assert aead.decrypt(nonce, ciphertext, b"boundary-test") == plaintext
+
+
+def test_authentication_rejects_modified_tag() -> None:
+    aead = WalV4AEAD(bytes(range(32)))
+    nonce = bytes.fromhex("00112233445566778899aabb")
+    ciphertext = bytearray(aead.encrypt(nonce, b"wal payload", b"metadata"))
+    ciphertext[-1] ^= 1
+
+    with pytest.raises(WalV4AuthenticationError):
+        aead.decrypt(nonce, bytes(ciphertext), b"metadata")
+
+
+def test_gcm_siv_repeated_nonce_misuse_resistance_characterization() -> None:
+    # This characterizes RFC 8452 behavior; it does not authorize nonce reuse.
+    # Repeating a nonce with identical inputs is deterministic. Different
+    # plaintexts remain independently authenticated, but equality leakage
+    # and degraded security bounds make operational reuse prohibited.
+    aead = WalV4AEAD(bytes(range(32)))
+    nonce = bytes.fromhex("00112233445566778899aabb")
+    first = aead.encrypt(nonce, b"first WAL record", b"record")
+    replay = aead.encrypt(nonce, b"first WAL record", b"record")
+    second = aead.encrypt(nonce, b"second WAL record", b"record")
+
+    assert replay == first
+    assert second != first
+    assert aead.decrypt(nonce, first, b"record") == b"first WAL record"
+    assert aead.decrypt(nonce, second, b"record") == b"second WAL record"
