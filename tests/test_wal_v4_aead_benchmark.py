@@ -25,8 +25,7 @@ def test_nonce_sequence_is_unique_across_payload_sizes() -> None:
     measure_algorithm("test", cipher, iterations=10, warmup=2)
 
     expected_operations = sum(
-        2 + (max(5, 10 // 10) if size >= 65536 else 10)
-        for size in PAYLOAD_SIZES
+        2 + (max(5, 10 // 10) if size >= 65536 else 10) for size in PAYLOAD_SIZES
     )
     assert len(cipher.nonces) == expected_operations
     assert len(set(cipher.nonces)) == expected_operations
