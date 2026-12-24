@@ -97,7 +97,11 @@ def test_redis_reservation_is_idempotent_and_conflicts_fail_closed():
         provider.reserve(reservation_id, "other.example.test", budget)
     changed = RequestBudget(namespace=namespace, host_min_interval_seconds=0.2)
     with pytest.raises(RequestGovernanceConfigurationError, match="pacing policy"):
-        provider.reserve(make_reservation_id("policy-change-request"), "app.example.test", changed)
+        provider.reserve(
+            make_reservation_id("policy-change-request"),
+            "app.example.test",
+            changed,
+        )
 
 
 def test_redis_requires_operator_initialized_namespace_and_expected_epoch():
