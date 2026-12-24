@@ -236,3 +236,14 @@ Closed-unmerged records preserved: #146 (superseded by #147), #154 (duplicate sn
 - PR #213 (`ecb156ded53d4c1c3429e3e83df3797e46bb3e49`) is documentation-only. Its exact-head checks all completed successfully: Build Pipeline, Lint, Docker, Security, Coverage, CodeQL, Trivy, Windows/Ubuntu builds, native wheels, Python/Go/Rust/C checks. It remains open pending merge.
 - PR #207 remains Draft, not mergeable, and based on an older base SHA `d2f9232...`; current head is `10e1cd4...`. Do not merge. First synchronize against current Master using a real Git merge/rebase, resolve stale handoff state, rerun full exact-head CI, and retain the independent cryptographic review and production-format gates.
 - No RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence-correlation, ranking/scoring, production WAL codec, or legacy WAL reader behavior was changed in this documentation-only work.
+
+
+## 2026-12-24 — PR #213 merged
+
+- PR #213 was squash-merged as `3dbafacf55bff1378860daeccd4ad93c4b3d5b3d` after all exact-head checks passed on `151db7d0194a37a45a74b98812040d09eeebf342` (Build Pipeline, Lint, Docker, Security, Coverage, CodeQL, Trivy, Windows/Ubuntu builds, native wheels, and C/Rust/Python/Go checks).
+- The merge updates this handoff only; it changes no runtime code, WAL format, or analysis algorithms.
+- Master push validation for `3dbafacf` was queued/in progress when this addendum was written. Verify the exact commit's complete applicable checks before declaring post-merge validation complete.
+- PR #207 remains a Draft isolated WAL v4 AEAD proposal. Its head `10e1cd4ad7ab464176e7564a029424ccb1eb4f0e` is based on stale master `d2f9232b9f691068b007715a2bd6d7888c43b18a`; do not merge it. Synchronization, exact-head CI, finalized key/nonce/framing/migration/recovery requirements, and independent cryptographic review remain release gates.
+- Issue #208 remains open: the initial Linux/Windows benchmark and compatibility run passed, but its results are single-run hosted-runner measurements. Repeatability and representative WAL workload characterization remain outstanding. The nonce-sequence correction merged in #211 applies only to the benchmark harness.
+- Open non-code dependencies remain: Issue #58 awaits the contributor's relicensing confirmation; Issue #65 records an unavailable external scanner (HTTP 402), not a repository security finding; Issue #111 remains the deferred scope-bound continuous-monitoring milestone.
+- No RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence-correlation, ranking/scoring, production WAL codec, or legacy WAL reader behavior was changed.
