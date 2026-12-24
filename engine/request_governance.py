@@ -133,6 +133,16 @@ def _validate_reservation_id(value: str) -> str:
     return value
 
 
+def _sqlite_policy_fingerprint(budget: RequestBudget) -> str:
+    material = "\0".join(
+        (
+            format(float(budget.host_min_interval_seconds), ".17g"),
+            str(budget.idempotency_retention_seconds),
+        )
+    )
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
 def _fingerprint(host_key: str, budget: RequestBudget) -> str:
     material = "\0".join(
         (
@@ -186,14 +196,25 @@ class SQLiteRequestGovernance:
             from time import monotonic
 
             now_monotonic = monotonic()
-        delay = self._store.reserve_host_request_slot(
-            host_key,
-            now_monotonic=now_monotonic,
-            min_interval_seconds=budget.host_min_interval_seconds,
-            reservation_id=identifier,
-            reservation_fingerprint=_fingerprint(host_key, budget),
-            idempotency_retention_seconds=budget.idempotency_retention_seconds,
-        )
+        try:
+            delay = self._store.reserve_host_request_slot(
+                host_key,
+                now_monotonic=now_monotonic,
+                min_interval_seconds=budget.host_min_interval_seconds,
+                reservation_id=identifier,
+                reservation_fingerprint=_fingerprint(host_key, budget),
+                idempotency_retention_seconds=budget.idempotency_retention_seconds,
+                policy_key="sqlite-ledger",
+                policy_fingerprint=_sqlite_policy_fingerprint(budget),
+            )
+        except ValueError as exc:
+            if "reservation ID was reused" in str(exc):
+                raise RequestGovernanceConflict(str(exc)) from exc
+            if "policy changed" in str(exc):
+                raise RequestGovernanceConfigurationError(str(exc)) from exc
+            raise
+        except OverflowError as exc:
+            raise RequestGovernanceCapacityError(str(exc)) from exc
         return RequestReservation(
             reservation_id=identifier,
             host_key=host_key,
