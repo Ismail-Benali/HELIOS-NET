@@ -104,6 +104,23 @@ def test_redis_reservation_is_idempotent_and_conflicts_fail_closed():
         )
 
 
+def test_redis_rounds_fractional_millisecond_intervals_up():
+    namespace = f"ceil-{uuid.uuid4().hex[:16]}"
+    budget = RequestBudget(
+        namespace=namespace,
+        global_min_interval_seconds=0.0101,
+        host_min_interval_seconds=0.01,
+    )
+    provider, _ = _new_provider(namespace, budget)
+    first = provider.reserve(
+        make_reservation_id("ceil-first-request"), "first.example.test", budget
+    )
+    second = provider.reserve(
+        make_reservation_id("ceil-second-request"), "second.example.test", budget
+    )
+    assert second.scheduled_at - first.scheduled_at >= 0.011
+
+
 def test_redis_requires_operator_initialized_namespace_and_expected_epoch():
     namespace = f"uninit-{uuid.uuid4().hex[:16]}"
     epoch = f"epoch-{uuid.uuid4().hex}"
