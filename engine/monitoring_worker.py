@@ -137,7 +137,8 @@ def run_next_monitoring_cycle(
         reservation_id = make_reservation_id(
             "monitoring", monitoring_id, run_id, "resolver", host, ordinal
         )
-        assert request_governance is not None and request_budget is not None
+        if request_governance is None or request_budget is None:
+            raise RuntimeError("request governance was not configured")
         reservation = request_governance.reserve(
             reservation_id,
             host,
