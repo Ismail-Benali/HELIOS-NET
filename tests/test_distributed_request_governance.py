@@ -166,9 +166,12 @@ def test_redis_process_identity_change_requires_explicit_reconciliation():
     with pytest.raises(ValueError, match="operator_approval"):
         changed.reconcile_namespace()
     assert changed.reconcile_namespace(operator_approval=True) is True
-    assert changed.reserve(
-        make_reservation_id("post-reconcile-identity"), "app.example.test", budget
-    ).backend == "redis-single-primary"
+    assert (
+        changed.reserve(
+            make_reservation_id("post-reconcile-identity"), "app.example.test", budget
+        ).backend
+        == "redis-single-primary"
+    )
 
 
 def test_two_processes_with_distinct_sqlite_ledgers_share_atomic_global_and_host_budget(
