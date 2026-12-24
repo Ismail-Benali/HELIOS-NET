@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+import multiprocessing
+import os
+import queue as queue_module
+import time
+import uuid
+from collections import defaultdict
+
+import pytest
+
+from engine.request_governance import (
+    RedisRequestGovernance,
+    RequestBudget,
+    RequestGovernanceConflict,
+    RequestGovernanceStateError,
+    make_reservation_id,
+)
+
+REDIS_URL = os.environ.get("HELIOS_REDIS_URL")
+pytestmark = pytest.mark.skipif(not REDIS_URL, reason="HELIOS_REDIS_URL is not configured")
+
+
+def _reserve_from_independent_ledger(
+    redis_url: str,
+    namespace: str,
+    epoch: str,
+    data_dir: str,
+    worker_id: str,
+    start_event: object,
+    output: object,
+) -> None:
+    from time import monotonic, sleep
+
+    from engine.monitoring_store import MonitoringStore
+    from engine.request_governance import RedisRequestGovernance, RequestBudget, make_reservation_id
+
+    # The local ledger is deliberately distinct for each process. Only Redis
+    # is shared, proving the coordinator is independent of SQLite file sharing.
+    MonitoringStore(data_dir)
+    provider = RedisRequestGovernance.from_url(
+        redis_url, namespace=namespace, coordinator_epoch=epoch
+    )
+    budget = RequestBudget(
+        namespace=namespace,
+        global_min_interval_seconds=0.025,
+        host_min_interval_seconds=0.045,
+        idempotency_retention_seconds=600,
+    )
+    if not start_event.wait(10):
+        output.put(("error", "start barrier timed out"))
+        return
+    for index in range(4):
+        host = f"target-{index % 2}.example.test"
+        reservation = provider.reserve(
+            make_reservation_id(namespace, worker_id, index),
+            host,
+            budget,
+            now_monotonic=monotonic(),
+        )
+        if reservation.wait_seconds > 0:
+            sleep(reservation.wait_seconds)
+        output.put((host, monotonic()))
+
+
+def _new_provider(namespace: str) -> tuple[RedisRequestGovernance, str]:
+    assert REDIS_URL is not None
+    epoch = f"epoch-{uuid.uuid4().hex}"
+    provider = RedisRequestGovernance.from_url(
+        REDIS_URL, namespace=namespace, coordinator_epoch=epoch
+    )
+    provider.initialize_namespace()
+    return provider, epoch
+
+
+def test_redis_reservation_is_idempotent_and_conflicts_fail_closed():
+    namespace = f"idem-{uuid.uuid4().hex[:16]}"
+    provider, _ = _new_provider(namespace)
+    budget = RequestBudget(namespace=namespace)
+    reservation_id = make_reservation_id("stable-logical-request")
+
+    first = provider.reserve(reservation_id, "app.example.test", budget)
+    replay = provider.reserve(reservation_id, "app.example.test", budget)
+    assert first.scheduled_at == replay.scheduled_at
+    assert replay.replayed is True
+
+    changed = RequestBudget(namespace=namespace, host_min_interval_seconds=0.2)
+    with pytest.raises(RequestGovernanceConflict):
+        provider.reserve(reservation_id, "app.example.test", changed)
+
+
+def test_redis_requires_operator_initialized_namespace_and_expected_epoch():
+    namespace = f"uninit-{uuid.uuid4().hex[:16]}"
+    epoch = f"epoch-{uuid.uuid4().hex}"
+    provider = RedisRequestGovernance.from_url(
+        REDIS_URL, namespace=namespace, coordinator_epoch=epoch
+    )
+    budget = RequestBudget(namespace=namespace)
+    with pytest.raises(RequestGovernanceStateError, match="not initialized"):
+        provider.reserve(make_reservation_id("uninitialized-request"), "app.example.test", budget)
+
+    provider.initialize_namespace()
+    wrong_epoch = RedisRequestGovernance.from_url(
+        REDIS_URL,
+        namespace=namespace,
+        coordinator_epoch=f"wrong-{uuid.uuid4().hex}",
+    )
+    with pytest.raises(RequestGovernanceStateError):
+        wrong_epoch.reserve(make_reservation_id("wrong-epoch-request"), "app.example.test", budget)
+
+
+def test_two_processes_with_distinct_sqlite_ledgers_share_atomic_global_and_host_budget(tmp_path):
+    namespace = f"fleet-{uuid.uuid4().hex[:16]}"
+    _, epoch = _new_provider(namespace)
+    context = multiprocessing.get_context("spawn")
+    start_event = context.Event()
+    output = context.Queue()
+    processes = [
+        context.Process(
+            target=_reserve_from_independent_ledger,
+            args=(
+                REDIS_URL,
+                namespace,
+                epoch,
+                str(tmp_path / f"ledger-{index}"),
+                f"worker-{index}",
+                start_event,
+                output,
+            ),
+        )
+        for index in range(2)
+    ]
+    for process in processes:
+        process.start()
+    start_event.set()
+
+    records: list[tuple[str, float]] = []
+    try:
+        for _ in range(8):
+            item = output.get(timeout=20)
+            if item[0] == "error":
+                raise AssertionError(item[1])
+            records.append((str(item[0]), float(item[1])))
+    except queue_module.Empty as exc:
+        raise AssertionError("distributed reservation workers did not finish") from exc
+    finally:
+        for process in processes:
+            process.join(timeout=5)
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=5)
+
+    assert all(process.exitcode == 0 for process in processes)
+    assert len(records) == 8
+    ordered = sorted(timestamp for _, timestamp in records)
+    assert all(
+        later - earlier >= 0.018
+        for earlier, later in zip(ordered, ordered[1:])
+    )
+    by_host: dict[str, list[float]] = defaultdict(list)
+    for host, timestamp in records:
+        by_host[host].append(timestamp)
+    for timestamps in by_host.values():
+        ordered_host = sorted(timestamps)
+        assert all(
+            later - earlier >= 0.035
+            for earlier, later in zip(ordered_host, ordered_host[1:])
+        )
