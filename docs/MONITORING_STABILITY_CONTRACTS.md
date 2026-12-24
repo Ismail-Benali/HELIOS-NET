@@ -18,7 +18,7 @@
 Introduce a reservation-provider protocol with an atomic operation over:
 - a deployment namespace;
 - a normalized destination identity (hostname and, where relevant, destination IP);
-- a configured minimum interval and optional global token budget;
+- configured global and per-host minimum intervals (fixed-spacing budgets in the first version);
 - a bounded reservation TTL and caller deadline.
 
 The existing SQLite reservation implementation remains the local/shared-ledger backend. A distributed backend is optional and must use an atomic server-side primitive (for example Redis Lua or an equivalent transactional compare-and-set). It must not be implemented as a read-then-write client sequence.
