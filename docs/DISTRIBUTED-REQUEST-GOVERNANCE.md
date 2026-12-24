@@ -127,20 +127,20 @@ CI should run the integration suite against a pinned Redis service for the suppo
 
 ## 11. Implemented provider contract (PR implementation branch)
 
-The implementation is in \`engine/request_governance.py\`:
+The implementation is in `engine/request_governance.py`:
 
-- \`RequestBudget\` validates the namespace, global and per-host fixed-spacing intervals, and bounded idempotency retention.
-- \`RequestGovernanceBackend\` is the worker-facing protocol. \`RequestReservation\` carries the opaque ID, normalized host, scheduled time, wait, backend name, and replay indicator.
-- \`SQLiteRequestGovernance\` delegates to the existing ledger. Schema v7 adds a bounded, expiring idempotency table; this adapter rejects a non-zero global interval because a single SQLite ledger cannot enforce a fleet-wide namespace cap.
-- \`RedisRequestGovernance\` is an optional adapter using one Lua script. Redis \`TIME\`, global-next, host-next, idempotency state, and the last accepted coordinator time are checked/updated atomically. All keys share one Redis Cluster hash tag.
-- The Redis namespace must be explicitly initialized with \`initialize_namespace()\` by an operator. \`reserve()\` never bootstraps missing state. A missing/changed epoch or backward coordinator time fails closed.
-- \`redis\` is installed only through \`pip install -e ".[distributed]"\`; the core package and default SQLite path do not import or require it.
-- \`run_next_monitoring_cycle()\` and \`run_next_verification_task()\` accept an injected backend and matching \`RequestBudget\`. Their default remains SQLite. Both create deterministic opaque reservation IDs and retain lease/cancellation/deadline checks before and after waiting.
+- `RequestBudget` validates the namespace, global and per-host fixed-spacing intervals, and bounded idempotency retention.
+- `RequestGovernanceBackend` is the worker-facing protocol. `RequestReservation` carries the opaque ID, normalized host, scheduled time, wait, backend name, and replay indicator.
+- `SQLiteRequestGovernance` delegates to the existing ledger. Schema v7 adds a bounded, expiring idempotency table; this adapter rejects a non-zero global interval because a single SQLite ledger cannot enforce a fleet-wide namespace cap.
+- `RedisRequestGovernance` is an optional adapter using one Lua script. Redis `TIME`, global-next, host-next, idempotency state, and the last accepted coordinator time are checked/updated atomically. All keys share one Redis Cluster hash tag.
+- The Redis namespace must be explicitly initialized with `initialize_namespace()` by an operator. The persisted marker combines the operator-managed epoch with Redis `INFO server` `run_id`, so process restart/promotion fails closed even when old keys are restored. `reserve()` never bootstraps missing state. A missing/changed epoch or backward coordinator time fails closed. After verifying AOF/persistence continuity, an operator may call `reconcile_namespace(operator_approval=True)` to update only the process-identity marker; it refuses missing or clock-uncertain state.
+- `redis` is installed only through `pip install -e ".[distributed]"`; the core package and default SQLite path do not import or require it.
+- `run_next_monitoring_cycle()` and `run_next_verification_task()` accept an injected backend and matching `RequestBudget`. Their default remains SQLite. Both create deterministic opaque reservation IDs and retain lease/cancellation/deadline checks before and after waiting.
 - The Redis CI workflow starts a pinned Redis service and runs a two-process test with separate SQLite files and one shared coordinator. The test measures both global and per-host callback-start spacing.
 
 Example operator wiring (do not put the URL or credentials in monitoring payloads):
 
-\`\`\`python
+```python
 from engine.request_governance import RedisRequestGovernance, RequestBudget
 
 governance = RedisRequestGovernance.from_url(
@@ -159,6 +159,6 @@ run_next_monitoring_cycle(
     request_governance=governance,
     request_budget=budget,
 )
-\`\`\`
+```
 
-Do not call \`initialize_namespace()\` automatically at process startup. If Redis data loss or coordinator identity change is suspected, stop the namespace and require operator reconciliation before explicitly establishing a new epoch. The adapter does not provide a strict cap across asynchronous Redis failover; deployments needing that property must select a linearizable coordinator. Provider errors and timeouts do not authorize network callbacks.
+Do not call `initialize_namespace()` automatically at process startup. Redis process identity is pinned in the namespace marker. If Redis restarts, promotion occurs, or identity changes, reservations fail closed; after verifying durable state continuity (for example, the configured AOF policy and recovered reservation keys), the operator may explicitly call `reconcile_namespace(operator_approval=True)`. Missing state or clock-uncertain state is not automatically reset. The adapter does not provide a strict cap across asynchronous Redis failover; deployments needing that property must select a linearizable coordinator. Provider errors and timeouts do not authorize network callbacks.
