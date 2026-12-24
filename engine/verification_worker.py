@@ -378,7 +378,8 @@ def run_next_verification_task(
                     reservation_id = make_reservation_id(
                         "verification", monitoring_id, task_id, attempt_id, host, ordinal
                     )
-                    reservation = request_governance.reserve(
+                    assert request_governance is not None and request_budget is not None
+        reservation = request_governance.reserve(
                         reservation_id,
                         host,
                         request_budget,
