@@ -62,6 +62,39 @@ def test_sqlite_provider_is_idempotent_and_detects_reservation_conflicts(tmp_pat
         )
 
 
+def test_sqlite_policy_and_idempotency_survive_store_reopen(tmp_path):
+    budget = RequestBudget(namespace="reopen-policy")
+    reservation_id = "h" * 64
+    first = SQLiteRequestGovernance(MonitoringStore(tmp_path))
+    first.reserve(
+        reservation_id,
+        "app.example.test",
+        budget,
+        now_monotonic=10.0,
+    )
+
+    reopened = SQLiteRequestGovernance(MonitoringStore(tmp_path))
+    replay = reopened.reserve(
+        reservation_id,
+        "app.example.test",
+        budget,
+        now_monotonic=10.0,
+    )
+    assert replay.wait_seconds == 0.0
+
+    changed = RequestBudget(
+        namespace="different-namespace",
+        host_min_interval_seconds=0.2,
+    )
+    with pytest.raises(RequestGovernanceConfigurationError, match="policy changed"):
+        reopened.reserve(
+            "i" * 64,
+            "app.example.test",
+            changed,
+            now_monotonic=10.0,
+        )
+
+
 def test_sqlite_provider_rejects_a_changed_ledger_policy(tmp_path):
     provider = SQLiteRequestGovernance(MonitoringStore(tmp_path))
     provider.reserve(
