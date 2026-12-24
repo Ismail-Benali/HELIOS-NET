@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: distributed-request-governance-\${{ github.ref }}
+  group: distributed-request-governance-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
