@@ -29,6 +29,8 @@ def percentile(values: list[float], quantile: float) -> float:
 
 
 def verify_rfc8452_vectors() -> None:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCMSIV
+
     # RFC 8452, Appendix C.2, AES-256-GCM-SIV Test Vectors 1 and 2.
     key = bytes.fromhex(
         "0100000000000000000000000000000000000000000000000000000000000000"
