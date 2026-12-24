@@ -57,20 +57,26 @@ def measure_algorithm(
     warmup: int,
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
+    # One monotonically increasing nonce counter spans every payload size.
+    # Resetting the counter inside the size loop would reuse nonces under the
+    # same key during a single benchmark run.
+    nonce_counter = 0
     for size in PAYLOAD_SIZES:
         count = max(5, iterations // 10) if size >= 65536 else iterations
         payload = bytes(index % 251 for index in range(size))
         aad = AAD_PREFIX + str(size).encode("ascii")
 
-        for index in range(warmup):
-            nonce = index.to_bytes(12, "big")
+        for _ in range(warmup):
+            nonce = nonce_counter.to_bytes(12, "big")
+            nonce_counter += 1
             cipher.encrypt(nonce, payload, aad)
 
         encrypt_samples: list[float] = []
         ciphertexts: list[tuple[bytes, bytes]] = []
         start_all = time.perf_counter_ns()
-        for index in range(count):
-            nonce = (warmup + index).to_bytes(12, "big")
+        for _ in range(count):
+            nonce = nonce_counter.to_bytes(12, "big")
+            nonce_counter += 1
             start = time.perf_counter_ns()
             ciphertext = cipher.encrypt(nonce, payload, aad)
             encrypt_samples.append((time.perf_counter_ns() - start) / 1_000_000)
