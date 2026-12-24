@@ -8,6 +8,7 @@ from engine.monitoring_store import MonitoringStore
 from engine.request_governance import (
     RequestBudget,
     RequestGovernanceConfigurationError,
+    RequestGovernanceConflict,
     SQLiteRequestGovernance,
     normalize_host_key,
 )
@@ -55,9 +56,27 @@ def test_sqlite_provider_is_idempotent_and_detects_reservation_conflicts(tmp_pat
     assert replay.wait_seconds == 0.0
     assert next_slot.wait_seconds == pytest.approx(0.1)
 
-    with pytest.raises(ValueError, match="different request or budget"):
+    with pytest.raises(RequestGovernanceConflict, match="different request or budget"):
         provider.reserve(
             reservation_id, "other.example.test", budget, now_monotonic=100.0
+        )
+
+
+def test_sqlite_provider_rejects_a_changed_ledger_policy(tmp_path):
+    provider = SQLiteRequestGovernance(MonitoringStore(tmp_path))
+    provider.reserve(
+        "f" * 64,
+        "app.example.test",
+        RequestBudget(namespace="policy-a", host_min_interval_seconds=0.1),
+        now_monotonic=1.0,
+    )
+    changed = RequestBudget(
+        namespace="policy-b",
+        host_min_interval_seconds=0.2,
+    )
+    with pytest.raises(RequestGovernanceConfigurationError, match="policy changed"):
+        provider.reserve(
+            "g" * 64, "app.example.test", changed, now_monotonic=1.0
         )
 
 
