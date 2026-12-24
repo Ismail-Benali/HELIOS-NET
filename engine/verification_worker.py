@@ -25,14 +25,14 @@ from engine.verification_contracts import (
     VerificationExecution,
     VerificationResult,
 )
-from engine.verification_lineage import validate_source_observation_ids
-from engine.verification_queue import VerificationQueue
 from engine.request_governance import (
     RequestBudget,
     RequestGovernanceBackend,
     SQLiteRequestGovernance,
     make_reservation_id,
 )
+from engine.verification_lineage import validate_source_observation_ids
+from engine.verification_queue import VerificationQueue
 from engine.worker_budgets import WorkerCancelledError, WorkerCancellationToken
 from modules.discovery.assets import CollectionDeadlineExceeded
 
