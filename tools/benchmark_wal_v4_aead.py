@@ -34,6 +34,23 @@ def percentile(values: list[float], quantile: float) -> float:
     return ordered[index]
 
 
+def verify_rfc8452_vectors() -> None:
+    # RFC 8452, Appendix C.2, AES-256-GCM-SIV Test Vectors 1 and 2.
+    key = bytes.fromhex(
+        "0100000000000000000000000000000000000000000000000000000000000000"
+    )
+    nonce = bytes.fromhex("030000000000000000000000")
+    cipher = AESGCMSIV(key)
+    empty_vector = bytes.fromhex("07f5f4169bbf55a8400cd47ea6fd400f")
+    eight_byte_vector = bytes.fromhex(
+        "c2ef328e5c71c83b843122130f7364b761e0b97427e3df28"
+    )
+    if cipher.encrypt(nonce, b"", b"") != empty_vector:
+        raise RuntimeError("RFC 8452 AES-256-GCM-SIV empty vector mismatch")
+    if cipher.encrypt(nonce, bytes.fromhex("0100000000000000"), b"") != eight_byte_vector:
+        raise RuntimeError("RFC 8452 AES-256-GCM-SIV eight-byte vector mismatch")
+
+
 def measure_algorithm(
     name: str,
     cipher: Any,
@@ -112,6 +129,7 @@ def main() -> int:
             "the benchmark fails closed and will not substitute another primitive."
         ) from exc
 
+    verify_rfc8452_vectors()
     gcm = AESGCM(KEY)
     report = {
         "generated_at_utc": datetime.now(UTC).isoformat(),
