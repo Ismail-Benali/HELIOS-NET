@@ -1230,9 +1230,8 @@ class MonitoringStore:
             if reservation_fingerprint is not None:
                 raise ValueError("reservation_fingerprint requires reservation_id")
         else:
-            if (
-                not isinstance(reservation_id, str)
-                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{15,127}", reservation_id)
+            if not isinstance(reservation_id, str) or not re.fullmatch(
+                r"[A-Za-z0-9][A-Za-z0-9._:-]{15,127}", reservation_id
             ):
                 raise ValueError("reservation_id must be 16-128 safe ASCII characters")
             if (
