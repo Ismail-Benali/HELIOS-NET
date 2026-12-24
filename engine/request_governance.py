@@ -512,8 +512,8 @@ class RedisRequestGovernance:
         args = [
             coordinator_marker,
             fingerprint,
-            str(round(float(budget.global_min_interval_seconds) * 1000)),
-            str(round(float(budget.host_min_interval_seconds) * 1000)),
+            str(math.ceil(float(budget.global_min_interval_seconds) * 1000)),
+            str(math.ceil(float(budget.host_min_interval_seconds) * 1000)),
             str(budget.idempotency_retention_seconds * 1000),
             _budget_fingerprint(budget),
         ]
