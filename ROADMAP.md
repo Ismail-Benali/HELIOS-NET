@@ -52,7 +52,7 @@ business logic or bypass scope enforcement.
 | Priority | Work | State | Completion evidence |
 |---|---|---|---|
 | P2 | WAL durability and cryptographic review | **Transaction atomicity, cross-process serialization, and key provisioning merged; archive/recovery runbooks delivered (PRs #176, #177, #179, #200)** | PR #172 fail-closed review, PR #173 integrity hardening, and PR #176 durable transaction markers are merged. PR #177 added a cross-platform advisory lock held from begin through commit/rollback, locks standalone append and startup replay, refreshes LSN under the lock, and adds spawn-based multi-process contention tests. PR #179 delivered atomic/durable key provisioning with verified Windows DACLs. PR #200 (Issue #188) delivers the monitoring archive/restore procedures and non-destructive torn-tail operator recovery with fault-injection tests. The versioned standard-AEAD migration and the independent cryptographic review remain open production gates. |
-| P2 | Resource governance | **Implementation delivered in PR #204; post-sync exact-head CI required before merge** | Shared SQLite global pending cap (500), four active child leases, one lease per worker, cross-monitor orphan retirement, bounded dry-run-first terminal-observation retention, per-host SQLite pacing, deployment CPU/RSS enforcement, retry bounds, and archive/WAL recovery are merged. PR #204 adds the backend-neutral provider contract, schema-v8 idempotent SQLite reservations, optional Redis Lua global+host coordinator, immutable namespace policy, process-identity fencing, worker injection, and two-process/two-ledger Redis integration. Redis requires AOF, appendfsync=always, maxmemory-policy=noeviction, a healthy single primary, stable run_id, and coordinator clock monotonicity; asynchronous failover does not carry a strict global-cap guarantee. Exact-head Linux/Windows, lint, coverage, security, Docker, persistence, benchmark, and dedicated Redis workflows must pass after synchronization. SQLite remains default; distributed mode fails closed without silent local fallback. Provider-backed credential references/expiry and broader deployment measurements remain open. Monitoring requests remain credential-free; recurring monitoring stays disabled. |
+| P2 | Resource governance | **Merged — PR #204** | Shared SQLite global pending cap (500), four active child leases, one lease per worker, cross-monitor orphan retirement, bounded dry-run-first terminal-observation retention, per-host SQLite pacing, deployment CPU/RSS enforcement, retry bounds, and archive/WAL recovery are merged. PR #204 adds the backend-neutral provider contract, schema-v8 idempotent SQLite reservations, optional Redis Lua global+host coordinator, immutable namespace policy, process-identity fencing, worker injection, and two-process/two-ledger Redis integration. Redis requires AOF, appendfsync=always, maxmemory-policy=noeviction, a healthy single primary, stable run_id, and coordinator clock monotonicity; asynchronous failover does not carry a strict global-cap guarantee. All eight exact-head PR #204 workflows passed before merge. SQLite remains default; distributed mode fails closed without silent local fallback. Provider-backed credential references/expiry and broader deployment measurements remain open. Monitoring requests remain credential-free; recurring monitoring stays disabled. |
 
 ## P3 — Continuous asset monitoring
 
@@ -63,17 +63,18 @@ business logic or bypass scope enforcement.
 | P3 | Conditional verification | **Parent-owned execution, lineage validation, and unresolved summary implemented** | PR #157 adds the durable bounded child queue, PR #159 fences child work by parent lifecycle, PR #163 adds the one-shot scope-aware executor and immutable provenance-bearing observations, PR #165 wires explicit parent requests and non-adjudicating summaries, and PR #170 validates source-evidence lineage. Evidence conflict adjudication remains open. |
 | P3 | End-to-end monitoring scenario | **Monitoring-to-report path covered; broader recovery/reference scenarios open** | PR #165 adds the offline parent/child execution path; PR #170 validates source-reference lineage; PR #171 adds monitoring-to-campaign report integration and anomaly-linked risk rationale assertions. Remaining work is conflicting-evidence adjudication, crash/recovery across process boundaries, and reference-dataset evaluation. |
 
-**Exit gate:** the one-shot collector must remain scope-bound and lease-fenced.
+**Exit gate:** the one-shot collector remains scope-bound and lease-fenced.
 Parent/child lifecycle checks, explicit parent-owned request orchestration,
-source-reference lineage validation, and monitoring-to-report integration are
-implemented. PR #181 merged shared per-host request-slot reservations for DNS and
-HTTP probes across workers using the same SQLite ledger; exact-head CI passed on
-Linux and Windows. Post-merge validation also passed on master commit
-`b3d0e8d`: Build Pipeline, Lint, Coverage, Security, and Docker all succeeded. Recurring network collection remains disabled until deployment
-CPU/RSS governance, provider-backed credential expiry/rotation (inline secrets are rejected and credentialed collection is disabled), complete clock-skew/partial-failure
-policy, broader failure/cancellation measurements, and operator policy review
-are implemented and tested. Global queue/worker caps and bounded operator-invoked retention are
-implemented by PR #169.
+source-reference lineage validation, monitoring-to-report integration,
+deployment CPU/RSS enforcement, retry/partial-failure controls, boot-epoch
+lease fencing, archive/restore, non-destructive WAL recovery, and fleet-wide
+request governance are implemented. PR #204's exact-head Linux/Windows,
+native-wheel, lint, security, coverage, Docker, persistence, and dedicated
+Redis workflows passed before merge. Recurring scheduling remains disabled
+until provider-backed credential references and expiry/rotation, explicit
+conflicting-evidence adjudication, reference-dataset evaluation, and broader
+real-deployment measurements are reviewed and tested. Global queue/worker
+caps and bounded operator-invoked retention are implemented by PR #169.
 
 Offline snapshot and drift contracts live in `engine/monitoring.py`; durable
 SQLite persistence and checkpoints live in `engine/monitoring_store.py`. The
