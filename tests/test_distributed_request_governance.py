@@ -33,7 +33,7 @@ def _reserve_from_independent_ledger(
     start_event: Any,
     output: Any,
 ) -> None:
-    from time import monotonic, sleep
+    from time import monotonic, sleep, time as wall_time
 
     from engine.monitoring_store import MonitoringStore
     from engine.request_governance import (
@@ -67,7 +67,7 @@ def _reserve_from_independent_ledger(
         )
         if reservation.wait_seconds > 0:
             sleep(reservation.wait_seconds)
-        output.put((host, monotonic()))
+        output.put((host, reservation.scheduled_at, wall_time()))
 
 
 def _new_provider(
@@ -257,7 +257,7 @@ def test_two_processes_with_distinct_sqlite_ledgers_share_atomic_global_and_host
         process.start()
     start_event.set()
 
-    records: list[tuple[str, float]] = []
+    records: list[tuple[str, float, float]] = []
     try:
         for _ in range(8):
             item = output.get(timeout=20)
@@ -275,14 +275,18 @@ def test_two_processes_with_distinct_sqlite_ledgers_share_atomic_global_and_host
 
     assert all(process.exitcode == 0 for process in processes)
     assert len(records) == 8
-    ordered = sorted(timestamp for _, timestamp in records)
-    assert all(later - earlier >= 0.018 for earlier, later in zip(ordered, ordered[1:]))
+    ordered_slots = sorted(slot for _, slot, _ in records)
+    assert all(
+        round((later - earlier) * 1000) >= 25
+        for earlier, later in zip(ordered_slots, ordered_slots[1:])
+    )
     by_host: dict[str, list[float]] = defaultdict(list)
-    for host, timestamp in records:
-        by_host[host].append(timestamp)
-    for timestamps in by_host.values():
-        ordered_host = sorted(timestamps)
+    for host, slot, started_at in records:
+        assert started_at >= slot - 0.005
+        by_host[host].append(slot)
+    for slots in by_host.values():
+        ordered_host = sorted(slots)
         assert all(
-            later - earlier >= 0.035
+            round((later - earlier) * 1000) >= 45
             for earlier, later in zip(ordered_host, ordered_host[1:])
         )
