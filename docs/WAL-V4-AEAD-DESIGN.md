@@ -251,3 +251,37 @@ These values illustrate why a random-nonce design needs an explicit, conservativ
 For deterministic nonces, the analysis must establish a durable uniqueness invariant across: concurrent processes, process crash before/after encryption, torn writes, host restart, restoring an old filesystem snapshot, copying a WAL to another host, and key reuse. If a backup restore can roll the counter backwards while retaining the same key, the system must refuse encryption until it rotates to a fresh key or reconciles a trusted high-water mark.
 
 The design review must explicitly choose the acceptable failure mode: fail closed when uniqueness cannot be established, rather than attempt a best-effort nonce guess.
+
+
+## 16. Primitive-selection decision — preferred candidate, not production approval
+
+**Preferred candidate for the isolated v4 prototype: AES-256-GCM-SIV (RFC 8452), via the maintained `cryptography` AEAD API.**
+
+Reasoning:
+
+- WAL has crash, restore, and multi-process failure modes that make strict nonce uniqueness operationally difficult.
+- AES-GCM-SIV is specified as nonce-misuse resistant. Repeating a nonce is not catastrophic in the same way as ordinary GCM, although misuse still degrades security and must not become normal operation.
+- The API is available in `cryptography` starting at version 42.0.0, accepts a 32-byte key and 12-byte nonce, and authenticates AAD with a 16-byte tag.
+- This is a better fit for the WAL failure model than choosing ordinary AES-GCM solely for familiarity.
+
+Important qualifications:
+
+- RFC 8452 is an IRTF Informational RFC, not an Internet Standards Track specification. The algorithm has a public specification and independent analysis, but this does not substitute for implementation review.
+- The `cryptography` API may raise `UnsupportedAlgorithm` when the linked OpenSSL build lacks support. CI must verify actual availability on every supported OS/Python combination; do not silently fall back to AES-GCM or a custom implementation.
+- A 96-bit random nonce remains the prototype default candidate. Nonce repetition under GCM-SIV is less catastrophic, not free: it can reveal equality relationships and degrades the security bound. Continue to monitor per-key invocations/data volume and rotate keys according to a reviewed policy.
+- Prototype benchmarks must compare AES-256-GCM-SIV with AES-256-GCM on supported hardware and realistic WAL payload sizes. Performance alone cannot override the misuse-resistance requirement.
+- If Windows/Linux support is inconsistent, evaluate the supported-library AES-SIV API as a separate candidate; do not change algorithms at runtime.
+
+This decision authorizes only a throwaway/isolated compatibility and benchmark spike. It does not freeze the v4 wire format, authorize production code integration, or close the independent-review gate.
+
+## 17. Prototype acceptance gates
+
+The next engineering task must demonstrate:
+
+1. `cryptography>=42` installation and AESGCMSIV availability on each supported CI runner, including the actual linked OpenSSL backend.
+2. RFC 8452 known-answer vectors for AES-256-GCM-SIV, plus empty, boundary, and maximum-size tests.
+3. Modified nonce, AAD, ciphertext, and tag rejection.
+4. Documented behavior for repeated nonce tests: decryption compatibility and expected misuse-resistance properties, without treating reuse as acceptable operation.
+5. Cross-platform benchmark results against AES-256-GCM for representative WAL record sizes.
+6. Dependency pinning/upgrade policy and a fail-closed error when the primitive is unavailable.
+7. No imports or runtime behavior changes in `core/wal.py`; the prototype remains isolated until the format and lifecycle ADR is approved.
