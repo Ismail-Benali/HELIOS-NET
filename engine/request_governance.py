@@ -294,7 +294,7 @@ class RedisRequestGovernance:
         timeout_seconds: float = 1.0,
     ) -> RedisRequestGovernance:
         try:
-            import redis
+            import redis  # type: ignore[import-not-found]
         except ImportError as exc:
             raise RequestGovernanceConfigurationError(
                 "install the 'distributed' extra to use Redis governance"
