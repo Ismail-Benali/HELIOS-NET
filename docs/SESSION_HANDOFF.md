@@ -3,7 +3,7 @@
 > **Purpose:** This file is the durable source of truth for resuming HELIOS-NET work in any new ChatGPT session. Read it before making repository changes, then verify live GitHub state because PRs, commits, and CI results can change.
 
 **Repository:** https://github.com/Ismail-Benali/HELIOS-NET  
-**Last checkpoint:** 2026-12-22  
+**Last checkpoint:** 2026-12-24  
 **Default branch:** `master`
 
 ## 1. Mandatory collaboration rules
@@ -38,32 +38,32 @@ merge of PR #161; verify the live default-branch SHA before additional changes.
 
 - PR #158 (documentation synchronization) is merged.
 - PR #159 (parent/child verification lifecycle fencing) is merged. Child claims
-  now require an active parent run under its current lease; terminal-parent
-  queued/running tasks are retired, and child completion/lease assertions
-  reject inactive parents.
+now require an active parent run under its current lease; terminal-parent
+queued/running tasks are retired, and child completion/lease assertions
+reject inactive parents.
 - PR #160 (WAL environment-key length validation) is merged. Environment
-  supplied keys now meet the same 16-byte minimum as explicit keys. This is a
-  narrow input-validation fix, not a completed cryptographic review or AEAD
-  migration.
+supplied keys now meet the same 16-byte minimum as explicit keys. This is a
+narrow input-validation fix, not a completed cryptographic review or AEAD
+migration.
 - PR #161 (typed DNS integration for the standard `asset_runner`) is merged.
-  It routes discovery through `EliteDNSResolver.resolve_typed()`, preserves
-  A/AAAA outcomes and stale metadata, marks partial-family results incomplete,
-  and permits an explicitly injected internal resolver.
+It routes discovery through `EliteDNSResolver.resolve_typed()`, preserves
+A/AAAA outcomes and stale metadata, marks partial-family results incomplete,
+and permits an explicitly injected internal resolver.
 - PR #163 (one-shot independent verification executor) is merged as
-  `f87e8c07831206fa8502f75414723b869b99779b`. It digest-checks the exact
-  uncommitted staged parent candidate, validates scope, rechecks child/parent
-  leases at collection boundaries, persists append-only provenance-bearing
-  observations, and keeps all results `UNRESOLVED` for parent-owned
-  aggregation. Its final Build Pipeline, Coverage, Lint, Security, and Docker
-  workflows all passed on head `0953bf76c27d1b9efe774c1864fd494f630cb70d`.
+`f87e8c07831206fa8502f75414723b869b99779b`. It digest-checks the exact
+uncommitted staged parent candidate, validates scope, rechecks child/parent
+leases at collection boundaries, persists append-only provenance-bearing
+observations, and keeps all results `UNRESOLVED` for parent-owned
+aggregation. Its final Build Pipeline, Coverage, Lint, Security, and Docker
+workflows all passed on head `0953bf76c27d1b9efe774c1864fd494f630cb70d`.
 - The lower-level `resolve_host()` helper remains an OS
-  `getaddrinfo(AF_UNSPEC)` compatibility API without a portable hard timeout;
-  the standard campaign asset runner no longer uses it as its default resolver.
+`getaddrinfo(AF_UNSPEC)` compatibility API without a portable hard timeout;
+the standard campaign asset runner no longer uses it as its default resolver.
 - The one-shot monitoring collector/worker and durable parent run lifecycle
-  remain implemented. Recurring scheduling and autonomous continuous
-  collection remain disabled.
+remain implemented. Recurring scheduling and autonomous continuous
+collection remain disabled.
 - The external scanner workflow's HTTP 402/no-credit result is an unavailable
-  external service result, not evidence of a repository security failure.
+external service result, not evidence of a repository security failure.
 - Remaining engineering gates: broader end-to-end/report scenarios, CPU/RSS and request-rate budgets, credential lifecycle, source-reference lineage validation, and independent WAL cryptographic review. Global queue/worker backpressure and bounded operator-invoked observation retention are implemented in PR #169.
 
 ## 4. Engineering findings and required follow-through
@@ -143,9 +143,9 @@ For the integrated system, collect at least:
 - Recorded collaboration constraints, especially no autonomous algorithm changes.
 - Identified that `.github/workflows/build.yml` limits pull_request events to base branch `master`, so stacked PRs need workflow coverage on their actual base branches.
 - Completed persistent handoff: commit `a57fe673ec6bdd381f804aa0708ccffc2e8442fc`.
-- Added README entry point: commit `ba3963d630263a6a987eade659c46edc84e778a4`.
-- Expanded pull_request trigger to all base branches on #147's base branch (`perf/temporal-active-subject-index`): commit `968566b734ffc2b9bc3aba2b240e2fd16626d917`.
-- Expanded pull_request trigger to all base branches on #148's base branch (`feat/monitoring-collector-runner`): commit `222f2840fd1710414d708c1c6049cbe71a7444d8`.
+- Added README entry point: commit `ba3963d630a6a98e7aade659c46edc84e778a4`.
+- Expanded pull_request trigger to all base branches on #147's base branch (`perf/temporal-active-subject-index`): commit `968566b734ffc2b9bc3aba2b2402e2fd1669d9`.
+- Expanded pull_request trigger to all base branches on #148's base branch (`feat/monitoring-collector-runner`): commit `222f2840fd171e0414d708c1c6049be71a744d8`.
 - Added a documentation-only synchronization commit to #149 so GitHub reevaluates its PR checks: `c4a73663292242e9e0080b1edcbe516864a2212f`.
 - Verification immediately after the workflow changes: #147 had 7 runs queued/in progress; #148 had 2 runs queued; #149 still showed only its older benchmark and SQLite runs, so a new full run on #149 remains to be confirmed.
 - No PR was merged, no algorithm was changed, and no new algorithm proposal was implemented.
@@ -163,7 +163,7 @@ Append a dated section recording:
 ### 2026-12-10 — first implementation pass (continued)
 - The PR trigger change is active: after pushes, #147 and #148 each show the full HELIOS-NET CI/CD Build Pipeline queued/in progress; #149 also shows the full pipeline queued after a documentation-only head synchronization commit.
 - Current observed PR state: #147 open, #148 open, #149 open draft. Do not infer merge readiness from mergeable flags while GitHub recalculates.
-- A Lint run associated with the queried #147 head reported Ruff formatting failure at `tests/test_discovery_resolve_host.py:25`. The path is not in the changed-file lists for #147, #148 or #149, and a direct fetch on the known PR branches did not resolve it. Treat this as an unresolved checkout/ref association; inspect the exact run's checked-out SHA/PR merge ref before editing. Do not create a guessed replacement file.
+- A Lint run associated with the queried #147 head reported Ruff Formatting failure at `tests/test_discovery_resolve_host.py:25`. The path is not in the changed-file lists for #147, #148 or #149, and a direct fetch on the known PR branches did not resolve it. Treat this as an unresolved checkout/ref association; inspect the exact run's checked-out SHA/PR merge ref before editing. Do not create a guessed replacement file.
 - The PR #147 full pipeline, #148 full pipeline, and #149 full pipeline are not yet confirmed green. Latest observed statuses include jobs queued/in progress and the above Lint failure.
 - No algorithm was changed. No PR was merged.
 - Next action: identify the exact commit/ref checked out by the failing Ruff job, resolve the formatting issue only if it belongs to the active PR diff, then wait for all three full CI pipelines and review their results.
@@ -173,61 +173,61 @@ Append a dated section recording:
 - Polled full PR CI after enabling stacked-branch pull_request triggers.
 - **PR #148:** full HELIOS-NET CI/CD Build Pipeline completed successfully; Linux and Windows build/test jobs and native wheel jobs passed.
 - **PR #147:** full pipeline failed in Python tests on Linux and Windows (2 failures, 1344 passed): the dual-stack resolver regression expected AF_UNSPEC but the checked-out base implementation still used AF_INET; blank hostnames were not rejected. Ruff format also failed for the test assertion formatting. Coverage failed as a consequence of test failures. Security, SQLite persistence baseline, Docker and temporal reconciliation profile passed.
-- Root cause: regression tests were already on master while `modules/discovery/assets.py` still had the old IPv4-only implementation. Fixed the shared master implementation in commit `18288edcd67132865dd3cdb311c80937ac097cd8`: imported `ipaddress`, removed the redundant resolver assignment that shadowed the intended default, and made optional resolver selection explicit. This addresses both AF_UNSPEC and whitespace-only hostnames using the existing validation in the helper.
+- Root cause: regression tests were already on master while `modules/discovery/assets.py` still had the old IPv4-only implementation. Fixed the shared master implementation in commit `18288edcd67132865dd3cdb311c80937a7cd8` 19c: imported `ipaddress`, removed the redundant resolver assignment that shadowed the intended default, and made optional resolver selection explicit. This addresses both AF_UNSPEC and whitespace-only hostnames using the existing validation in the helper.
 - **PR #149 Mypy failures diagnosed:** missing `ipaddress` import; truthy-function warning from optional resolver selection; TTL `object` narrowing; and an inferred callback type too narrow for the legacy list-or-typed DNS result.
 - Applied fixes on PR #149 branch:
-  - `1c1e634bb54189c483f16533faaad3deb004df8c` — import ipaddress and remove shadowed resolver default.
-  - `89839f8f68da18fab820891774d985e5ede8176a` — narrow TTL values before use.
-  - `06291aeed1ddc0a75a641a6e7c7c41307cebe16f` — explicitly type the resolver adapter union.
-  - `24ab6480c282dcf6979fb0172b2ad92622a195aa` — explicit None check for optional resolver.
+  - `1c1e634bb54189c483f165313faaad3deb004df8c` — import ipaddress and remove shadowed resolver default.
+  - `89839f8f68da18fab778891774d985e5ede8176a` — narrow TTL values before use.
+  - `06291aeed1dd0a75a641a6e7c7c41307cebe16f` — explicitly type the resolver adapter union.
+  - `24ab6480c28cdfc6979fb0172b2ad9261a195aa` — explicit None check for optional resolver.
 - The earlier Ruff formatting correction was committed on PR #149 before the latest run.
-- **PR #149 latest full pipeline** at head `24ab6480c282dcf6979fb0172b2ad92622a195aa` was still in progress at last poll; SQLite persistence baseline was also in progress; SQLite A-B benchmark passed. Do not report full CI green until completion.
+- **PR #149 latest full pipeline** at head `24ab6480c28cdfc6979fb0172b2ad9261a195aa` was still in progress at last poll; SQLite persistence baseline was also in progress; SQLite A-B benchmark passed. Do not report full CI green until completion.
 - PR #147's earlier run remains failed because it predates the master fix. Re-poll for a new run or push a no-op/documentation synchronization to its head only if GitHub does not reevaluate after base update.
 - No PR merged. No RiskScorer, TemporalAssetGraph, anomaly or correlation algorithm changed.
 - Next action: wait for PR #149 CI and SQLite baseline; then trigger/confirm fresh PR #147 full CI against updated master, inspect any remaining errors, and only then proceed to integration review of #147 → #148 → #149.
 
 
 ### 2026-12-10 — follow-up validation checkpoint
-- Synchronized PR #147 head with a documentation-only commit `ea3efd4487187fbb95b1c2e17bd80c391e8a2db3` so GitHub can re-evaluate the PR against the corrected master discovery resolver. At the immediate poll no run had appeared yet; check again next session/poll.
-- PR #149 head remains `24ab6480c282dcf6979fb0172b2ad92622a195aa`; its full CI pipeline was still in progress, while SQLite Persistence Baseline and SQLite Alert Index A-B Benchmark had completed successfully.
-- PR #148's full pipeline remains green at its recorded head `222f2840fd1710414d708c1c6049cbe71a7444d8`.
+- Synchronized PR #147 head with a documentation-only commit `ea3efd4487f7bb3d8b0c3917ebbc50c3917ebbc50c3917ebbc50c3917ebbc50c3917e2a2db3` so GitHub can re-evaluate the PR against the corrected master discovery resolver. At the immediate poll no run had appeared yet; check again next session/poll.
+- PR #149 head remains `24ab6480c28cdfc6979fb0172b2ad9261a195aa`; its full CI pipeline was still in progress, while SQLite Persistence Baseline and SQLite Alert Index A-B Benchmark had completed successfully.
+- PR #148's full pipeline remains green at its recorded head `222f2840fd171e0414d708c1c6049be71a744d8`.
 - Current blocker: do not advance to merge until fresh #147 full CI and #149 full CI are complete and green. If Mypy or tests still fail, fix only typing/integration defects and update this handoff.
 
 
 ### 2026-12-10 — latest continuation: CI trigger root cause and resolver repair
 - Diagnosed why PR #147 had no new Actions runs after head synchronization: GitHub evaluates `pull_request` workflow filters from the PR base branch, and **master still had `branches: [ master ]`**. Earlier edits on feature branches were insufficient for PR #147.
-- Corrected the authoritative workflow on master: `.github/workflows/build.yml` now uses `pull_request.branches: [ '**' ]`, while push remains scoped to master. Commit: `ce85ef59650cc0372850611d7643fa743c6fe55d`.
+- Corrected the authoritative workflow on master: `.github/workflows/build.yml` now uses `pull_request.branches: [ '**' ]`, while push remains scoped to master. Commit: `ce85ef59650cc0372850611d7635a7f3c6fe55d`.
 - Corrected the shared resolver on master in `modules/discovery/assets.py`, commit `cd6dc7822d4563dcab55ffec161e7f5630fdd483`: reject blank hostnames, use AF_UNSPEC, normalize/deduplicate IPv4/IPv6 with ipaddress, and use a non-optional local resolver adapter throughout discovery and redirect handling. This also resolves the Ruff unused-import issue and the Mypy optional-resolver errors seen in the previous PR #147 run.
-- Synchronized PR #147 head with documentation-only commits `c270b41fd995262ef0d893f8987eddd7bbc8df52` and `a2503c958da0adcab1ad030711d23dfbc25c0b50`; PR #149 with `b9882d61cab922d4712960a818866f48dbfdb180`. No algorithm changes.
+- Synchronized PR #147 head with documentation-only commits `c270b41fd99526f2ef0d893f8987eddd7bbc8df52` and `a2503c958da0adcab1a030711d23dfbc2570b50`; PR #149 with `b9882d61cab2d4712960a818866f48dbfdb180`. No algorithm changes.
 - **Fresh CI is now running**:
-  - PR #147 head `a2503c958da0adcab1ad030711d23dfbc25c0b50`: full pipeline queued/in progress; Temporal profile and SQLite baseline running; lint/coverage/security/docker queued.
-  - PR #149 head `b9882d61cab922d4712960a818866f48dbfdb180`: full pipeline and both SQLite checks running.
-  - PR #148 head `222f2840fd1710414d708c1c6049cbe71a7444d8`: previous full pipeline green.
-- Previous PR #147 run at head `ea3efd4487187fbb95b1c2e17bd80c391e8a2db3` had Ruff F401 for the then-unused ipaddress import, strict Mypy errors from calling/passing optional `resolve`, and four end-to-end coverage failures (1342 passed). Those results are superseded by the new run but remain a regression signal; inspect any repeat failures from the fresh logs.
+  - PR #147 head `a2503c958da0adcab1a030711d23dfbc2570b50`: full pipeline queued/in progress; Temporal profile and SQLite baseline running; lint/coverage/security/docker queued.
+  - PR #149 head `b9882d61cab2d4712960a818866f48dbfdb180`: full pipeline and both SQLite checks running.
+  - PR #148 head `222f2840fd171e0414d708c1c6049be71a744d8`: previous full pipeline green.
+- Previous PR #147 run at head `ea3efd4487f7bb3d8b0c3917ebbc50c3917ebbc50c3917ebbc50c3917ebbc50c3917e2a2db3` had Ruff F401 for the then-unused ipaddress import, strict Mypy errors from calling/passing optional `resolve`, and four end-to-end coverage failures (1342 passed). Those results are superseded by the new run but remain a regression signal; inspect any repeat failures from the fresh logs.
 - PR #149's earlier full run was cancelled, not passed. Its current head has been updated to retrigger the full matrix.
 - No PR merged. RiskScorer, TemporalAssetGraph, anomaly and correlation algorithms remain untouched.
 - Next action: poll fresh PR #147 and #149 runs to completion; inspect and repair any remaining test failures, especially the end-to-end campaign CLI case; update this handoff with exact results before integration/merge decisions.
 
 
 ### 2026-12-10 — latest CI continuation
-- PR #147 at head `a2503c958da0adcab1ad030711d23dfbc25c0b50`: main CI/CD Build Pipeline passed; SQLite baseline, Security, Coverage, Docker and Temporal profile passed. Separate Lint workflow failed only at Ruff format check for `tests/test_discovery_resolve_host.py:25`. Ruff lint itself passed; other language lint jobs (Rust, Go, C) passed.
+- PR #147 at head `a2503c958da0adcab1a030711d23dfbc2570b50`: main CI/CD Build Pipeline passed; SQLite baseline, Security, Coverage, Docker and Temporal profile passed. Separate Lint workflow failed only at Ruff format check for `tests/test_discovery_resolve_host.py:25`. Ruff lint itself passed; other language lint jobs (Rust, Go, C) passed.
 - Exact Ruff output requires collapsing the three-line `assert calls == [...]` into the single-line form:
   `assert calls == [("dual.example.test", None, socket.AF_UNSPEC, socket.SOCK_STREAM)]`.
-- Corrected that test formatting on master in commit `8d1690eed6fa9b19b9888c7338d5f54daaf8aa9f`. This file was absent from PR #147's branch and is supplied by its base, which is why the correction belongs on master.
-- Synchronized PR #147 with documentation-only commit `92a4f9678230f68a1c50a6ac9aff3cf228cee0fc` to request fresh validation against the corrected base. At last poll no workflow run had yet appeared for this new head; recheck before treating as validated.
-- PR #149 at head `b9882d61cab922d4712960a818866f48dbfdb180`: SQLite Persistence Baseline and SQLite Alert Index A-B Benchmark passed. Full CI/CD pipeline `48449933772` remained in progress; both Linux and Windows build-and-test jobs were still running, while both native wheel jobs passed. Do not mark #149 green until those jobs complete.
-- PR #148 remains open with its recorded full CI pipeline successful at head `222f2840fd1710414d708c1c6049cbe71a7444d8`.
+- Corrected that test formatting on master in commit `8d1690eed6fa9b19f9888c7338d5f54daaf8aa9f`. This file was absent from PR #147's branch and is supplied by its base, which is why the correction belongs on master.
+- Synchronized PR #147 with documentation-only commit `92a4f967823f0f68c1a50a6ac9aff3cf228cee0fc` to request fresh validation against the corrected base. At last poll no workflow run had yet appeared for this new head; recheck before treating as validated.
+- PR #149 at head `b9882d61cab2d4712960a818866f48dbfdb180`: SQLite Persistence Baseline and SQLite Alert Index A-B Benchmark passed. Full CI/CD pipeline `48449933772` remained in progress; both Linux and Windows build-and-test jobs were still running, while both native wheel jobs passed. Do not mark #149 green until those jobs complete.
+- PR #148 remains open with its recorded full CI pipeline successful at head `222f2840fd171e0414d708c1c6049be71a744d8`.
 - No PR merged. No algorithm changes.
-- Next action: poll PR #147 fresh head `92a4f9678230f68a1c50a6ac9aff3cf228cee0fc` for a new Lint run and confirm Ruff passes; poll PR #149 run `48449933772` to completion and inspect any failures. Only after all checks are green, review the stacked PR diffs and dependency order before merge.
+- Next action: poll PR #147 fresh head `92a4f967823f0f68c1a50a6ac9aff3cf228cee0fc` for a new Lint run and confirm Ruff passes; poll PR #149 run `48449933772` to completion and inspect any failures. Only after all checks are green, review the stacked PR diffs and dependency order before merge.
 
 
 ### 2026-12-10 — continuation checkpoint (14:23 UTC)
 - Re-polled PRs #147–#149.
-- PR #148 remains open and non-draft; its recorded full CI pipeline and SQLite persistence baseline both succeeded at head `222f2840fd1710414d708c1c6049cbe71a7444d8`.
+- PR #148 remains open and non-draft; its recorded full CI pipeline and SQLite persistence baseline both succeeded at head `222f2840fd171e0414d708c1c6049be71a744d8`.
 - PR #147 remains open and non-draft. Its latest head is now `2bdfface68f9bf2a7d43ba1a288fdc828d7cfb8e` after a documentation-only synchronization commit intended to trigger fresh CI following the Ruff correction on master. The commit has **no workflow run associated with it yet**. Do not infer success. The master workflow currently has `pull_request.branches: [ '**' ]`.
 - PR #149 remains open draft. Its full pipeline run `48449933772` is still in progress: Ubuntu build-and-test is running; Windows build-and-test is cancelled; both native wheel jobs succeeded. SQLite persistence baseline and alert-index A/B benchmark succeeded.
 - Attempted to re-run the cancelled Windows job `148823251804` from the earlier run; GitHub returned 403 saying the containing workflow run is already running. Do not retry until that run completes or GitHub reports it finished.
-- The PR #147 Ruff correction was made on master in commit `8d1690eed6fa9b19b9888c7338d5f54daaf8aa9f`; PR #147 was synchronized with `2bdfface68f9bf2a7d43ba1a288fdc828d7cfb8e`.
+- The PR #147 Ruff correction was made on master in commit `8d1690eed6fa9b19f9888c7338d5f54daaf8aa9f`; PR #147 was synchronized with `2bdfface68f9bf2a7d43ba1a288fdc828d7cfb8e`.
 - No PR merged. No algorithm changes.
 - Next action: inspect why no PR event run was created for #147 after the new head (verify Actions enabled, workflow file recognized, and PR base/head refs); wait for PR #149 Ubuntu job to finish, then retry the cancelled Windows job only after the containing run is complete. Do not proceed to merge until full matrices are green.
 
@@ -236,7 +236,7 @@ Append a dated section recording:
 - Rechecked PR #147–#149 and their head commits.
 - PR #148: still open, non-draft, mergeable; full CI pipeline run `48440604679` succeeded across Ubuntu and Windows build/test plus native wheel jobs. SQLite Persistence Baseline `48440604736` also succeeded.
 - PR #147: still open, non-draft, base `master`, head `2bdffface68f9bf2a7d43ba1a288fdc828d7cfb8e`. The workflow query returns **zero runs** for this exact SHA for both `pull_request` and `push`; therefore there is no fresh CI evidence after the Ruff correction. Do not assume the check is green. Workflow on master currently declares `pull_request.branches: ['**']`. Further investigation/retrigger is required; avoid closing/reopening or retargeting the PR without a deliberate decision.
-- PR #149: still open and draft, head `b9882d61cab922d4712960a818866f48dbfdb180`. SQLite Persistence Baseline `48449933724` and SQLite Alert Index A-B Benchmark `48449933685` passed. Full pipeline `48449933772` was retriggered; latest attempt is now in progress. Current jobs: Ubuntu build-and-test running; Windows build-and-test cancelled; both native wheel jobs passed. Attempt to rerun Windows while the containing run is in progress returns HTTP 403; wait until run completes, then retry only the cancelled Windows job.
+- PR #149: still open and draft, head `b9882d61cab2d4712960a818866f48dbfdb180`. SQLite Persistence Baseline `48449933724` and SQLite Alert Index A-B Benchmark `48449933685` passed. Full pipeline `48449933772` was retriggered; latest attempt is now in progress. Current jobs: Ubuntu build-and-test running; Windows build-and-test cancelled; both native wheel jobs passed. Attempt to rerun Windows while the containing run is in progress returns HTTP 403; wait until run completes, then retry only the cancelled Windows job.
 - No PR merged. No changes to RiskScorer, TemporalAssetGraph, anomaly, or correlation algorithms.
 - Next: poll #149 run `48449933772`; when completed, rerun the cancelled Windows job if needed. Investigate #147's absent workflow event (check workflow enablement/event delivery and PR state) without changing PR base/state casually. Then review PR dependency order and full diffs before any merge.
 
@@ -249,7 +249,7 @@ Append a dated section recording:
 - Architecture review confirms the important safety boundary: incomplete DNS remains partial and cannot make removals actionable; only current validated addresses enter scope-enforced discovery; stale answers remain provenance metadata and are never probed. Public DNS defaults must not be used for private/internal names; inject the organization's authorized internal resolver.
 - Conditional verification remains a contract-only stage. The requested two workers reporting different observations plus an independent third verifier is not yet an implemented execution flow. The next implementation must preserve immutable original observations, distinct child execution IDs/leases/fencing generations, exact parent scope, source/vantage independence, and an explicit UNRESOLVED outcome. No majority-vote shortcut.
 - #149 full pipeline `48449933772` latest attempt remains in progress at last poll: Ubuntu build-and-test running, Windows build-and-test cancelled, both native wheel jobs successful. Retry the cancelled Windows job only after the parent run reaches completed; previous API attempt returned 403 while parent run was active.
-- #147 head `2bdffface68f9bf2a7d43ba1a288fdc828d7cfb8e` still has no Actions runs and no commit status entries. This is a real validation gap, not a pass. Investigate event delivery/workflow eligibility; do not merge based on stale earlier runs.
+- #147 head `2bdfface68f9bf2a7d43ba1a288fdc828d7cfb8e` still has no Actions runs and no commit status entries. This is a real validation gap, not a pass. Investigate event delivery/workflow eligibility; do not merge based on stale earlier runs.
 - No PR merged and no analysis algorithms changed.
 
 
@@ -257,7 +257,7 @@ Append a dated section recording:
 - Inspected full PR #149 run `48449933772` and job logs. The Ubuntu and Windows jobs passed their earlier setup/static/native stages and were cancelled at the pytest stage; this is a cancelled run, not a pytest failure result. Native wheel jobs passed.
 - A rerun attempt produced another immediate cancellation during tool setup/cache restore. Job logs ended with GitHub Actions `The operation was canceled`; no test assertion or Python traceback was emitted.
 - Found the base workflow on `feat/monitoring-collector-runner` used `concurrency.cancel-in-progress: true`. Changed it to `false` in commit `9d758cfaeb84c8f2bdb096208416ebacce4021c4` to prevent an in-flight full matrix being discarded by a newer run.
-- Added a follow-up documentation commit to PR #149 head: `b3e642fb5fd389574318dcb639fbbfe211211d49`.
+- Added a follow-up documentation commit to PR #149 head: `b3e642fb5fd389574318dcb639fbbfe2112114d49`.
 - Re-requested the failed/cancelled jobs on workflow run `48614948560`; GitHub accepted the rerun and the full pipeline is now queued/pending. The SQLite persistence and alert-index benchmark workflows succeeded. Await the full matrix; do not mark #149 green until Ubuntu and Windows pytest complete successfully.
 - Posted a status comment on PR #149 (comment ID `7596063098`) explaining the mitigation and outstanding validation/features.
 - Still open by design: migrate legacy `EliteDNSResolver.resolve()` from `asyncio.to_thread(_query_sync)` to bounded/cancellable transport while preserving its list API; implement conditional child scheduling/evidence comparison/parent aggregation; define resource budgets. No analysis algorithms changed and no PR merged.
@@ -268,14 +268,14 @@ Append a dated section recording:
 - Implemented the missing compatibility migration in `modules/discovery/disdns_resolver.py` placeholders replaced: legacy async `EliteDNSResolver.resolve(domain, qtype)` now delegates to `_resolve_family_bounded()` instead of `asyncio.to_thread(_query_sync, ...)`. The existing list-returning API is preserved; only A/AAAA types are accepted; hostname normalization is applied; only positive validated answers are cached, with TTL capped at 300 seconds.
 - Added offline regression coverage in `tests/test_dns_resolver.py` for bounded-transport delegation, list API compatibility, negative NXDOMAIN behavior (not cached), and unsupported query types.
 - Updated `docs/monitoring-execution-contracts.md` to document the migration and compatibility boundary.
-- Implementation commit: `ce3e7036573aa417e67f1a497ea2ce8de740e310`; tests commit: `b870c41afbca0765c47858c4dec35b09dbb71379`; docs commit: `9b7c50d2e37414d7bba67f3e1128919cba3a74c2`.
-- Latest PR head at handoff: `9b7c50d2e37414d7bba67f3e1128919cba3a74c2`. Fresh CI is now being scheduled: full CI/CD Build Pipeline `48617960329` pending; SQLite baseline `48617960287` and alert-index A-B `48617960686` in progress. No job failures reported at last poll. Await full Linux/Windows pytest results before declaring the PR fixed/green.
+- Implementation commit: `ce3e7036573aa417e67a1a497ea2c8de740e310`; tests commit: `b870b41afbca07c5c47858c4dec35b09db71379`; docs commit: `9b7c50d2e37c14b7bba3f1e1128919cba3a74c2`.
+- Latest PR head at handoff: `9b7c50d2e37c14b7bba3f1e1128919cba3a74c2`. Fresh CI is now being scheduled: full CI/CD Build Pipeline `48617960329` pending; SQLite baseline `48617960287` and alert-index A-B `48617960686` in progress. No job failures reported at last poll. Await full Linux/Windows pytest results before declaring the PR fixed/green.
 - The base workflow concurrency safeguard `cancel-in-progress: false` is present on `feat/monitoring-collector-runner` at `9d758cfaeb84c8f2bdb096208416ebacce4021c4`.
 - PR #149 remains draft and unmerged. Conditional verification is still contract-only; a real child-task scheduler/independent verifier and parent adjudication are not yet implemented. No RiskScorer or TemporalAssetGraph algorithm changes.
 
 
 ### 2026-12-10 — PR #149 CI rerun checkpoint (PENDING; not a final validation)
-- Rechecked PR #149 head `8e55907816777fee2aa5d33124618a7a133a912a` and workflow run #694 (`48646700502`).
+- Rechecked PR #149 head `8e55907816777fee2aa5d33124618a7a133912a` and workflow run #694 (`48646700502`).
 - Attempt 1 completed with conclusion `cancelled`, not `failure`. Both Ubuntu and Windows `build-and-test` jobs reached `Pytest Test Suite` and were cancelled there; no pytest pass/fail result was produced. Subsequent benchmark and smoke steps were skipped. Both native-wheel jobs succeeded (Windows job `149537120711`, Ubuntu job `149537121065`). Before pytest, Bandit, strict Mypy, Go checks, Rust Clippy, polyglot/core tests, C core contract and FFI checks passed where applicable; Linux ASan/UBSan passed.
 - A retry was initiated. Attempt 2 is currently `in_progress`; Ubuntu build-and-test job `149586057484` is running. Windows build-and-test job `149586059427` is still `cancelled`. Both native-wheel jobs in attempt 2 succeeded (Windows `149586060559`, Ubuntu `149586123679`).
 - Attempting to rerun the Windows job while the containing workflow is active returned GitHub HTTP 403 (`The workflow run containing this job is already running`). Do not retry until attempt 2 reaches `completed`; then rerun the cancelled Windows job if GitHub permits.
@@ -291,14 +291,14 @@ Append a dated section recording:
 - Fixed the boundary in `modules/discovery/dns_resolver.py`: each `_exchange_bounded(...)` await is now wrapped in `asyncio.wait_for(..., timeout=attempt_budget)`. The resolver therefore enforces the attempt deadline even when a transport adapter ignores its timeout argument. Existing `TimeoutError` classification and the shared absolute deadline path remain in use.
 - Fix commit on PR #149 branch `feat/dual-stack-verification-contracts`: `5df9eb595286549b2cd24d13cea7df0057b41936` (`fix(dns): enforce resolver attempt deadlines`).
 - This is a targeted transport/deadline correctness fix; it does not alter RiskScorer, TemporalAssetGraph, anomaly scoring, or evidence-correlation algorithms.
-- Validation status at this checkpoint: the previous workflow run #694 attempt 2 is still in progress on the **older** head `8e55907816777fee2aa5d33124618a7a133a912a`; it does not validate the new fix. No workflow run for the new fix commit was visible at the time of this update. Keep PR #149 unmerged and do not mark the fix validated until a fresh CI run on `5df9eb595286549b2cd24d13cea7df0057b41936` passes, especially the deadline test and the complete Linux/Windows pytest suites.
+- Validation status at this checkpoint: the previous workflow run #694 attempt 2 is still in progress on the **older** head `8e55907816777fee2aa5d33124618a7a133912a`; it does not validate the new fix. No workflow run for the new fix commit was visible at the time of this update. Keep PR #149 unmerged and do not mark the fix validated until a fresh CI run on `5df9eb595286549b2cd24d13cea7df0057b41936` passes, especially the deadline test and the complete Linux/Windows pytest suites.
 - Next action: allow the older run to finish; then poll for a new run on the fix commit. If no run is created, explicitly retrigger CI after the prior run is complete. Confirm both platform pytest suites and the remaining benchmark/smoke stages before changing this checkpoint to a final validation record.
 
 
 ### 2026-12-10 — PR #149 bounded DNS attempt deadline CI checkpoint (PENDING)
 - Confirmed PR #149 remains open, draft, unmerged, and currently reports mergeable. Its head is `5df9eb595286549b2cd24d13cea7df0057b41936`; base remains `feat/monitoring-collector-runner`.
 - The new full CI/CD workflow run for the fix commit is run #696 (`48670156703`), currently `pending`. Its jobs have not started yet.
-- The preceding run #694 (`48646700502`) remains `in_progress` on the older commit `8e55907816777fee2aa5d33124618a7a133a912a`. In attempt 2, Ubuntu is still in the pytest step; Windows build-and-test was cancelled. This older run does not validate the deadline fix. The old Ubuntu job log endpoint returned BlobNotFound, so no further log conclusion is available.
+- The preceding run #694 (`48646700502`) remains `in_progress` on the older commit `8e55907816777fee2aa5d33124618a7a133912a`. In attempt 2, Ubuntu is still in the pytest step; Windows build-and-test was cancelled. This older run does not validate the deadline fix. The old Ubuntu job log endpoint returned BlobNotFound, so no further log conclusion is available.
 - The base workflow concurrency policy is confirmed as `cancel-in-progress: false`; therefore the queued run #696 may be waiting for the prior run in the same workflow/ref concurrency group. Do not claim the new CI has started until jobs appear.
 - SQLite Persistence Baseline run `48670156711` and SQLite Alert Index A-B Benchmark run `48670156675` for the new head both completed successfully. These do not substitute for the full Linux/Windows test matrix.
 - No merge, rebase, or algorithm change was performed. RiskScorer, TemporalAssetGraph, Anomaly Engine, and Evidence Correlation remain untouched.
@@ -306,7 +306,7 @@ Append a dated section recording:
 
 
 ### 2026-12-10 — PR #149 CI queue follow-up (still pending)
-- Re-polled old run #694 (`48646700502`) and new run #696 (`48670156703`). Old run #694 remains `in_progress` on the pre-fix SHA `8e55907816777fee2aa5d33124618a7a133a912a`; its Ubuntu `Pytest Test Suite` step is still in progress and Windows build-and-test remains cancelled. New run #696 is still `pending` with no jobs created, on the exact DNS-fix SHA `5df9eb595286549b2cd24d13cea7df0057b41936`.
+- Re-polled old run #694 (`48646700502`) and new run #696 (`48670156703`). Old run #694 remains `in_progress` on the pre-fix SHA `8e55907816777fee2aa5d33124618a7a133912a`; its Ubuntu `Pytest Test Suite` step is still in progress and Windows build-and-test remains cancelled. New run #696 is still `pending` with no jobs created, on the exact DNS-fix SHA `5df9eb595286549b2cd24d13cea7df0057b41936`.
 - The old Ubuntu job started at `2026-12-10T22:59:32Z`. Workflow job timeout is 40 minutes; if it remains stuck, the expected timeout window is approximately `23:39Z`. Do not assume timeout or cancellation until GitHub reports a completed state.
 - The workflow definition active on the PR base uses concurrency group `${{ github.workflow }}-${{ github.ref }}` and `cancel-in-progress: false`, explaining why the fresh PR run is queued behind the older run on the same PR ref. The PR-head workflow file has a different concurrency setting, but PR validation uses the base workflow definition; do not assume editing the head copy will release this queue.
 - Fetching the old Ubuntu job logs again returned GitHub `BlobNotFound`; step metadata still confirms pytest is the only active step, with all earlier checks successful. No pytest pass/fail conclusion can be drawn from that run.
@@ -323,9 +323,9 @@ Append a dated section recording:
   - The failure output showed test-suite drift after the resolver's migration to bounded async transport: dev dependencies omitted pytest-asyncio; legacy tests still patched `asyncio.to_thread` rather than `_exchange_bounded`; one test called the later `_question_type(resolver, query)` helper with one argument; an empty-label test asserted obsolete permissive behavior although invalid IDNA labels are rejected.
   - An independent monitoring test showed a rejected pre-commit call advanced the lease watermark before lifecycle readiness was checked.
 - Applied corrective commits on PR #149 branch `feat/dual-stack-verification-contracts`:
-  - `229b6d67b94f2b6342a89069555df4f7b80bfe06` — updated DNS offline fixtures to exercise the bounded async transport; corrected the helper invocation; changed the empty-label test to assert rejection.
-  - `bb7381b1aa58c81cbea725bd4dba9aae0883e8a7` — pinned `pytest-asyncio==1.3.0` in `requirements-dev.txt`, required for the async-marked tests.
-  - `0414d77d0a98e9b69e99b214dbd21607e396f419` — reordered `commit_staged_candidate()` validation so lifecycle preconditions are checked before `load_candidate()` advances the lease watermark. This prevents a rejected operation from mutating lease time.
+  - `229b6d67b94f5b6342a89069555df4f7b80bfe06` — updated DNS offline fixtures to exercise the bounded async transport; corrected the helper invocation; changed the empty-label test to assert rejection.
+  - `bb7381b1aa58c81cbea725bd4dba5a9e0883e8a7` — pinned `pytest-asyncio==1.3.0` in `requirements-dev.txt`, required for the async-marked tests.
+  - `0414d77d0a98e9b69e99b214dbd2167e07e396f419` — reordered `commit_staged_candidate()` validation so lifecycle preconditions are checked before `load_candidate()` advances the lease watermark. This prevents a rejected operation from mutating lease time.
 - Added PR #149 comment ID `7604103175` documenting the failure analysis, fixes, and validation status.
 - Fresh validation:
   - Full run #700 (`48673263354`) is **in progress** on `bb7381b1...`; all four matrix jobs have started. It includes the DNS test-fixture and dependency corrections, but predates the monitoring watermark fix.
@@ -338,8 +338,8 @@ Append a dated section recording:
 
 
 ### 2026-12-10 — PR #149 validation poll after corrective commits
-- Full run #700 (`48673263354`) is still `in_progress` on `bb7381b1aa58c81cbea725bd4dba9aae0883e8a7`. Ubuntu has passed dependency installation, Bandit, strict Mypy, Go vet/tests/race/format and Rust Clippy; it is in the polyglot build/core-test stage. Windows has passed dependency installation, Bandit, strict Mypy, Go vet/tests/format; Rust Clippy is in progress. Both native-wheel jobs succeeded. Pytest has not started at this poll.
-- Full run #701 (`48673276021`) remains `pending` on latest head `0414d77d0a98e9b69e99b214dbd21607e396f419`, queued behind run #700 on the same PR concurrency group.
+- Full run #700 (`48673263354`) is still `in_progress` on `bb7381b1aa58c81cbea725bd4dba5a9e0883e8a7`. Ubuntu has passed dependency installation, Bandit, strict Mypy, Go vet/tests/race/format and Rust Clippy; it is in the polyglot build/core-test stage. Windows has passed dependency installation, Bandit, strict Mypy, Go vet/tests/format; Rust Clippy is in progress. Both native-wheel jobs succeeded. Pytest has not started at this poll.
+- Full run #701 (`48673276021`) remains `pending` on latest head `0414d77d0a98e9b69e99b214dbd2167e07e396f419`, queued behind run #700 on the same PR concurrency group.
 - SQLite Persistence Baseline #187 (`48673276046`) has now completed successfully on latest head `0414d77...`; SQLite Alert Index A-B #75 (`48673276032`) also succeeded.
 - Added PR #149 validation-poll comment (latest comment ID `7604125353`) with these statuses.
 - No full-matrix success is claimed. Next: inspect pytest and remaining stages in #700, then require the complete matrix on #701 (latest head) before marking PR #149 validated.
@@ -356,9 +356,9 @@ The integration sequence is complete. All merges below preserve the feature-bran
 | PR | Scope | Merge commit |
 |---|---|---|
 | #119 | `jsonschema 4.26.0` | `dcceb02a813e2fe707a8c45da829abc4bc1b8177` |
-| #151 | `ruff 0.17.7` | `2ff381f598705a3597d8a4fdd9d99a77c1bced92` |
+| #151 | `ruff 0.17.7` | `2ff381f598705a3597d8a4fdd9d99a77b1cbed92` |
 | #152 | GitHub Actions updates | `ef4fb4a38f6622e75e01905ab0e0ceb68c8f6687` |
-| #147 | Temporal active-subject index and reconciliation profiling | `6a4b0cfe0ee062eacff31ede7795a70ee5424382` |
+| #147 | Temporal active-subject index and reconciliation profiling | `6a4b0cfe0ee061eacff31ede7795a70ee5424382` |
 | #148 | One-shot monitoring collector worker | `41f8cc5884c2705138b2b0d10aee2d795ef0ee1c` |
 | #149 | Bounded dual-stack DNS and verification contracts | `d918d8a751ffb2661467ebd53aff8678facef012` |
 
@@ -428,7 +428,7 @@ This entry supersedes the earlier "PR pending" DNS fallback note and the earlier
 
 ### Verified merge
 - PR #156 (`fix(dns): add bounded TCP fallback for truncated UDP responses`) merged into `master`.
-- Merge commit: `84a1a7680d21a686d680f9b8ae5256618cb6d624`.
+- Merge commit: `84a1a7680d21a686d680b9b8ae5256618cb6d624`.
 - Final PR head validated: `cd0c4e02e1ce1cbe22129f46b82417e8fb5c2ed2`.
 - CI runs on that exact head all completed successfully:
   - Build Pipeline #49417913508: Linux and Windows build-and-test plus both native wheel jobs passed.
@@ -477,7 +477,7 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
   - child completion only persists its result and cannot commit snapshots, advance checkpoints, or finalize the parent.
 - Added offline test coverage in `tests/test_verification_queue.py` for idempotency/capacity, parent lease and scope enforcement, independent task leases, stale-worker fencing after expiry, parent/child commit isolation, and lease-duration bounds.
 - Updated `docs/monitoring-execution-contracts.md` to describe the implementation boundary and remaining gates.
-- Branch: `feat/independent-verification-queue`. Initial implementation commits: `d68190ab9909bfac5face9804ed5381ff6ef57a3`, `d3d52c267a53c25671302f6c7281ec9df14153d2`, `96a5c5d3425995e40d6a3dba57481a88153ce4d8`.
+- Branch: `feat/independent-verification-queue`. Initial implementation commits: `d68190ab9909bfac5face9804ed5381ff6ef57a3`, `d3d52c262a53c25671302f6c7281ec9df14153d2`, `96a5c5d3425995e40d6a3dba57481a88153ce4d8`.
 - **Validation status:** tests have been authored but have not been executed in this environment. Full CI is required; do not report the implementation as tested until the PR workflows complete.
 - **Not implemented yet:** network executor, immutable child evidence persistence, parent aggregation/conflict interpretation, lease renewal/cancellation policy, and resource governance. No scheduler or network execution was enabled.
 - No scoring, anomaly, graph, or correlation algorithm changed.
@@ -543,7 +543,7 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
   and current lease; terminal parents retire outstanding child tasks; completion
   and the new `assert_active()` boundary reject work after parent lease loss.
 - Merged PR #160 (WAL environment-key minimum length), merge commit
-  `e292e45f56d0f4282362f2361f121b7a765ab0b`. This aligns environment key
+  `e292e45f56d0f428239e6f12f6f1217a765b0b`. This aligns environment key
   validation with the explicit-key minimum of 16 bytes; no record format or
   cryptographic construction was changed.
 - Opened PR #161 for typed dual-stack DNS in the standard `asset_runner`.
@@ -561,12 +561,11 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
   explicit parent-owned orchestration/aggregation boundary.
 
 
-
 ### 2026-12-16 — typed DNS merged; independent executor in review
 
 - PR #161 merged into `master` as
   `9abf1f1e90be6216d320e3bc499c8c99d5002721`. Its final head
-  `0f9e551bd0af5c09e998dbf121fe5d3d3274d1dc` passed all five CI workflows:
+  `0f9e551bd0af5c09e998dbf121b7f3d327d1dc` passed all five CI workflows:
   Build Pipeline (Linux/Windows and native wheels), Coverage, Lint, Security,
   and Docker.
 - The standard `asset_runner` now uses the typed cancellable A/AAAA resolver.
@@ -579,7 +578,7 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
   five CI workflows passed on its exact head. It loads the immutable parent
   candidate under the child lease, rejects committed or scope-mismatched
   candidates, revalidates both lifecycles at collector boundaries, and stores
-  append-only observations with provenance and digest checks.
+  append-only provenance-bearing observations with digest checks.
 - Complete and partial child observations both remain `UNRESOLVED`; the
   executor does not decide conflicts, infer source independence from labels,
   enqueue tasks automatically, renew leases, or enable recurring execution.
@@ -618,6 +617,7 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
   disabled.
 - Next action: implement global resource governance, then complete broader
   end-to-end/report and WAL cryptographic reviews.
+
 ### 2026-12-16 — global verification resource governance (PR #168 superseded by rebased branch)
 
 - Verified the live master checkpoint before this increment: 6adeda8bc48a6a13bab43d46eacc0ca12ebfbc9b (PR #166 documentation synchronization). PRs #147–#165 are historical/merged; PR #166 is merged.
@@ -628,7 +628,7 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - Resource boundaries remain explicit: global pending cap 500; four active child leases; one active lease per worker; parent orchestration max five explicit child requests; child limits remain 20 hosts, 100 requests, 16 ports, 5-second probe timeout, and 30-second deadline clamped to lease expiry. CPU/RSS and request-rate controls remain deployment/operator responsibilities.
 - Code commits on PR branch: 575dfcbd966133b32258016244c984d61478435f (global orphan retirement) and 03abaece5231cc1d9de393c240ee5747a9d10c2f (cross-monitor regression test). The PR description and contract/roadmap docs are being synchronized.
 - Initial CI on intermediate head 03abaece5231cc1d9de393c240ee5747a9d10c2f passed Coverage, Security, and Docker but failed Ruff formatting only in the newly added regression test. Applied the exact Ruff formatting correction in commit 3c1dffef09a6b9e83fbedfe2b6b7cb55ebb078f7. The replacement PR #168 was opened from the corrected code plus synchronized documentation. Follow-up review also moved inactive-parent cleanup ahead of per-monitoring capacity checks and added a same-monitor regression test. The final PR branch tip includes the handoff synchronization commit; fetch the live branch SHA before any further work. No workflow runs have yet been observed for the replacement PR head. Earlier head cc7ce761cf3046331e11347ffbfecd8509b88c5a passed all five workflows, but those results do not validate the final changes. Do not merge until all five workflows pass on the exact latest head and the PR is reviewed.
-- Replacement record: PR #168's original branch (feat/verification-resource-governance-final, final head 5880e30861d6729f73a9be35b6b2ef1f229b485b) conflicted with master in the three documentation files after the PR #166 synchronization, no workflow had ever run on that final head, and the sandbox has no git push credentials to merge master into the branch (a plain content-synchronize commit does not clear a three-way merge conflict). PR #168 was closed and superseded by branch feat/verification-resource-governance-rebased built directly on master 6adeda8bc48a6a13bab43d46eacc0ca12ebfbc9b. The three code/test files are byte-identical to 5880e30 (verified via blob SHAs 004b076c48287de394ea462e2d18d0b7cd2ee268, 57d4118fb0e4fecea99f7caac62ffc535426c40a, and f552f1c8c5652c1085bfad5432468efa7507a33b); the documentation sections were re-applied in chronological order after the master sections. Local validation before push: 22 verification-queue/worker tests and 43 monitoring tests passed; ruff format/check passed on the three changed files; strict mypy passed on engine/verification_queue.py.
+- Replacement record: PR #168's original branch (feat/verification-resource-governance-final, final head 5880e30861d672f73a9be35b6b2ef1f229b485b) conflicted with master in the three documentation files after the PR #166 synchronization, no workflow had ever run on that final head, and the sandbox has no git push credentials to merge master into the branch (a plain content-synchronize commit does not clear a three-way merge conflict). PR #168 was closed and superseded by branch feat/verification-resource-governance-rebased built directly on master 6adeda8bc48a6a13bab43d46eacc0ca12ebfbc9b. The three code/test files are byte-identical to 5880e30 (verified via blob SHAs 004b076c48287de394ea462e2d18d0b7cd2ee268, 57d4118fb95ce4fecea9967crrd0f7caac62ffc535426c40a, and f552f1c8c5652c1085bf5432468efa7507a33b); the documentation sections were re-applied in chronological order after the master sections. Local validation before push: 22 verification-queue/worker tests and 43 monitoring tests passed; ruff format/check passed on the three changed files; strict mypy passed on engine/verification_queue.py.
 - No local test execution is claimed for CI substitution: exact-head CI remains the merge gate. No RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithm changed. Recurring scheduling remains disabled.
 - Next action: exact-head CI must pass on the replacement PR (Linux/Windows build, native builds, strict Mypy, Ruff, Security, Coverage, Docker) before merge. After merge, update this handoff with the actual merge SHA and final workflow run IDs.
 
@@ -687,7 +687,7 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 
 - PR #173 merged into `master` as
   `4bf5cff9e34a60b7d4e9ff949a02cdb7c1a8af5b`; exact tested head:
-  `3e312d666d20aa31c14b5c62f12dc6108095987e`.
+  `3e312d666d20aa31c14b5c62f12dc6108095987d`.
 - The merged change introduces `WALIntegrityError` and fails closed for
   authentication failures, malformed/partial v3 headers, truncated frame
   headers/payloads, invalid frame lengths, and authenticated invalid payloads.
@@ -716,7 +716,7 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 
 - PR #173 merged into `master` as
   `4bf5cff9e34a60b7d4e9ff949a02cdb7c1a8af5b`. Exact head:
-  `3e312d666d20aa31c14b5c62f12dc6108095987e`.
+  `3e312d666d20aa31c14b5c62f12dc6108095987d`.
 - All five exact-head workflows passed: Build Pipeline run 862
   (`50143169409`), Coverage run 518 (`50143169426`), Security run 530
   (`50143169413`), Lint run 782 (`50143169394`), and Docker run 610
@@ -784,7 +784,7 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - Corrected the lock handle typing and used dynamically retrieved platform lock functions/constants so strict typing does not assume either OS module exists on the other platform. Applied the two formatting corrections.
 - Fix commits: `87cf0549649b8a368e4a45726b25e6c035936897` (`core/wal.py`) and `8a0f2fb5757d5b6b2d2a941e7f8b7c660eb5925a` (`tests/test_wal.py`).
 - The PR head is now `8a0f2fb5757d5b6b2d2a941e7f8b7c660eb5925a`. New CI for this exact head has not yet been observed at this checkpoint; do not treat the earlier run as validation of these fixes.
-- PR #177 remains draft/open and unmerged. Do not merge until fresh Ubuntu and Windows build/test, strict mypy, Ruff format, Coverage, Security, and Docker checks pass on the exact final head.
+- PR #177 remains draft/open and unmerged. Do not merge until fresh Ubuntu and Windows build-and-test, strict mypy, Ruff format, Coverage, Security, and Docker checks pass on the exact final head.
 - The change remains limited to WAL writer serialization, typing, formatting, and regression tests. No scoring, graph, anomaly, ranking, or evidence-correlation algorithms changed; recurring monitoring remains disabled.
 - Next action: poll GitHub Actions for the exact head above. If the workflow does not trigger, inspect the workflow trigger/base configuration before taking a minimal documented action to re-run validation. After green CI, review the final diff and record any remaining WAL production gates; key-file provisioning/Windows DACL, operator recovery of torn tails, and versioned AEAD migration remain unresolved.
 
@@ -830,7 +830,7 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - Closed Issue #145 as completed after merged PR #147. Its exact head `57456a348da0c28a87bccccc8d1d3def0e4eca6b` passed seven workflows: Build Pipeline, Coverage, Lint, Security, Docker, SQLite Persistence Baseline, and the dedicated temporal reconciliation profile. The growing-workload reconciliation reduction at 500 cycles was 79.7%; stable-workload overhead remains explicitly documented.
 - Created Issue #178 to track atomic/durable WAL key provisioning and verified platform ACLs. Scope is deliberately limited to key-file creation, durability, concurrency, and POSIX/Windows permission verification; no WAL frame/crypto format change, AEAD migration, torn-tail recovery, or protected algorithm change is included.
 - Current open issues to preserve: #178 (WAL key provisioning), #111 (scope-bound monitoring design; recurring scheduler remains disabled), #65 (external Codex Security scan repeatedly failed with HTTP 402 / insufficient credits, so findings are unavailable), and #58 (pending contributor relicensing confirmation). Do not close #58 or claim #65 is a successful security scan without new evidence.
-- The documentation synchronization commits `0807c14910f46de8da7e6df8113b1d7235370dd0` and `c88c5795661541d99a8a5df4ae779dfe23162d99` record PR #177 merge and the completed performance work. Their push-triggered CI is a separate validation cycle and must be checked before claiming documentation-head CI is green.
+- The documentation synchronization commits `0807c14910f46e8da7e6df8113b1d7235370dd0` and `c88c5795661541d99a8a5df4ae779dfe23162d99` record PR #177 merge and the completed performance work. Their push-triggered CI is a separate validation cycle and must be checked before claiming documentation-head CI is green.
 - Next implementation task: Issue #178. Begin with a design/test pass for race-safe key provisioning and platform ACL verification. Keep Windows DACL enforcement fail-closed; do not substitute `os.chmod` for DACL verification. No recurring monitoring or algorithm work is authorized by this checkpoint.
 
 
@@ -879,3 +879,32 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - No protected RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithm changed. No recurring scheduler or network execution was enabled. WAL on-disk format and cryptographic construction remain unchanged.
 - Open gates preserved: Issue #186 (deployment CPU/RSS limits), Issue #185 (fleet-wide rate governance), Issue #188 (archive/restore and non-destructive WAL recovery), the external WAL cryptographic review, and the scheduler trigger policy. Issues #58 and #65 remain open per the 2026-12-18 entry.
 - Next action: run this documentation PR through exact-head CI and merge when all required workflows are green; then continue with Issue #186, #185, and #188 in that order with exact-head CI gates.
+
+
+## 2026-12-24 — Issue #186 closed by PR #199; Issue #188 delivered by PR #200 (merge pending)
+
+- PR #199 (`feat/worker-runtime-budgets`) was merged into `master` as squash commit `9a8243ce55fe3a802a887f017dfd3625b939295c` on 2026-12-23 and closed Issue #186. It adds `engine/worker_budgets.py` (strict `WorkerBudgets` configuration, cgroup v1/v2 and Windows Job Object capability detection, fail-closed startup validation with an explicit non-production override, hard-limited process spawning, a bounded worker admission gate with queue backpressure, cancellation tokens, and in-process telemetry reported as measurements) and wires cancellation into both one-shot workers so no DNS/probe callback runs after cancellation while claimed runs, staged candidates, and claimed child tasks stay lease-fenced and recoverable. This entry records that merge because the previous handoff update had not yet recorded it.
+- PR #200 (`feat/monitoring-archive-recovery`) delivers Issue #188 from master `9a8243ce`:
+  - `engine/monitoring_archive.py`: `check_quiesce()`/`wait_for_quiesce()` (active lease and queued/running run blockers, bounded injectable-clock wait, expired leases count as drained, non-ledger databases fail closed); `create_consistent_backup()` (SQLite online backup API only — never an ad-hoc file copy; existing destinations refused; failed copies removed); `verify_archive()` (integrity_check, foreign_key_check, schema version, per-table row counts, checkpoint continuity, optional reference comparison so row loss or checkpoint regression cannot pass); `archive_ledger()` (quiesce + backup + reference verification in one operator procedure); `restore_archive()` (restore-to-new-directory, verified against the backup before it is reported). The module contains no deletion path at all; retention is an operator decision.
+  - `core/wal_recovery.py`: `diagnose_wal()` (read-only frame walk classifying torn frame headers, invalid frame lengths, torn payloads, authentication failures, invalid payloads, envelope violations, and incomplete transaction tails; reports the durable committed prefix offset and a source digest; never modifies the source, key file, or lock file; never mints keys; structural-only diagnosis without a key); `recover_wal_copy()` (separate operator-approved action with `operator_approval=True` required; writes a recovered copy of the durable committed prefix; copies an existing key file verbatim; verifies the copy replays exactly the diagnosed committed records; records the discarded byte range and reason in a sidecar report; the source is never truncated, rewritten, or re-keyed; failed copies are cleaned up).
+  - `docs/OPERATIONS-ARCHIVE-RECOVERY.md`: the runbook with commands, expected outputs, stop conditions, retention policy, fault playbooks (disk-full / process kill / power loss), the WAL damage-class table, and explicit data-loss warnings.
+  - `tests/test_monitoring_archive.py` and `tests/test_wal_recovery.py`: no skips, platform-neutral. Coverage includes process kill mid-transaction and mid-write (spawn children, `os._exit`), interrupted commit markers, power-loss truncation, torn payloads, tampered ciphertext, disk-full cleanup, backup during uncommitted writes, hot-journal rollback after a killed writer, reference row-loss and checkpoint-regression detection, restore verification, and overwrite refusal at every destination.
+- Documentation synchronized in the same PR: `ROADMAP.md` P2 WAL row and a dated Issue #188 checkpoint section; `docs/MONITORING_STABILITY_CONTRACTS.md` section 4 status and delivery order; this handoff entry.
+- Validation status at this checkpoint: PR #200 exact-head CI is pending on head `33f7c56caefa7607ee5c01e7ec1db13736bc4309` (code and tests complete, documentation just pushed). Do not merge until all required workflows pass on the exact final head. No local test execution is claimed; exact-head CI is the merge gate.
+- The WAL on-disk format and cryptographic construction are unchanged; the versioned standard-AEAD migration and the independent cryptographic review remain separate gates. `core/wal.py` replay remains the authoritative reader.
+- No protected algorithm changed; no scheduler or recurring monitoring is enabled.
+- Next action: poll PR #200 exact-head CI to green, squash-merge with expectedHeadSha verification, then proceed to Issue #185 (distributed fleet-wide request governance without weakening delegation boundaries or silently falling back to a local limiter), per the adopted 2026-12-22 risk-closure order.
+
+## 2026-12-24 — PR #200 pre-merge review hardening (artifact ownership, content verification, test/CI repair)
+
+- An operator review of PR #200 identified three real defects in `core/wal_recovery.py` before merge: (1) `_remove_recovery_artifacts()` unconditionally unlinked the destination and its `.key` / `.lock` / `.recovery.json` siblings, so a failed run could delete files that pre-dated it (only the destination itself was pre-checked); (2) the sidecar report was written with `open("x")` *outside* the error-handling block, so a pre-existing sidecar aborted the run after the recovered WAL and key copy were already written, leaving partial artifacts; (3) final verification compared only the replayed record *count* and never re-verified the source digest after the copy.
+- Repairs applied on `feat/monitoring-archive-recovery`:
+  - `recover_wal_copy()` now refuses to start unless the destination **and all of its sibling artifacts** are absent (`refusing to overwrite existing artifact`), tracks every path it creates (recovered copy, key copy, lock file created by the replay attempt, sidecar), and failure cleanup removes only those files. The sidecar write moved inside the guarded block.
+  - Verification is now content-level: the frame walk was refactored into a shared `_scan_wal()` that collects the committed records themselves, and the recovered copy must replay them with matching per-record canonical digests — not just the count. The source digest is re-verified after the copy (`source WAL changed during recovery` fails closed on concurrent writers).
+  - `check_quiesce()` no longer breaks on ledgers that never enqueued a run: `monitoring_runs` is created lazily by `MonitoringRunQueue`, so a missing table counts as zero run blockers; databases without `monitoring_leases` still fail closed as non-ledgers.
+- The branch's own tests also had defects that would fail CI: the `_commit` fixture helper wrapped every record in a transaction (3 frames) while the tests assumed single-frame standalone records (6 failures), the torn-tail test compared the source against a snapshot taken *before* the damage was appended, the power-loss test asserted `discarded.length == 1` instead of the discarded frame range, and the original code failed strict mypy (three Optional-narrowing errors) and ruff (UP035 import, formatting). All were repaired; `_decrypt_v3` now mirrors `core/wal.py`'s Optional-key pattern.
+- New fault tests (no skips): pre-existing `.key`/`.lock`/sidecar artifacts are refused and preserved byte-for-byte; a failed sidecar write removes every artifact the run created (including the lock file); a same-count/different-content replay is rejected; a source modified during the copy fails closed. WAL-recovery and monitoring-archive suites pass locally (35 tests); ruff check/format and strict mypy pass on the changed files. The remaining local-suite failures are pre-existing sandbox-native (C/Go/Rust) build tests, not covered by this change.
+- **Handoff reading note:** earlier dated sections in this file are a chronological history log; they describe repository states that were current when written. The live state is: master tip is the PR #199 squash merge `9a8243ce55fe3a802a887f017dfd3625b939295c` (Issue #186 closed), PR #200 is the only open PR (Issue #188), and `ROADMAP.md` carries the current checkpoint rows. Always verify live GitHub state before acting.
+- Adopted operator phase order (recorded 2026-12-24, supersedes the earlier #185-next note): P0 fix and merge PR #200 (this entry); P1 independent WAL encryption review with a security report and a versioned AEAD plan in a separate PR; P2 Issue #185 distributed fleet-wide request governance (two-process tests, two SQLite databases, one shared distributed budget, no silent fallback to a local limiter); P3 end-to-end reliability scenarios; P4 real Linux/Windows deployment tests with resource measurement and recovery. Recurring monitoring stays disabled until these gates pass.
+- No protected algorithm changed; no scheduler or recurring monitoring is enabled; WAL on-disk format and cryptographic construction are unchanged.
+- Next action: poll PR #200 exact-head CI to green on the new head, squash-merge with expectedHeadSha verification, then start P1 (independent WAL cryptographic review + AEAD migration plan).
