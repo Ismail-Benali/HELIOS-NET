@@ -12,6 +12,7 @@ import pytest
 from engine.request_governance import (
     RedisRequestGovernance,
     RequestBudget,
+    RequestGovernanceConfigurationError,
     RequestGovernanceConflict,
     RequestGovernanceStateError,
     make_reservation_id,
@@ -69,13 +70,15 @@ def _reserve_from_independent_ledger(
         output.put((host, monotonic()))
 
 
-def _new_provider(namespace: str) -> tuple[RedisRequestGovernance, str]:
+def _new_provider(
+    namespace: str, budget: RequestBudget | None = None
+) -> tuple[RedisRequestGovernance, str]:
     assert REDIS_URL is not None
     epoch = f"epoch-{uuid.uuid4().hex}"
     provider = RedisRequestGovernance.from_url(
         REDIS_URL, namespace=namespace, coordinator_epoch=epoch
     )
-    provider.initialize_namespace()
+    provider.initialize_namespace(budget or RequestBudget(namespace=namespace))
     return provider, epoch
 
 
@@ -90,9 +93,11 @@ def test_redis_reservation_is_idempotent_and_conflicts_fail_closed():
     assert first.scheduled_at == replay.scheduled_at
     assert replay.replayed is True
 
-    changed = RequestBudget(namespace=namespace, host_min_interval_seconds=0.2)
     with pytest.raises(RequestGovernanceConflict):
-        provider.reserve(reservation_id, "app.example.test", changed)
+        provider.reserve(reservation_id, "other.example.test", budget)
+    changed = RequestBudget(namespace=namespace, host_min_interval_seconds=0.2)
+    with pytest.raises(RequestGovernanceConfigurationError, match="pacing policy"):
+        provider.reserve(make_reservation_id("policy-change-request"), "app.example.test", changed)
 
 
 def test_redis_requires_operator_initialized_namespace_and_expected_epoch():
@@ -107,7 +112,7 @@ def test_redis_requires_operator_initialized_namespace_and_expected_epoch():
             make_reservation_id("uninitialized-request"), "app.example.test", budget
         )
 
-    provider.initialize_namespace()
+    provider.initialize_namespace(budget)
     wrong_epoch = RedisRequestGovernance.from_url(
         REDIS_URL,
         namespace=namespace,
@@ -140,6 +145,7 @@ def test_redis_process_identity_change_requires_explicit_reconciliation():
 
         def eval(self, script: str, numkeys: int, *args: Any) -> Any:
             return self.client.eval(script, numkeys, *args)
+
         def config_get(self, name: str) -> dict[str, str]:
             return self.client.config_get(name)
 
@@ -166,7 +172,13 @@ def test_two_processes_with_distinct_sqlite_ledgers_share_atomic_global_and_host
 ):
     assert REDIS_URL is not None
     namespace = f"fleet-{uuid.uuid4().hex[:16]}"
-    _, epoch = _new_provider(namespace)
+    budget = RequestBudget(
+        namespace=namespace,
+        global_min_interval_seconds=0.025,
+        host_min_interval_seconds=0.045,
+        idempotency_retention_seconds=600,
+    )
+    _, epoch = _new_provider(namespace, budget)
     context = multiprocessing.get_context("spawn")
     start_event = context.Event()
     output = context.Queue()
