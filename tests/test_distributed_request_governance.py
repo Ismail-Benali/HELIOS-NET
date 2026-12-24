@@ -263,7 +263,9 @@ def test_two_processes_with_distinct_sqlite_ledgers_share_atomic_global_and_host
             item = output.get(timeout=20)
             if item[0] == "error":
                 raise AssertionError(item[1])
-            records.append((str(item[0]), float(item[1])))
+            records.append(
+                (str(item[0]), float(item[1]), float(item[2]))
+            )
     except queue_module.Empty as exc:
         raise AssertionError("distributed reservation workers did not finish") from exc
     finally:
