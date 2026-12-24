@@ -9,7 +9,7 @@
 
 HELIOS-NET will not invent or maintain a home-grown cipher, stream construction, MAC, KDF, or AEAD composition.
 
-WAL v4 should use a maintained cryptographic library and a standard AEAD API. The initial candidate is AES-256-GCM through Python's `cryptography` package. ChaCha20-Poly1305 remains an alternative if platform support, performance measurements, or review show a concrete reason to choose it. The final primitive and parameters require a separate recorded decision and independent cryptographic review.
+WAL v4 should use a maintained cryptographic library and a standard AEAD API. The preferred candidate for an isolated prototype is AES-256-GCM-SIV (RFC 8452) through Python's maintained `cryptography` AEAD API. AES-256-GCM is retained as a benchmark comparator, not as a silent fallback. The final primitive and parameters require a separate recorded decision and independent cryptographic review.
 
 This document does not authorize implementation or production activation of v4.
 
@@ -93,7 +93,7 @@ Key rotation is not automatic in the first v4 release. Define backup, restore, k
 
 ## 6. Nonce strategy — unresolved gate
 
-AES-GCM requires nonce uniqueness for each key. The final design must choose one of:
+AES-GCM requires strict nonce uniqueness for each key. AES-GCM-SIV is nonce-misuse resistant, but repeated nonces still reveal equality relationships and degrade security bounds; operational reuse remains prohibited. The final design must choose and justify one of:
 
 1. Random 96-bit nonces with a conservative per-key record limit, collision analysis, secure RNG requirements, and mandatory file/key rotation before the limit; or
 2. A deterministic per-file nonce prefix plus a monotonically allocated counter, with a proven crash/restart/high-water-mark protocol that prevents reuse even for torn or uncommitted records.
@@ -104,7 +104,7 @@ No nonce scheme is approved by this proposal. Nonce reuse under AES-GCM is a cri
 
 ## 7. Library and primitive selection
 
-Initial candidate: Python `cryptography` AEAD API.
+Initial prototype candidate: AES-256-GCM-SIV through Python `cryptography` AEAD API. AES-256-GCM is a benchmark comparator only; no runtime fallback or negotiation is permitted.
 
 Selection criteria:
 
@@ -116,7 +116,7 @@ Selection criteria:
 - Reproducible dependency pinning/lock strategy and vulnerability monitoring.
 - Benchmark of representative WAL record sizes and throughput on supported platforms.
 
-AES-256-GCM and ChaCha20-Poly1305 are both standard AEAD choices. The repository should select one, not negotiate algorithms silently at runtime. Algorithm agility means an explicitly versioned future format, not an unbounded algorithm menu in one version.
+AES-256-GCM-SIV is the preferred candidate for the WAL failure model; AES-256-GCM is measured only as a comparison baseline. The repository must select one primitive for a version, not negotiate algorithms silently at runtime. Algorithm agility means an explicitly versioned future format, not an unbounded algorithm menu in one version.
 
 ## 8. Required verification suite
 
@@ -185,7 +185,7 @@ A test suite cannot prevent a maintainer with repository write access from chang
 
 ## 11. Current disposition
 
-This proposal does not claim v4 is implemented, tested, or production-ready. Current v1/v2/v3 behavior is unchanged. The next authorized implementation step is a reviewed decision on the nonce and key-lifecycle design, followed by an isolated codec PR.
+This proposal does not claim a production WAL v4 format, writer, migration, or activation. An isolated AES-256-GCM-SIV adapter and RFC-vector prototype now exist in PR #207; it is not imported by `TransactionalWAL` and does not allocate nonces, derive keys, or define frames. Current v1/v2/v3 behavior is unchanged. The next gates are cross-platform backend compatibility, repeated-nonce characterization, benchmark evidence, and review of nonce and key-lifecycle design before any production codec integration.
 
 
 ## 12. Mathematics, physics, and research track
