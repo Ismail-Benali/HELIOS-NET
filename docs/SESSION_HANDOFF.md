@@ -934,3 +934,12 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - Redis is a single-authoritative-primary option only. It verifies AOF enabled/healthy, appendfsync=always, primary role, process identity, and coordinator time. Async replication/failover is not claimed to preserve a strict global cap. A process restart or promotion fails closed; reconciliation requires explicit operator approval after checking durable state continuity.
 - SQLite remains the default local backend and rejects non-zero global budgets. Distributed mode has no silent SQLite fallback. No recurring scheduler, autonomous collection, scope change, or protected scoring/graph/anomaly/ranking/correlation algorithm change was introduced.
 - Issue #185 remains open until PR #204 passes exact-head Linux/Windows, Mypy/Ruff, coverage, security, Docker, and focused Redis integration checks. Do not merge PRs or close the issue without explicit approval.
+
+
+## Final checkpoint update — 2026-12-24
+
+- PR #204 implementation code head before this handoff-only update: f0fae99807660180dea0441ea63806bdda681cbb. The focused Redis workflow passed 18 tests. The full coverage suite passed 1607 tests, including Redis integration with the durable Redis process. Ruff, Security, SQLite persistence baseline, alert-index benchmark, Docker, and the dedicated distributed-governance workflow are green. The main cross-platform Build Pipeline is still pending; do not call PR #204 fully validated until that exact-head workflow finishes.
+- Redis runtime validation now also requires maxmemory-policy=noeviction, in addition to AOF enabled/healthy, appendfsync=always, primary role, stable process run_id, and immutable namespace policy. This prevents Redis memory eviction from silently removing active global/host budget keys.
+- The namespace policy is atomic and immutable: global interval, per-host interval, and idempotency retention must match across all workers. Redis initialization takes the RequestBudget explicitly. SQLite pins its host-pacing/retention policy per database and fails closed on drift.
+- PR #205 is ready for review and all exact-head checks passed on Linux and Windows, including the prior WAL multi-process contention regression. It remains unmerged.
+- PR #201 remains open and should be rerun after PR #205 is merged. PR #204 remains a draft and Issue #185 remains open. No pull request was merged during this session.
