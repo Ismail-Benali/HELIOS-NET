@@ -75,9 +75,7 @@ def test_sqlite_provider_rejects_a_changed_ledger_policy(tmp_path):
         host_min_interval_seconds=0.2,
     )
     with pytest.raises(RequestGovernanceConfigurationError, match="policy changed"):
-        provider.reserve(
-            "g" * 64, "app.example.test", changed, now_monotonic=1.0
-        )
+        provider.reserve("g" * 64, "app.example.test", changed, now_monotonic=1.0)
 
 
 def test_sqlite_provider_refuses_global_budget_it_cannot_enforce(tmp_path):
