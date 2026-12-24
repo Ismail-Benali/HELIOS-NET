@@ -943,3 +943,14 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - The namespace policy is atomic and immutable: global interval, per-host interval, and idempotency retention must match across all workers. Redis initialization takes the RequestBudget explicitly. SQLite pins its host-pacing/retention policy per database and fails closed on drift.
 - PR #205 is ready for review and all exact-head checks passed on Linux and Windows, including the prior WAL multi-process contention regression. It remains unmerged.
 - PR #201 remains open and should be rerun after PR #205 is merged. PR #204 remains a draft and Issue #185 remains open. No pull request was merged during this session.
+
+
+## Final checkpoint — 2026-12-24 (post-validation)
+
+- PR #204 is ready for review, not merged. Exact implementation head 6e5cbe82ba20eebeaa6adbc4c0bdd9440681c554 passed the complete required workflow set: Linux and Windows build/test, native wheels on both platforms, full coverage (1608 passed), focused Redis/SQLite governance integration, Ruff, Mypy, C/Rust/Go lint, CodeQL, Trivy, dependency review, SQLite persistence baseline, alert-index benchmark, and Docker build/smoke.
+- The Build Pipeline passed on both Linux and Windows after the test harness was updated to allow only explicitly marked Redis integration tests to skip when HELIOS_REDIS_URL is absent. The dedicated Redis workflow and coverage workflow set the URL and execute the Redis tests against a real AOF-backed coordinator. Native-core skips remain strict.
+- PR #204's Redis runtime gate includes AOF enabled/healthy, appendfsync=always, maxmemory-policy=noeviction, primary role, process run_id, immutable namespace budget policy, and coordinator clock monotonicity. SQLite schema v8 persists idempotency records and a per-ledger immutable pacing policy.
+- PR #205 is ready for review and all exact-head Linux/Windows, native-wheel, Ruff, Mypy, Security, Coverage, and Docker checks passed. The Windows multi-process WAL serialization regression test passed with the bounded nonblocking-lock implementation.
+- PR #201 remains open. Its earlier Windows run failed in the unrelated WAL contention test; PR #205 isolates and fixes that issue. Rerun PR #201 against master after PR #205 is merged.
+- PR #202 remains the design-only draft baseline. PR #203 remains unmerged. Issue #185 remains open until PR #204 is merged.
+- No pull request was merged during this session. Do not merge PRs or close Issue #185 without explicit user approval.
