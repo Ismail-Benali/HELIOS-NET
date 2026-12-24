@@ -118,19 +118,19 @@ def test_redis_process_identity_change_requires_explicit_reconciliation():
     provider, epoch = _new_provider(namespace)
 
     class ChangedIdentityClient:
-        def __init__(self, client: object) -> None:
+        def __init__(self, client: Any) -> None:
             self.client = client
 
         def info(self, section: str) -> dict[str, str]:
             return {"run_id": "simulated-new-redis-process-id"}
 
-        def get(self, key: str) -> object:
+        def get(self, key: str) -> Any:
             return self.client.get(key)
 
-        def set(self, key: str, value: str, *, nx: bool = False) -> object:
+        def set(self, key: str, value: str, *, nx: bool = False) -> Any:
             return self.client.set(key, value, nx=nx)
 
-        def eval(self, script: str, numkeys: int, *args: object) -> object:
+        def eval(self, script: str, numkeys: int, *args: Any) -> Any:
             return self.client.eval(script, numkeys, *args)
 
     changed = RedisRequestGovernance(
