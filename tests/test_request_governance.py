@@ -106,6 +106,7 @@ def test_distinct_sqlite_ledgers_are_not_misrepresented_as_distributed(tmp_path)
 def test_schema_v6_migrates_request_idempotency_table_to_v7(tmp_path):
     store = MonitoringStore(tmp_path)
     with sqlite3.connect(store.db_path) as connection:
+        connection.execute("DROP TABLE request_governance_policies")
         connection.execute("DROP TABLE request_reservations")
         connection.execute("PRAGMA user_version = 6")
 
@@ -118,5 +119,25 @@ def test_schema_v6_migrates_request_idempotency_table_to_v7(tmp_path):
                 "SELECT name FROM sqlite_master WHERE type = 'table'"
             )
         }
-    assert version == 7
+    assert version == 8
     assert "request_reservations" in tables
+    assert "request_governance_policies" in tables
+
+
+def test_schema_v7_migrates_ledger_policy_table_to_v8(tmp_path):
+    store = MonitoringStore(tmp_path)
+    with sqlite3.connect(store.db_path) as connection:
+        connection.execute("DROP TABLE request_governance_policies")
+        connection.execute("PRAGMA user_version = 7")
+
+    migrated = MonitoringStore(tmp_path)
+    with sqlite3.connect(migrated.db_path) as connection:
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+    assert version == 8
+    assert "request_governance_policies" in tables
