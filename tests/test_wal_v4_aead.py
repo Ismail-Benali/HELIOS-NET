@@ -1,4 +1,5 @@
 """RFC 8452 and fail-closed tests for the isolated WAL v4 AEAD prototype."""
+
 from __future__ import annotations
 
 import pytest
@@ -11,10 +12,7 @@ from core.crypto.wal_v4_aead import (
 
 def test_rfc8452_aes256_gcm_siv_empty_plaintext_vector() -> None:
     # RFC 8452, Appendix C.2, Test Vector 1.
-    key = bytes.fromhex(
-        "01000000000000000000000000000000"
-        "00000000000000000000000000000000"
-    )
+    key = bytes.fromhex("0100000000000000000000000000000000000000000000000000000000000000")
     nonce = bytes.fromhex("030000000000000000000000")
     expected = bytes.fromhex("07f5f4169bbf55a8400cd47ea6fd400f")
 
@@ -25,16 +23,10 @@ def test_rfc8452_aes256_gcm_siv_empty_plaintext_vector() -> None:
 
 def test_rfc8452_aes256_gcm_siv_eight_byte_vector() -> None:
     # RFC 8452, Appendix C.2, Test Vector 2.
-    key = bytes.fromhex(
-        "01000000000000000000000000000000"
-        "00000000000000000000000000000000"
-    )
+    key = bytes.fromhex("0100000000000000000000000000000000000000000000000000000000000000")
     nonce = bytes.fromhex("030000000000000000000000")
     plaintext = bytes.fromhex("0100000000000000")
-    expected = bytes.fromhex(
-        "c2ef328e5c71c83b843122130f7364b7"
-        "61e0b97427e3df28"
-    )
+    expected = bytes.fromhex("c2ef328e5c71c83b843122130f7364b761e0b97427e3df28")
 
     assert WalV4AEAD(key).encrypt(nonce, plaintext, b"") == expected
 
