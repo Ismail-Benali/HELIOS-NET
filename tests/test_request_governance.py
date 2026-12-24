@@ -77,7 +77,9 @@ def test_distinct_sqlite_ledgers_are_not_misrepresented_as_distributed(tmp_path)
     second = SQLiteRequestGovernance(MonitoringStore(tmp_path / "two"))
     budget = RequestBudget(namespace="same-policy")
     first_slot = first.reserve("d" * 64, "app.example.test", budget, now_monotonic=50.0)
-    second_slot = second.reserve("e" * 64, "app.example.test", budget, now_monotonic=50.0)
+    second_slot = second.reserve(
+        "e" * 64, "app.example.test", budget, now_monotonic=50.0
+    )
     assert first_slot.wait_seconds == 0.0
     assert second_slot.wait_seconds == 0.0
 
