@@ -8,7 +8,6 @@ from engine.monitoring_store import MonitoringStore
 from engine.request_governance import (
     RequestBudget,
     RequestGovernanceConfigurationError,
-    RequestGovernanceConflict,
     SQLiteRequestGovernance,
     normalize_host_key,
 )
