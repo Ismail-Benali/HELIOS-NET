@@ -191,6 +191,38 @@ def test_redis_process_identity_change_requires_explicit_reconciliation():
     )
 
 
+def test_redis_rejects_eviction_policy_that_can_drop_budget_keys():
+    namespace = f"eviction-{uuid.uuid4().hex[:16]}"
+    provider, epoch = _new_provider(namespace)
+
+    class EvictingClient:
+        def __init__(self, client: Any) -> None:
+            self.client = client
+
+        def info(self, section: str) -> dict[str, Any]:
+            return self.client.info(section)
+
+        def config_get(self, name: str) -> dict[str, str]:
+            if name == "maxmemory-policy":
+                return {"maxmemory-policy": "allkeys-lru"}
+            return self.client.config_get(name)
+
+        def eval(self, script: str, numkeys: int, *args: Any) -> Any:
+            return self.client.eval(script, numkeys, *args)
+
+    unsafe = RedisRequestGovernance(
+        EvictingClient(provider._client),
+        namespace=namespace,
+        coordinator_epoch=epoch,
+    )
+    with pytest.raises(RequestGovernanceStateError, match="noeviction"):
+        unsafe.reserve(
+            make_reservation_id("eviction-policy-request"),
+            "app.example.test",
+            RequestBudget(namespace=namespace),
+        )
+
+
 def test_two_processes_with_distinct_sqlite_ledgers_share_atomic_global_and_host_budget(
     tmp_path,
 ):
