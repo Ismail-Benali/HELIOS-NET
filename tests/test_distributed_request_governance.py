@@ -121,8 +121,10 @@ def test_redis_process_identity_change_requires_explicit_reconciliation():
         def __init__(self, client: Any) -> None:
             self.client = client
 
-        def info(self, section: str) -> dict[str, str]:
-            return {"run_id": "simulated-new-redis-process-id"}
+        def info(self, section: str) -> dict[str, Any]:
+            if section == "server":
+                return {"run_id": "simulated-new-redis-process-id"}
+            return self.client.info(section)
 
         def get(self, key: str) -> Any:
             return self.client.get(key)
