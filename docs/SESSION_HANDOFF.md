@@ -32,16 +32,16 @@ Do not move work into C/Rust/Go merely for language variety. Measure CPU, peak R
 
 ## 3. Current repository state (verified 2026-12-24)
 
-- Master tip: `031496a47a52d08f0bdc1a22c7f6d546a2cd18d3` — PR #200 squash merge (Issue #188, monitoring archive/restore + non-destructive WAL recovery).
-- There are no open pull requests. Open issues: #185 (fleet-wide distributed request governance), #111 (scope-bound continuous monitoring design), #65 (external Codex Security scan report unavailable), #58 (contributor relicensing confirmation).
-- Implemented and merged (see condensed merge record in section 7 for scope and SHAs):
-  - Monitoring SQLite ledger: boot-epoch lease fencing (schema v6, PRs #191/#196), global host-rate gate (schema v5, PR #181), bounded retry scheduling (PR #190), monitoring archive/restore with consistent online-backup snapshots (PR #200).
-  - Verification pipeline: durable child queue (PR #157), parent/child lifecycle fencing (PR #159), one-shot independent executor (PR #163), parent-owned orchestration with global capacity governance and bounded retention (PR #169), source-evidence lineage (PR #170), monitoring-to-campaign report scenario (PR #171).
-  - WAL: fail-closed integrity (PR #173), transaction commit markers (PR #176), cross-process writer serialization (PR #177), atomic/durable key provisioning with platform ACL verification (PR #179, Issue #178 closed), read-only diagnosis and operator-approved non-destructive recovery (PR #200).
-  - Worker runtime: OS-level CPU/RSS hard limits, bounded admission gate, and cancellation wiring (PR #199, Issue #186 closed).
-  - DNS: bounded UDP transport with TCP fallback for truncated responses, typed A/AAAA resolver as the standard asset-runner path (PRs #147/#148/#149/#156/#161).
-- Not implemented (do not claim): recurring scheduler or autonomous continuous collection (Issue #111 open); conditional-verification evidence adjudication (child observations remain `UNRESOLVED`); credentialed monitoring; fleet-wide rate governance (Issue #185 open); versioned standard-AEAD WAL migration and the independent external cryptographic review (Issue #65 scan unavailable).
-- The external scanner workflow's HTTP 402/no-credit result is an unavailable external service result, not evidence of a repository security failure.
+- Master tip: `bad68e82df8ae14cbc13952db37816d90b5653fb` — PR #204 squash merge, fleet-wide request-governance providers.
+- Open pull requests: #207 only. It is intentionally a draft while the isolated WAL v4 AEAD prototype and security design receive further validation and independent review.
+- Closed/superseded PRs: #202 (its governance contract and documentation were carried into merged PR #204); #205 (its Windows WAL lock fix was already included in merged PR #201); #203 (its handoff synchronization was superseded by the handoff carried in #204). These were closed without merging duplicate branches.
+- Open issues: #206 (WAL v4 specification, compatibility and migration); #208 (AES-256-GCM-SIV compatibility and benchmarks); #111 (scope-bound continuous monitoring design); #65 (external security scan report unavailable); #58 (contributor relicensing confirmation). Issue #185 is closed by PR #204.
+- PR #204 implements backend-neutral request governance, SQLite schema v8, optional Redis Lua reservations, idempotency and policy pinning, worker injection, and independent-process / independent-SQLite-ledger integration tests. Redis mode is explicitly single-authoritative-primary; no strict global cap is claimed across asynchronous failover. SQLite remains the default local mode, and distributed mode has no silent SQLite fallback.
+- PR #204 exact-head validation passed all eight workflows before merge. The merge commit on master is `bad68e82df8ae14cbc13952db37816d90b5653fb`.
+- PR #207 adds the WAL v4 threat model and a thin, isolated AES-256-GCM-SIV adapter plus RFC 8452 tests. The adapter is not imported by `TransactionalWAL`; no production writer, nonce allocator, KDF, file framing, migration, or activation exists. The v1/v2/v3 readers and bytes remain unchanged.
+- The preferred prototype primitive is AES-256-GCM-SIV via `cryptography`; RFC 8452 is IRTF Informational, not Internet Standards Track. Nonce policy, key lifecycle, exact format, compatibility, cross-platform backend support, benchmarking, and independent cryptographic review remain release gates.
+- Not implemented (do not claim): recurring scheduler or autonomous continuous collection (Issue #111 open); conditional-verification evidence adjudication (child observations remain `UNRESOLVED`); credentialed monitoring; production WAL v4 or migration; independent external cryptographic approval. The Codex Security scan in Issue #65 failed before analysis because its external service returned HTTP 402 for insufficient credits; this is not evidence of a repository vulnerability or a successful clean scan.
+- HELIOS-NET remains a research-grade, pre-release Attack Surface Management and scanning framework, not a stable production release.
 
 ## 4. Engineering findings and required follow-through
 
