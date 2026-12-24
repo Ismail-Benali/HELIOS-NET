@@ -22,7 +22,6 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.backends.openssl.backend import backend
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM, AESGCMSIV
 
-
 PAYLOAD_SIZES = (0, 64, 1024, 4096, 65536, 1048576)
 KEY = bytes(range(32))
 AAD_PREFIX = b"HELIOS-NET-WAL-v4-benchmark;payload-size="
