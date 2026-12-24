@@ -73,7 +73,8 @@ class _ProcessFileLock:
                     getattr(errno, "EDEADLK", errno.EACCES),
                     getattr(errno, "EDEADLOCK", errno.EACCES),
                 }
-                lock = msvcrt.locking
+                lock = getattr(msvcrt, "locking")
+                lock_mode = getattr(msvcrt, "LK_NBLCK")
                 while True:
                     handle.seek(0)
                     try:
@@ -81,7 +82,7 @@ class _ProcessFileLock:
                         # legitimate multi-process WAL contention it can raise
                         # EDEADLK even though the owner is making progress.
                         # LK_NBLCK lets HELIOS apply one explicit, bounded policy.
-                        lock(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                        lock(handle.fileno(), lock_mode, 1)
                         break
                     except OSError as exc:
                         if exc.errno not in retryable_errors:
