@@ -148,9 +148,7 @@ def test_check_quiesce_reports_lease_and_run_blockers(tmp_path):
     assert expired["quiesced"] is True
 
     queue = MonitoringRunQueue(store)
-    queue.enqueue(
-        "lab-monitor-01", "once", {}, now_epoch=1767225600, boot_id=_BOOT_A
-    )
+    queue.enqueue("lab-monitor-01", "once", {}, now_epoch=1767225600, boot_id=_BOOT_A)
     queued = check_quiesce(store.db_path, 1767226202.0)
     assert queued["quiesced"] is False
     assert queued["active_runs"][0]["run_id"]
@@ -399,6 +397,4 @@ def test_quiesce_and_archive_inputs_fail_closed_on_invalid_types(tmp_path):
     with pytest.raises(ValueError, match="timeout_seconds"):
         wait_for_quiesce(store.db_path, timeout_seconds=-1.0)
     with pytest.raises(TypeError, match="now_epoch"):
-        archive_ledger(
-            store.db_path, tmp_path / "never.sqlite3", now_epoch=True
-        )
+        archive_ledger(store.db_path, tmp_path / "never.sqlite3", now_epoch=True)

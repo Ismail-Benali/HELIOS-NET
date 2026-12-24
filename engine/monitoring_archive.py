@@ -30,8 +30,9 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from engine.monitoring_store import _DB_SCHEMA_VERSION
 
@@ -72,19 +73,32 @@ def check_quiesce(db_path: str | Path, now_epoch: float) -> dict[str, Any]:
         raise FileNotFoundError(f"monitoring ledger not found: {path}")
     connection = _connect_read_only(path)
     try:
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        if "monitoring_leases" not in tables:
+            raise ArchiveVerificationError(
+                f"cannot inspect ledger {path}: not a monitoring ledger"
+            )
         active_leases = connection.execute(
             "SELECT monitoring_id, owner_id, expires_at FROM monitoring_leases "
             "WHERE expires_at > ?",
             (now_epoch,),
         ).fetchall()
-        active_runs = connection.execute(
-            "SELECT run_id, monitoring_id, state FROM monitoring_runs "
-            "WHERE state IN ('queued', 'running')"
-        ).fetchall()
+        if "monitoring_runs" in tables:
+            active_runs = connection.execute(
+                "SELECT run_id, monitoring_id, state FROM monitoring_runs "
+                "WHERE state IN ('queued', 'running')"
+            ).fetchall()
+        else:
+            # The runs table is created lazily by the run queue; a ledger
+            # that has never enqueued a run has no run blockers.
+            active_runs = []
     except sqlite3.Error as exc:
-        raise ArchiveVerificationError(
-            f"cannot inspect ledger {path}: {exc}"
-        ) from exc
+        raise ArchiveVerificationError(f"cannot inspect ledger {path}: {exc}") from exc
     finally:
         connection.close()
     leases = [
@@ -261,9 +275,7 @@ def verify_archive(
         row_counts = _row_counts(connection, tables)
         checkpoints = _checkpoints(connection, tables)
     except sqlite3.DatabaseError as exc:
-        raise ArchiveVerificationError(
-            f"cannot verify database {path}: {exc}"
-        ) from exc
+        raise ArchiveVerificationError(f"cannot verify database {path}: {exc}") from exc
     finally:
         connection.close()
 
@@ -274,10 +286,7 @@ def verify_archive(
         failures.append(
             f"foreign_key_check returned {len(foreign_key_violations)} row(s)"
         )
-    if (
-        expected_schema_version is not None
-        and user_version != expected_schema_version
-    ):
+    if expected_schema_version is not None and user_version != expected_schema_version:
         failures.append(
             f"schema version is {user_version}, expected {expected_schema_version}"
         )
@@ -327,9 +336,7 @@ def archive_ledger(
             "workers and let leases expire before archiving"
         )
     created = create_consistent_backup(path, backup_path)
-    verification = verify_archive(
-        Path(backup_path), reference_db_path=path
-    )
+    verification = verify_archive(Path(backup_path), reference_db_path=path)
     return {
         "db_path": str(path),
         "now_epoch": now_epoch,
