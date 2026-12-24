@@ -12,6 +12,8 @@ Run ``python build.py`` first. If a skip is genuinely intentional, pass
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 _ALLOW_SKIPS = "allow_skips"
@@ -31,6 +33,11 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):  # type
     outcome = yield
     report = outcome.get_result()
     if not report.skipped or item.config.getoption(_ALLOW_SKIPS):
+        return
+    if (
+        item.get_closest_marker("redis_integration") is not None
+        and not os.environ.get("HELIOS_REDIS_URL")
+    ):
         return
     if getattr(report, "wasxfail", None) is not None:
         return
