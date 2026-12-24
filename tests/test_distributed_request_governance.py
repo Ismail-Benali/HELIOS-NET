@@ -4,8 +4,8 @@ import multiprocessing
 import os
 import queue as queue_module
 import uuid
-from typing import Any
 from collections import defaultdict
+from typing import Any
 
 import pytest
 
@@ -33,7 +33,11 @@ def _reserve_from_independent_ledger(
     from time import monotonic, sleep
 
     from engine.monitoring_store import MonitoringStore
-    from engine.request_governance import RedisRequestGovernance, RequestBudget, make_reservation_id
+    from engine.request_governance import (
+        RedisRequestGovernance,
+        RequestBudget,
+        make_reservation_id,
+    )
 
     # The local ledger is deliberately distinct for each process. Only Redis
     # is shared, proving the coordinator is independent of SQLite file sharing.
