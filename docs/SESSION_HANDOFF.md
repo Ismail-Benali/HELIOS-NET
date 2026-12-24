@@ -222,3 +222,12 @@ Closed-unmerged records preserved: #146 (superseded by #147), #154 (duplicate sn
 - Clarified that physics does not replace cryptographic mathematics or justify a custom cipher. Post-quantum cryptography is a separate standards-led research topic only if the threat model requires it.
 - Nonce choice remains unresolved: compare durable deterministic allocation, bounded random 96-bit nonces, and standardized misuse-resistant AEAD options. No arbitrary cap or counter scheme is approved yet.
 - Still documentation-only. Do not change `core/wal.py` or v1/v2/v3 behavior until a cryptographic ADR is independently reviewed.
+
+
+## WAL v4 nonce-risk checkpoint — 2026-12-24
+
+- Added an illustrative birthday-bound calculation for random 96-bit nonces to `docs/WAL-V4-AEAD-DESIGN.md`: P(collision) ≈ q(q−1)/2^97, with example magnitudes at 2^20, 2^24, and 2^32 encryptions per key.
+- These are collision illustrations only, not approved invocation limits; final limits must also account for GCM data-volume/security bounds and the applicable standard.
+- Explicitly require fail-closed behavior if nonce uniqueness cannot be established, including after backup restore/snapshot rollback.
+- Latest design commit: `d0b89c88537665ef6eb770fc6836a892b823016c`.
+- PR #207 remains draft intentionally. Its previously observed PR checks all passed, but no independent cryptographic reviewer has approved the design. Do not enable v4 or modify the legacy codec.
