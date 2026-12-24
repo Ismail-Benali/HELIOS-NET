@@ -166,9 +166,13 @@ def run_next_verification_task(
             "distributed request governance requires the standard scope-bound collector"
         )
     if (request_governance is None) != (request_budget is None):
-        raise ValueError("request_governance and request_budget must be supplied together")
+        raise ValueError(
+            "request_governance and request_budget must be supplied together"
+        )
     if request_governance is not None and host_request_gate is not None:
-        raise ValueError("custom host_request_gate cannot be combined with request_governance")
+        raise ValueError(
+            "custom host_request_gate cannot be combined with request_governance"
+        )
     if request_governance is None and host_request_gate is None:
         request_governance = SQLiteRequestGovernance(queue.store)
         request_budget = RequestBudget(
