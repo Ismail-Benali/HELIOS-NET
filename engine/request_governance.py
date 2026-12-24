@@ -11,6 +11,7 @@ import hashlib
 import math
 import re
 from dataclasses import dataclass
+from importlib import import_module
 from typing import Any, Protocol, runtime_checkable
 
 _HOST_LABEL_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.ASCII)
@@ -345,7 +346,7 @@ class RedisRequestGovernance:
         timeout_seconds: float = 1.0,
     ) -> RedisRequestGovernance:
         try:
-            import redis  # type: ignore[import-not-found]
+            redis_module: Any = import_module("redis")
         except ImportError as exc:
             raise RequestGovernanceConfigurationError(
                 "install the 'distributed' extra to use Redis governance"
@@ -354,7 +355,7 @@ class RedisRequestGovernance:
             raise RequestGovernanceConfigurationError(
                 "Redis URL must use redis:// or rediss://"
             )
-        client = redis.Redis.from_url(
+        client = redis_module.Redis.from_url(
             url,
             decode_responses=True,
             socket_timeout=timeout_seconds,
