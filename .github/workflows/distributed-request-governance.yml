@@ -35,21 +35,22 @@ jobs:
     name: Redis atomic reservation contract
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    services:
-      redis:
-        image: redis:7.4-alpine
-        command: redis-server --appendonly yes --appendfsync always
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
     env:
       HELIOS_REDIS_URL: redis://127.0.0.1:6379/0
     steps:
       - uses: actions/checkout@v4
+      - name: Start durable Redis coordinator
+        run: |
+          docker run -d --name helios-redis -p 6379:6379 redis:7.4-alpine \
+            redis-server --appendonly yes --appendfsync always
+          for attempt in $(seq 1 20); do
+            if docker exec helios-redis redis-cli ping | grep -q PONG; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs helios-redis
+          exit 1
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
