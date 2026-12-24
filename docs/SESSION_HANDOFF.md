@@ -32,15 +32,22 @@ Do not move work into C/Rust/Go merely for language variety. Measure CPU, peak R
 
 ## 3. Current repository state (verified 2026-12-24)
 
-- Master tip: `424ba495a9b35125afb98a2368346946d0bd8f0a` — PR #211 squash merge (benchmark nonce sequence uniqueness), following #209 (`ef7983dd8d5478255f049974e622e3bff6a63c9b`).
-- Open PRs: #207 (draft WAL v4 design and isolated AEAD adapter; behind master by #209 and #211 as of this checkpoint; synchronize and rerun CI before final review), #212 (this handoff update). Open issues: #206 (WAL v4 specification/compatibility/migration), #208 (AES-256-GCM-SIV compatibility and benchmarks), #185 (fleet-wide distributed request governance), #111 (scope-bound continuous monitoring design), #65 (external Codex Security scan unavailable), #58 (contributor relicensing confirmation).
+- Master tip: `6e77d7704e1b0bb7a4d39519d946d0be79faefc9` (PR #212 squash merge).
+- Open PRs at this checkpoint: #213 (documentation-only reconciliation of this handoff; exact-head CI passed, awaiting merge) and #207 (Draft WAL v4 design/isolated AEAD adapter; diverged from current master and not mergeable).
+- Recently merged:
+  - PR #204 (`bad68e82df8ae14cbc13952db37816d90b5653fb`) implements Issue #185 fleet-wide request governance: backend-neutral contract, idempotent SQLite adapter, optional Redis Lua global/per-host coordinator, injected workers, and multi-process/two-ledger integration coverage. Issue #185 is closed. Redis remains single-authoritative-primary only; asynchronous failover does not guarantee a strict global cap.
+  - PR #212 (`6e77d7704e1b0bb7a4d39519d946d0be79faefc9`) updates this handoff after PR #211 and preserves the WAL v4 review gates.
+  - PR #211 (`424ba495a9b35125afb98a2368346946d0bd8f0a`) fixes benchmark nonce sequence uniqueness across warmup and measured payload sizes; this is benchmark-harness behavior, not production WAL nonce allocation.
+  - PR #209 (`ef7983dd8d5478255f049974e622e3bff6a63c9b`) delivered WAL v4 compatibility/benchmark workflow groundwork.
 - Implemented and merged (see condensed merge record in section 7 for scope and SHAs):
   - Monitoring SQLite ledger: boot-epoch lease fencing (schema v6, PRs #191/#196), global host-rate gate (schema v5, PR #181), bounded retry scheduling (PR #190), monitoring archive/restore with consistent online-backup snapshots (PR #200).
   - Verification pipeline: durable child queue (PR #157), parent/child lifecycle fencing (PR #159), one-shot independent executor (PR #163), parent-owned orchestration with global capacity governance and bounded retention (PR #169), source-evidence lineage (PR #170), monitoring-to-campaign report scenario (PR #171).
   - WAL: fail-closed integrity (PR #173), transaction commit markers (PR #176), cross-process writer serialization (PR #177), atomic/durable key provisioning with platform ACL verification (PR #179, Issue #178 closed), read-only diagnosis and operator-approved non-destructive recovery (PR #200).
   - Worker runtime: OS-level CPU/RSS hard limits, bounded admission gate, and cancellation wiring (PR #199, Issue #186 closed).
   - DNS: bounded UDP transport with TCP fallback for truncated responses, typed A/AAAA resolver as the standard asset-runner path (PRs #147/#148/#149/#156/#161).
-- Not implemented (do not claim): recurring scheduler or autonomous continuous collection (Issue #111 open); conditional-verification evidence adjudication (child observations remain `UNRESOLVED`); credentialed monitoring; fleet-wide rate governance (Issue #185 open); production WAL v4 writer/migration; independent cryptographic review (tracked separately from the unavailable external Codex Security scan in Issue #65).
+- Not implemented (do not claim): recurring scheduler or autonomous continuous collection (Issue #111 open); conditional-verification evidence adjudication (child observations remain `UNRESOLVED`); credentialed monitoring; production WAL v4 writer/migration; independent cryptographic review (separate from the unavailable external Codex Security scan in Issue #65).
+- Exact-head checks for PR #212 all passed. The subsequent Master push checks on `6e77d77` have also completed successfully: Windows and Ubuntu build/test, both native-wheel jobs, OSSF Scorecards, Trivy, C/Rust/Python/Go checks, Docker smoke test, CodeQL Python/Go, and Python coverage. Release-image publishing and PR-only dependency review were skipped by workflow conditions.
+- PR #213 exact-head CI on `ecb156ded53d4c1c3429e3e83df3797e46bb3e49` is green: Build Pipeline, Lint, Docker, Security, Coverage, CodeQL, Trivy, Windows/Ubuntu builds, native wheels, Python/Go/Rust/C checks. PR #213 is documentation-only and has not yet been merged at this checkpoint.
 - The external scanner workflow's HTTP 402/no-credit result is an unavailable external service result, not evidence of a repository security failure.
 
 ## 4. Engineering findings and required follow-through
@@ -199,7 +206,7 @@ Closed-unmerged records preserved: #146 (superseded by #147), #154 (duplicate sn
 - PR #204 implements Issue #185: backend-neutral request-budget protocol; SQLite schema v8 with idempotency records and immutable per-ledger pacing policy; optional Redis Lua global and per-host reservations; injected monitoring/verification workers; and a two-process/two-SQLite-ledger integration workflow against one Redis coordinator.
 - Redis mode is single-authoritative-primary only. It requires healthy AOF, `appendfsync=always`, `maxmemory-policy=noeviction`, stable process `run_id`, immutable namespace policy, and coordinator clock monotonicity. Restart/promotion fails closed pending operator verification and explicit reconciliation. No strict global cap is claimed across asynchronous replication/failover. SQLite remains the default local backend; distributed mode has no silent SQLite fallback.
 - The pre-synchronization PR #204 head `901373c3b39b50fd901d01f1af5629b396df15a7` had all eight workflow runs green, including Linux/Windows Build Pipeline, Coverage, Lint, Security, Docker, SQLite Persistence Baseline, alert-index benchmark, and dedicated Redis governance integration. Those results predate this synchronization; all required workflows must be green again on the new exact head before merge.
-- PR #204 remains the candidate integration for Issue #185. Issue #185 must remain open until the PR is merged. PR #205's WAL-only change is superseded by the WAL fix already merged through #201. PR #203's handoff condensation is incorporated here; if #204 merges, #203 should be closed as superseded. PR #202 remains a design-only draft.
+- PR #204 subsequently merged as `bad68e82df8ae14cbc13952db37816d90b5653fb`, closing Issue #185. The Redis single-primary/failover consistency limitation remains part of the operating contract. PR #205's WAL-only change is superseded by the WAL fix already merged through #201. PR #203's handoff condensation is incorporated here; if #204 merges, #203 should be closed as superseded. PR #202 remains a design-only draft.
 - No recurring scheduler or autonomous collection is enabled. No scope expansion, credential bypass, RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithm changes were made. Exact-head CI remains the merge gate.
 
 
@@ -212,3 +219,20 @@ Closed-unmerged records preserved: #146 (superseded by #147), #154 (duplicate sn
 - No production WAL reader/writer, on-disk format, RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithm was changed by #211.
 - Master push validation triggered by #211 merge was still running at this checkpoint; do not infer its completion from the successful PR checks.
 - Next action: synchronize #207 with current master, reconcile its handoff/documentation without changing production behavior, then require exact-head CI and independent cryptographic review. Keep HELIOS-NET pre-release.
+
+
+## 2026-12-24 — PR #204 and PR #212 merged
+
+- PR #204 merged for fleet-wide request governance after all eight exact-head workflows passed on `b9c7598d32b19a12cd09e5e30efab5c5a8c862b4`; merge commit `bad68e82df8ae14cbc13952db37816d90b5653fb`. Issue #185 is closed.
+- PR #212 merged by squash as `6e77d7704e1b0bb7a4d39519d946d0be79faefc9`. Its five PR checks (Build Pipeline, Coverage, Security, Docker, Lint) passed on exact head `eea765c111155e6f36194f0f0613bc29d7e974fd`.
+- Master push workflows triggered by PR #212 were still in progress at this checkpoint. Run IDs: Build Pipeline `51685408418`, Lint `51685408373`, Security `51685408500`, Docker `51685408471`, Coverage `51685408374`. Confirm their final conclusions before claiming master validation.
+- PR #207 remains Draft and must not be merged. It is three commits behind/diverged from master after PR #204, #211, and #212. Synchronize it with a real Git merge/rebase, resolve the handoff conflict against current master, and rerun exact-head CI. Keep the adapter isolated; production WAL v4 still requires a reviewed nonce/key lifecycle, format/migration/recovery specification, cross-platform backend validation, and independent cryptographic review.
+- No production WAL format, legacy reader, RiskScorer, TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation algorithm was changed by these merges.
+
+
+## 2026-12-24 — CI verification and handoff reconciliation follow-up
+
+- Re-checked the exact Master tip `6e77d7704e1b0bb7a4d39519d946d0be79faefc9`: all applicable push checks completed successfully, including Ubuntu/Windows builds, native wheels, C/Rust/Python/Go validation, Docker smoke test, CodeQL, Trivy, OSSF Scorecards and Python coverage. Release-image publishing and PR-only Dependency Review were skipped by their workflow conditions.
+- PR #213 (`ecb156ded53d4c1c3429e3e83df3797e46bb3e49`) is documentation-only. Its exact-head checks all completed successfully: Build Pipeline, Lint, Docker, Security, Coverage, CodeQL, Trivy, Windows/Ubuntu builds, native wheels, Python/Go/Rust/C checks. It remains open pending merge.
+- PR #207 remains Draft, not mergeable, and based on an older base SHA `d2f9232...`; current head is `10e1cd4...`. Do not merge. First synchronize against current Master using a real Git merge/rebase, resolve stale handoff state, rerun full exact-head CI, and retain the independent cryptographic review and production-format gates.
+- No RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence-correlation, ranking/scoring, production WAL codec, or legacy WAL reader behavior was changed in this documentation-only work.
