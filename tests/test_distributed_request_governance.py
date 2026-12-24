@@ -103,7 +103,9 @@ def test_redis_requires_operator_initialized_namespace_and_expected_epoch():
     )
     budget = RequestBudget(namespace=namespace)
     with pytest.raises(RequestGovernanceStateError, match="not initialized"):
-        provider.reserve(make_reservation_id("uninitialized-request"), "app.example.test", budget)
+        provider.reserve(
+            make_reservation_id("uninitialized-request"), "app.example.test", budget
+        )
 
     provider.initialize_namespace()
     wrong_epoch = RedisRequestGovernance.from_url(
@@ -112,7 +114,9 @@ def test_redis_requires_operator_initialized_namespace_and_expected_epoch():
         coordinator_epoch=f"wrong-{uuid.uuid4().hex}",
     )
     with pytest.raises(RequestGovernanceStateError):
-        wrong_epoch.reserve(make_reservation_id("wrong-epoch-request"), "app.example.test", budget)
+        wrong_epoch.reserve(
+            make_reservation_id("wrong-epoch-request"), "app.example.test", budget
+        )
 
 
 def test_redis_process_identity_change_requires_explicit_reconciliation():
@@ -146,7 +150,9 @@ def test_redis_process_identity_change_requires_explicit_reconciliation():
     )
     budget = RequestBudget(namespace=namespace)
     with pytest.raises(RequestGovernanceStateError):
-        changed.reserve(make_reservation_id("pre-reconcile-identity"), "app.example.test", budget)
+        changed.reserve(
+            make_reservation_id("pre-reconcile-identity"), "app.example.test", budget
+        )
     with pytest.raises(ValueError, match="operator_approval"):
         changed.reconcile_namespace()
     assert changed.reconcile_namespace(operator_approval=True) is True
@@ -155,7 +161,9 @@ def test_redis_process_identity_change_requires_explicit_reconciliation():
     ).backend == "redis-single-primary"
 
 
-def test_two_processes_with_distinct_sqlite_ledgers_share_atomic_global_and_host_budget(tmp_path):
+def test_two_processes_with_distinct_sqlite_ledgers_share_atomic_global_and_host_budget(
+    tmp_path,
+):
     assert REDIS_URL is not None
     namespace = f"fleet-{uuid.uuid4().hex[:16]}"
     _, epoch = _new_provider(namespace)
