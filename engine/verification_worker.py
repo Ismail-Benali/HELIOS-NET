@@ -377,7 +377,7 @@ def run_next_verification_task(
                     ordinal = reservation_counts.get(host, 0)
                     reservation_counts[host] = ordinal + 1
                     reservation_id = make_reservation_id(
-                        "verification", monitoring_id, task_id, attempt_id, host, ordinal
+                        "verification", monitoring_id, task_id, host, ordinal
                     )
                     reservation = request_governance.reserve(
                         reservation_id,
