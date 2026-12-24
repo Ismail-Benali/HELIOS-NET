@@ -18,6 +18,7 @@ import os
 import stat
 import struct
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -65,11 +66,34 @@ class _ProcessFileLock:
                 # Do not read or initialize the lock byte here: Windows
                 # denies even reads of a byte range held by another process.
                 # LockFile-style byte-range locks may cover a range beyond EOF.
-                handle.seek(0)
-                lock_name = "locking"
-                lock_mode = "LK_LOCK"
-                lock = getattr(msvcrt, lock_name)
-                lock(handle.fileno(), getattr(msvcrt, lock_mode), 1)
+                deadline = time.monotonic() + 40.0
+                retryable_errors = {
+                    errno.EACCES,
+                    errno.EAGAIN,
+                    getattr(errno, "EDEADLK", errno.EACCES),
+                    getattr(errno, "EDEADLOCK", errno.EACCES),
+                }
+                lock_function_name = "locking"
+                lock_mode_name = "LK_NBLCK"
+                lock = getattr(msvcrt, lock_function_name)
+                windows_lock_mode = getattr(msvcrt, lock_mode_name)
+                while True:
+                    handle.seek(0)
+                    try:
+                        # LK_LOCK has a fixed ten-retry policy in the CRT. Under
+                        # legitimate multi-process WAL contention it can raise
+                        # EDEADLK even though the owner is making progress.
+                        # LK_NBLCK lets HELIOS apply one explicit, bounded policy.
+                        lock(handle.fileno(), windows_lock_mode, 1)
+                        break
+                    except OSError as exc:
+                        if exc.errno not in retryable_errors:
+                            raise
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError(
+                                "timed out waiting for the WAL process lock"
+                            ) from exc
+                        time.sleep(0.05)
             else:
                 import fcntl
 

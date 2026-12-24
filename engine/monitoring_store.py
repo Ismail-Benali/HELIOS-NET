@@ -1371,7 +1371,16 @@ class MonitoringStore:
         watermark = float(last_now)
         if now >= watermark:
             return now
-        if watermark - now <= self.wall_clock_backward_tolerance:
+
+        # Epoch timestamps are large floats. Adding a monotonic elapsed value
+        # to a wall-clock base can round down by one representable float step
+        # on some platforms (observed on Windows), even though the logical
+        # clock has not moved backwards. Ignore only that IEEE-754 rounding
+        # quantum; configured wall-clock rollback tolerance remains unchanged.
+        representational_tolerance = max(math.ulp(now), math.ulp(watermark))
+        if watermark - now <= max(
+            self.wall_clock_backward_tolerance, representational_tolerance
+        ):
             return watermark
         raise ValueError("scheduler clock moved backwards")
 
