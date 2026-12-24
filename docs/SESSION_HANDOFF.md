@@ -241,3 +241,14 @@ Closed-unmerged records preserved: #146 (superseded by #147), #154 (duplicate sn
 - Added Issue #208 for an isolated compatibility, RFC-vector, tamper-test, Windows/Linux benchmark spike.
 - Updated `docs/WAL-V4-AEAD-DESIGN.md` in commit `da77ae96fca3b5c7adee2854950d18a279df6e35`.
 - No production source, `core/wal.py`, legacy codecs, or WAL data changed. This is a preferred prototype candidate, not a frozen format or production approval.
+
+
+## WAL v4 isolated AEAD prototype implementation — 2026-12-24
+
+- Added `core/crypto/wal_v4_aead.py`: thin AES-256-GCM-SIV adapter only. It requires a caller-supplied 32-byte key, 12-byte nonce, plaintext, and AAD. It does not generate nonces, derive keys, define frames, or integrate with TransactionalWAL.
+- Added `tests/test_wal_v4_aead.py` with RFC 8452 Appendix C.2 AES-256 test vectors 1 and 2, AAD round-trip, tamper rejection, wrong-key rejection, input-length validation, and a 1 MiB round-trip.
+- Pinned `cryptography==46.0.4` in development/CI dependencies only. It is not a runtime dependency for normal HELIOS-NET use.
+- Locally verified both RFC 8452 expected ciphertext outputs using cryptography 46.0.4 in this environment. Full repository CI is pending on PR #207.
+- The adapter raises a dedicated fail-closed error when the linked backend does not support AES-GCM-SIV; no fallback exists.
+- `core/wal.py` remains unchanged. No WAL V4 writer, nonce allocator, key derivation, file format, or migration exists yet.
+- Current head after this implementation: `bb2188811fccbdcda2d75247d87ff830797b897f`.
