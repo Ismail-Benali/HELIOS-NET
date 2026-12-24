@@ -161,6 +161,10 @@ def run_next_verification_task(
         or not math.isfinite(now_epoch)
     ):
         raise ValueError("now_epoch must be a finite Unix timestamp")
+    if request_governance is not None and collector is not collect_authorized_assets:
+        raise ValueError(
+            "distributed request governance requires the standard scope-bound collector"
+        )
     if (request_governance is None) != (request_budget is None):
         raise ValueError("request_governance and request_budget must be supplied together")
     if request_governance is not None and host_request_gate is not None:
