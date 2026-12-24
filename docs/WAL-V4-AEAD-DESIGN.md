@@ -230,3 +230,24 @@ Before v4 implementation is enabled, the review package should contain:
 7. An independent cryptographic review with findings and remediation evidence.
 
 No claim of mathematical proof, physical security, or cryptographic assurance should be made solely because the test suite passes.
+
+
+## 15. Quantitative nonce-risk analysis (illustrative, not a policy)
+
+For uniformly random 96-bit nonces under one key, the birthday approximation for at least one collision after q encryptions is:
+
+`P(collision) ≈ q(q−1) / 2^97`
+
+Illustrative magnitudes:
+
+| Encryptions under one key | Approximate collision probability |
+|---:|---:|
+| 2^20 | 2^-57 |
+| 2^24 | 2^-49 |
+| 2^32 | 2^-33 |
+
+These values illustrate why a random-nonce design needs an explicit, conservative per-key invocation budget. They are not approved limits and do not account for all GCM security bounds, total processed blocks, multi-user deployments, or the exact applicable NIST requirements. The final limit must be derived from the selected standard, library, deployment scale, and acceptable risk, then enforced in code and operational monitoring.
+
+For deterministic nonces, the analysis must establish a durable uniqueness invariant across: concurrent processes, process crash before/after encryption, torn writes, host restart, restoring an old filesystem snapshot, copying a WAL to another host, and key reuse. If a backup restore can roll the counter backwards while retaining the same key, the system must refuse encryption until it rotates to a fresh key or reconciles a trusted high-water mark.
+
+The design review must explicitly choose the acceptable failure mode: fail closed when uniqueness cannot be established, rather than attempt a best-effort nonce guess.
