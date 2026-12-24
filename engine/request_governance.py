@@ -133,6 +133,18 @@ def _validate_reservation_id(value: str) -> str:
     return value
 
 
+def _budget_fingerprint(budget: RequestBudget) -> str:
+    material = "\0".join(
+        (
+            budget.namespace,
+            format(float(budget.global_min_interval_seconds), ".17g"),
+            format(float(budget.host_min_interval_seconds), ".17g"),
+            str(budget.idempotency_retention_seconds),
+        )
+    )
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
 def _sqlite_policy_fingerprint(budget: RequestBudget) -> str:
     material = "\0".join(
         (
@@ -224,10 +236,26 @@ class SQLiteRequestGovernance:
         )
 
 
+_REDIS_INITIALIZE_SCRIPT = r"""
+local state = redis.call('GET', KEYS[1])
+local policy = redis.call('GET', KEYS[2])
+if not state and not policy then
+  redis.call('SET', KEYS[1], ARGV[1])
+  redis.call('SET', KEYS[2], ARGV[2])
+  return 1
+end
+if state == ARGV[1] and policy == ARGV[2] then return 0 end
+return -1
+"""
+
+
 _REDIS_RESERVE_SCRIPT = r"""
 local state = redis.call('GET', KEYS[1])
 if not state then return {'UNINITIALIZED', '0', '0'} end
 if state ~= ARGV[1] then return {'STATE', '0', '0'} end
+local policy = redis.call('GET', KEYS[6])
+if not policy then return {'UNINITIALIZED', '0', '0'} end
+if policy ~= ARGV[6] then return {'POLICY', '0', '0'} end
 
 local t = redis.call('TIME')
 local now_ms = (tonumber(t[1]) * 1000) + math.floor(tonumber(t[2]) / 1000)
@@ -378,26 +406,37 @@ class RedisRequestGovernance:
             )
         return f"{self.coordinator_epoch}|{run_id}"
 
-    def initialize_namespace(self) -> bool:
-        """Explicitly bootstrap an empty namespace; never called by reserve()."""
+    def initialize_namespace(self, budget: RequestBudget) -> bool:
+        """Explicitly bootstrap namespace identity and immutable pacing policy."""
+        if budget.namespace != self.namespace:
+            raise RequestGovernanceConfigurationError(
+                "budget namespace does not match the Redis coordinator"
+            )
         self._validate_durability()
         marker = self._current_marker()
+        policy = _budget_fingerprint(budget)
         try:
-            created = self._client.set(self._key("state"), marker, nx=True)
-            if created:
-                return True
-            current = self._client.get(self._key("state"))
+            result = self._client.eval(
+                _REDIS_INITIALIZE_SCRIPT,
+                2,
+                self._key("state"),
+                self._key("policy"),
+                marker,
+                policy,
+            )
         except RequestGovernanceError:
             raise
         except Exception as exc:
             raise RequestGovernanceUnavailable(
-                "could not initialize Redis governance namespace"
+                "could not initialize Redis governance namespace and policy"
             ) from exc
-        if current != marker:
-            raise RequestGovernanceStateError(
-                "Redis namespace is already initialized under another coordinator identity"
-            )
-        return False
+        if int(result) == 1:
+            return True
+        if int(result) == 0:
+            return False
+        raise RequestGovernanceStateError(
+            "Redis namespace is already initialized under another identity or policy"
+        )
 
     def reconcile_namespace(self, *, operator_approval: bool = False) -> bool:
         """Acknowledge a Redis restart only after an operator verifies state continuity.
@@ -468,6 +507,7 @@ class RedisRequestGovernance:
             self._key("global-next"),
             self._key(f"host:{host_hash}"),
             self._key(f"reservation:{hashlib.sha256(identifier.encode()).hexdigest()}"),
+            self._key("policy"),
         ]
         args = [
             coordinator_marker,
@@ -475,6 +515,7 @@ class RedisRequestGovernance:
             str(round(float(budget.global_min_interval_seconds) * 1000)),
             str(round(float(budget.host_min_interval_seconds) * 1000)),
             str(budget.idempotency_retention_seconds * 1000),
+            _budget_fingerprint(budget),
         ]
         try:
             result = self._client.eval(_REDIS_RESERVE_SCRIPT, len(keys), *keys, *args)
@@ -493,6 +534,10 @@ class RedisRequestGovernance:
         if status == "UNINITIALIZED":
             raise RequestGovernanceStateError(
                 "Redis namespace is not initialized; operator action is required"
+            )
+        if status == "POLICY":
+            raise RequestGovernanceConfigurationError(
+                "Redis namespace pacing policy differs from its initialized policy"
             )
         if status in {"STATE", "CLOCK"}:
             raise RequestGovernanceStateError(
