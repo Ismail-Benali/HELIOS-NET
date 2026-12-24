@@ -56,7 +56,9 @@ class RequestBudget:
     idempotency_retention_seconds: int = 3600
 
     def __post_init__(self) -> None:
-        if not isinstance(self.namespace, str) or not _NAMESPACE_RE.fullmatch(self.namespace):
+        if not isinstance(self.namespace, str) or not _NAMESPACE_RE.fullmatch(
+            self.namespace
+        ):
             raise RequestGovernanceConfigurationError(
                 "namespace must be 1-128 safe ASCII characters"
             )
