@@ -373,7 +373,8 @@ def run_next_verification_task(
                 if host_request_gate is not None:
                     host_request_gate(host, deadline)
                 else:
-                    assert request_governance is not None and request_budget is not None
+                    if request_governance is None or request_budget is None:
+                        raise RuntimeError("request governance was not configured")
                     ordinal = reservation_counts.get(host, 0)
                     reservation_counts[host] = ordinal + 1
                     reservation_id = make_reservation_id(
