@@ -133,7 +133,7 @@ The implementation is in `engine/request_governance.py`:
 - `RequestGovernanceBackend` is the worker-facing protocol. `RequestReservation` carries the opaque ID, normalized host, scheduled time, wait, backend name, and replay indicator.
 - `SQLiteRequestGovernance` delegates to the existing ledger. Schema v8 adds a bounded, expiring idempotency table; this adapter rejects a non-zero global interval because a single SQLite ledger cannot enforce a fleet-wide namespace cap.
 - `RedisRequestGovernance` is an optional adapter using one Lua script. Redis `TIME`, global-next, host-next, idempotency state, and the last accepted coordinator time are checked/updated atomically. All keys share one Redis Cluster hash tag.
-- The Redis namespace must be explicitly initialized with `initialize_namespace()` by an operator. The adapter verifies a primary role, healthy AOF state, and `appendfsync=always` before initialization, reconciliation, and every reservation. The persisted marker combines the operator-managed epoch with Redis `INFO server` `run_id`, so process restart/promotion fails closed even when old keys are restored. `reserve()` never bootstraps missing state. A missing/changed epoch or backward coordinator time fails closed. After verifying AOF/persistence continuity, an operator may call `reconcile_namespace(operator_approval=True)` to update only the process-identity marker; it refuses missing or clock-uncertain state.
+- The Redis namespace and its immutable pacing policy must be explicitly initialized with `initialize_namespace(budget)` by an operator. All workers in that namespace must use the same global interval, per-host interval, and idempotency retention policy; mismatches fail closed. The adapter verifies a primary role, healthy AOF state, and `appendfsync=always` before initialization, reconciliation, and every reservation. The persisted marker combines the operator-managed epoch with Redis `INFO server` `run_id`, so process restart/promotion fails closed even when old keys are restored. `reserve()` never bootstraps missing state. A missing/changed epoch or backward coordinator time fails closed. After verifying AOF/persistence continuity, an operator may call `reconcile_namespace(operator_approval=True)` to update only the process-identity marker; it refuses missing or clock-uncertain state.
 - `redis` is installed only through `pip install -e ".[distributed]"`; the core package and default SQLite path do not import or require it.
 - `run_next_monitoring_cycle()` and `run_next_verification_task()` accept an injected backend and matching `RequestBudget`. Their default remains SQLite. Both create deterministic opaque reservation IDs and retain lease/cancellation/deadline checks before and after waiting. Explicit distributed mode rejects custom collector callables that cannot be proven to pass through the standard scope-bound host-request gate; the parent verification path receives the already-guarded callback.
 - The Redis CI workflow starts a pinned Redis service and runs a two-process test with separate SQLite files and one shared coordinator. The test measures both global and per-host callback-start spacing.
@@ -148,12 +148,12 @@ governance = RedisRequestGovernance.from_url(
     namespace="authorized-engagement-2026-01",
     coordinator_epoch=operator_managed_epoch,
 )
-governance.initialize_namespace()  # explicit first-time operator action only
 budget = RequestBudget(
     namespace="authorized-engagement-2026-01",
     global_min_interval_seconds=0.05,
     host_min_interval_seconds=0.10,
 )
+governance.initialize_namespace(budget)  # explicit first-time operator action only
 run_next_monitoring_cycle(
     ...,
     request_governance=governance,
