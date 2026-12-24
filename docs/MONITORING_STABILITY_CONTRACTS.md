@@ -104,8 +104,9 @@ Fault-injection tests cover process termination during append/transaction, disk-
 2. **Partially implemented:** PR #190 adds explicit transient classification, capped exponential backoff with jitter, durable not-before scheduling, and bounded attempt/elapsed budgets. Retries are restricted to pre-discovery failures with no staged candidate. This does not complete #187.
 3. **Completed:** #187 wall/monotonic clock semantics, backward/forward jump policy, partial-failure classification, and crash/lease-reclaim fault tests are closed by PR #196.
 4. **Completed:** #186 runtime CPU/RSS limits and cancellation boundaries are implemented by PR #199.
-5. **Completed:** #188 archive/restore and non-destructive WAL recovery procedures are implemented by PR #200, pending its exact-head CI merge gate.
-6. Implement #185 provider abstraction and optional fleet-wide backend.
-7. Run integrated offline fault-injection and platform CI, update `docs/SESSION_HANDOFF.md` and `ROADMAP.md`, and keep recurring scheduling disabled until all release gates pass.
+5. **Completed:** #188 archive/restore and non-destructive WAL recovery procedures are implemented by PR #200, merged as `031496a47a52d08f0bdc1a22c7f6d546a2cd18d3`; exact-head PR checks passed on Linux and Windows. A post-merge Windows-only sub-ULP clock regression is tracked separately in PR #201.
+6. **Design baseline delivered:** #185 backend-neutral distributed request-governance contract is documented in `docs/DISTRIBUTED-REQUEST-GOVERNANCE.md`, including atomic global+host reservation, idempotency, coordinator time, DNS accounting, fail-closed behavior, Redis consistency limits, and multi-process acceptance tests.
+7. Implement #185 protocol and optional coordinator adapter; preserve SQLite as the default and never silently fall back from required distributed mode.
+8. Run two-process/two-database integration and outage/clock/failover tests, update `docs/SESSION_HANDOFF.md` and `ROADMAP.md`, and keep recurring scheduling disabled until all release gates pass.
 
 A design document or passing unit test alone does not certify production readiness. Each workstream requires exact-head CI and documented operational evidence.
