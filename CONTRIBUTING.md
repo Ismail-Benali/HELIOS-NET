@@ -183,9 +183,11 @@ Before submitting a pull request, confirm:
    python build.py
    python -m pytest -q
    ```
-   A skipped test fails the run unless you pass `--allow-skips`. Every skip
-   means a core was not built, so do not use that flag to make the numbers look
-   green; use it only for a deliberately platform-gated test.
+   A skipped native-core test fails the run unless you pass `--allow-skips`.
+   The only automatic exception is a test marked `redis_integration` when
+   `HELIOS_REDIS_URL` is absent; the dedicated Redis workflow and coverage
+   workflow configure Redis and execute those tests. Do not use
+   `--allow-skips` to hide missing native-core coverage.
 4. Commit with a clear, conventional message:
    ```
    feat(modules): add MyDiscovery module

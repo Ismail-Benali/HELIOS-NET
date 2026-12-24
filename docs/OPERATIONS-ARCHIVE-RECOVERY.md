@@ -122,7 +122,7 @@ Expected output (abbreviated):
   "verification": {
     "verified": true,
     "integrity_check": "ok",
-    "schema_version": 6,
+    "schema_version": 8,
     "journal_mode": "delete",
     "row_counts": { "...": "..." },
     "checkpoints": { "lab-monitor-01": 2 },
@@ -167,7 +167,7 @@ Cross-check with the sqlite3 CLI if desired:
 sqlite3 state/archive/monitoring-2026-12-24.sqlite3 "PRAGMA integrity_check;"
 # expected: ok
 sqlite3 state/archive/monitoring-2026-12-24.sqlite3 "PRAGMA user_version;"
-# expected: 6
+# expected: 8
 ```
 
 **Stop conditions:** `ArchiveVerificationError` names every failed check

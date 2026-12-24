@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import math
 import sqlite3
 
 import pytest
@@ -495,7 +494,7 @@ def test_schema_v5_database_migrates_and_recovers_legacy_rows(tmp_path):
         run_columns = {
             row[1] for row in connection.execute("PRAGMA table_info(monitoring_runs)")
         }
-    assert version == 6
+    assert version == 8
     assert "boot_id" in lease_columns
     assert "boot_id" in run_columns
 
