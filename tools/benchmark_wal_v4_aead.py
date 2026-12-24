@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Reproducible, non-production WAL AEAD comparison benchmark.
+
+Uses a fresh nonce for every operation. Results are descriptive measurements,
+not a security proof or a production algorithm-selection decision.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import platform
+import statistics
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import cryptography
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.backends.openssl.backend import backend
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM, AESGCMSIV
+
+
+PAYLOAD_SIZES = (0, 64, 1024, 4096, 65536, 1048576)
+KEY = bytes(range(32))
+AAD_PREFIX = b"HELIOS-NET-WAL-v4-benchmark;payload-size="
+
+
+def percentile(values: list[float], quantile: float) -> float:
+    ordered = sorted(values)
+    index = min(len(ordered) - 1, max(0, round((len(ordered) - 1) * quantile)))
+    return ordered[index]
+
+
+def measure_algorithm(
+    name: str,
+    cipher: Any,
+    iterations: int,
+    warmup: int,
+) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
+    for size in PAYLOAD_SIZES:
+        count = max(5, iterations // 10) if size >= 65536 else iterations
+        payload = bytes(index % 251 for index in range(size))
+        aad = AAD_PREFIX + str(size).encode("ascii")
+
+        def encrypt(index: int) -> bytes:
+            nonce = index.to_bytes(12, "big")
+            return cipher.encrypt(nonce, payload, aad)
+
+        for index in range(warmup):
+            encrypt(index)
+
+        encrypt_samples: list[float] = []
+        ciphertexts: list[tuple[bytes, bytes]] = []
+        start_all = time.perf_counter_ns()
+        for index in range(count):
+            nonce = (warmup + index).to_bytes(12, "big")
+            start = time.perf_counter_ns()
+            ciphertext = cipher.encrypt(nonce, payload, aad)
+            encrypt_samples.append((time.perf_counter_ns() - start) / 1_000_000)
+            ciphertexts.append((nonce, ciphertext))
+        encrypt_elapsed = (time.perf_counter_ns() - start_all) / 1_000_000_000
+
+        decrypt_samples: list[float] = []
+        start_all = time.perf_counter_ns()
+        for nonce, ciphertext in ciphertexts:
+            start = time.perf_counter_ns()
+            plaintext = cipher.decrypt(nonce, ciphertext, aad)
+            decrypt_samples.append((time.perf_counter_ns() - start) / 1_000_000)
+            if plaintext != payload:
+                raise RuntimeError(f"{name} produced a non-matching plaintext")
+        decrypt_elapsed = (time.perf_counter_ns() - start_all) / 1_000_000_000
+
+        total_mib = (size * count) / (1024 * 1024)
+        results.append(
+            {
+                "algorithm": name,
+                "payload_bytes": size,
+                "iterations": count,
+                "encrypt_median_ms": statistics.median(encrypt_samples),
+                "encrypt_p95_ms": percentile(encrypt_samples, 0.95),
+                "encrypt_mib_per_second": (
+                    total_mib / encrypt_elapsed if encrypt_elapsed else None
+                ),
+                "decrypt_median_ms": statistics.median(decrypt_samples),
+                "decrypt_p95_ms": percentile(decrypt_samples, 0.95),
+                "decrypt_mib_per_second": (
+                    total_mib / decrypt_elapsed if decrypt_elapsed else None
+                ),
+            }
+        )
+    return results
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--iterations", type=int, default=150)
+    parser.add_argument("--warmup", type=int, default=10)
+    parser.add_argument("--output", type=Path, default=Path("wal-v4-aead-benchmark.json"))
+    args = parser.parse_args()
+    if args.iterations < 10 or args.warmup < 0:
+        parser.error("--iterations must be >= 10 and --warmup must be >= 0")
+
+    try:
+        siv = AESGCMSIV(KEY)
+    except UnsupportedAlgorithm as exc:
+        raise SystemExit(
+            "AES-256-GCM-SIV is unavailable in the linked cryptography backend; "
+            "the benchmark fails closed and will not substitute another primitive."
+        ) from exc
+
+    gcm = AESGCM(KEY)
+    report = {
+        "generated_at_utc": datetime.now(UTC).isoformat(),
+        "platform": platform.platform(),
+        "python": sys.version,
+        "cryptography": cryptography.__version__,
+        "cryptography_openssl_backend": backend.openssl_version_text(),
+        "methodology": {
+            "payload_sizes_bytes": list(PAYLOAD_SIZES),
+            "iterations": args.iterations,
+            "warmup": args.warmup,
+            "nonce_policy": "unique 96-bit counter nonce per key and operation",
+            "notes": [
+                "AES-256-GCM is a comparison baseline only, not a fallback.",
+                "Measurements are local runner observations, not portable guarantees.",
+                "No WAL framing, key derivation, nonce allocation, or production I/O is measured.",
+            ],
+        },
+        "results": measure_algorithm("AES-256-GCM-SIV", siv, args.iterations, args.warmup)
+        + measure_algorithm("AES-256-GCM", gcm, args.iterations, args.warmup),
+    }
+    args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
