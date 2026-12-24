@@ -321,9 +321,7 @@ def test_wall_clock_sub_ulp_rounding_is_not_a_clock_rollback(tmp_path):
     # A real rollback beyond the representational quantum still fails closed
     # when the configured policy tolerance is zero.
     with pytest.raises(ValueError, match="clock moved backwards"):
-        store._accepted_wall_now(
-            watermark - (10 * math.ulp(watermark)), watermark
-        )
+        store._accepted_wall_now(watermark - (10 * math.ulp(watermark)), watermark)
 
 
 def test_wall_clock_backward_tolerance_is_explicit_and_bounded(tmp_path):
