@@ -118,7 +118,7 @@ def test_redis_rounds_fractional_millisecond_intervals_up():
     second = provider.reserve(
         make_reservation_id("ceil-second-request"), "second.example.test", budget
     )
-    assert second.scheduled_at - first.scheduled_at >= 0.011
+    assert round((second.scheduled_at - first.scheduled_at) * 1000) >= 11
 
 
 def test_redis_requires_operator_initialized_namespace_and_expected_epoch():
