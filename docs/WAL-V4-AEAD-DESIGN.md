@@ -186,3 +186,47 @@ A test suite cannot prevent a maintainer with repository write access from chang
 ## 11. Current disposition
 
 This proposal does not claim v4 is implemented, tested, or production-ready. Current v1/v2/v3 behavior is unchanged. The next authorized implementation step is a reviewed decision on the nonce and key-lifecycle design, followed by an isolated codec PR.
+
+
+## 12. Mathematics, physics, and research track
+
+The WAL cryptographic design will use mathematics rigorously, but it will not replace reviewed primitives with a new cipher invented for this repository.
+
+Mathematical work that is appropriate and valuable:
+
+- Specify the security goals formally: confidentiality, ciphertext integrity, authenticity, nonce-respecting security, and explicit failure behavior.
+- Model nonce collision/reuse risk and per-key data/invocation bounds quantitatively.
+- Prove framing and state-machine invariants: unique record sequence allocation, transaction ordering, crash consistency, and no nonce reuse after recovery.
+- Use domain separation and key derivation with precise byte-level definitions.
+- Where feasible, model the protocol and adversary games in EasyCrypt or another established proof assistant; distinguish a model proof from proof that the production Python/native implementation refines that model.
+- Use property-based and stateful testing to explore malformed frames, concurrency, crash points, and replay histories.
+
+Physics is not a substitute for cryptographic analysis. Classical WAL encryption is grounded in mathematics, probability, information theory, and computer engineering. Quantum mechanics becomes relevant only if the threat model includes a future quantum adversary; that calls for a separate post-quantum cryptography assessment using standardized, reviewed algorithms, not a physics-inspired custom cipher.
+
+A research-only track may explore post-quantum key establishment or signatures for future HELIOS components, but it must remain separate from the WAL data-encryption format until there is a concrete requirement, standards review, implementation support, and migration case.
+
+## 13. Nonce decision record — intentionally not frozen
+
+The design review must compare at least:
+
+- Deterministic per-file counter allocation with a durable reservation/high-water mark that is persisted before encryption, including torn-write, restore-from-backup, concurrent-process, and filesystem rollback analysis.
+- Random 96-bit nonces from the operating system CSPRNG with a formally justified per-key invocation/data cap, collision analysis, and mandatory key/file rotation.
+- A standardized nonce-misuse-resistant AEAD option, but only if a maintained library supports it on all project platforms and an independent review approves the operational trade-offs.
+
+Do not select a counter merely because LSNs are monotonic: a crash, rollback, copied backup, or concurrent writer can cause reuse unless allocation is durably coordinated. Do not select random nonces with an arbitrary record limit; derive the limit from the exact primitive's security bounds, data volume, and deployment model.
+
+The Python `cryptography` AEAD documentation explicitly warns that a nonce must never be reused with a given key and describes the 12-byte nonce interface for AESGCM. This is an implementation constraint, not by itself a complete WAL nonce policy.
+
+## 14. Research and verification deliverables
+
+Before v4 implementation is enabled, the review package should contain:
+
+1. A formal security-goal and adversary model.
+2. A nonce collision/reuse analysis and crash/recovery state-machine argument.
+3. A byte-exact format specification and independent parser review.
+4. Known-answer tests and adversarial mutation tests.
+5. A documented distinction between proofs about an abstract construction, tests of the library API, and tests of HELIOS integration.
+6. A decision on whether formalization in EasyCrypt is proportionate to the threat model and available expertise.
+7. An independent cryptographic review with findings and remediation evidence.
+
+No claim of mathematical proof, physical security, or cryptographic assurance should be made solely because the test suite passes.
