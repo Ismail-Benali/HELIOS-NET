@@ -73,8 +73,8 @@ class _ProcessFileLock:
                     getattr(errno, "EDEADLK", errno.EACCES),
                     getattr(errno, "EDEADLOCK", errno.EACCES),
                 }
-                lock = getattr(msvcrt, "locking")
-                lock_mode = getattr(msvcrt, "LK_NBLCK")
+                lock = msvcrt.locking  # type: ignore[attr-defined]
+                lock_mode = msvcrt.LK_NBLCK  # type: ignore[attr-defined]
                 while True:
                     handle.seek(0)
                     try:
