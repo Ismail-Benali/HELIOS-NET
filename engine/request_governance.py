@@ -203,26 +203,26 @@ class SQLiteRequestGovernance:
 
 _REDIS_RESERVE_SCRIPT = r"""
 local state = redis.call('GET', KEYS[1])
-if not state then return {'UNINITIALIZED', '0'} end
-if state ~= ARGV[1] then return {'STATE', '0'} end
+if not state then return {'UNINITIALIZED', '0', '0'} end
+if state ~= ARGV[1] then return {'STATE', '0', '0'} end
 
 local t = redis.call('TIME')
 local now_ms = (tonumber(t[1]) * 1000) + math.floor(tonumber(t[2]) / 1000)
 local last_ms = tonumber(redis.call('GET', KEYS[2]) or '0')
 if now_ms < last_ms then
   redis.call('SET', KEYS[1], 'uncertain:' .. ARGV[1])
-  return {'CLOCK', tostring(now_ms)}
+  return {'CLOCK', tostring(now_ms), tostring(now_ms)}
 end
 
 local existing = redis.call('GET', KEYS[5])
 if existing then
   local separator = string.find(existing, '|', 1, true)
   if not separator or string.sub(existing, 1, separator - 1) ~= ARGV[2] then
-    return {'CONFLICT', '0'}
+    return {'CONFLICT', '0', tostring(now_ms)}
   end
   local scheduled = tonumber(string.sub(existing, separator + 1))
   redis.call('SET', KEYS[2], tostring(now_ms))
-  return {'REPLAY', tostring(scheduled)}
+  return {'REPLAY', tostring(scheduled), tostring(now_ms)}
 end
 
 local global_next = tonumber(redis.call('GET', KEYS[3]) or '0')
@@ -236,7 +236,7 @@ redis.call('PSETEX', KEYS[3], ttl_ms, tostring(scheduled + global_interval))
 redis.call('PSETEX', KEYS[4], ttl_ms, tostring(scheduled + host_interval))
 redis.call('PSETEX', KEYS[5], ttl_ms, ARGV[2] .. '|' .. tostring(scheduled))
 redis.call('SET', KEYS[2], tostring(now_ms))
-return {'NEW', tostring(scheduled)}
+return {'NEW', tostring(scheduled), tostring(now_ms)}
 """
 
 
@@ -382,7 +382,7 @@ class RedisRequestGovernance:
             raise RequestGovernanceUnavailable(
                 "Redis reservation could not be proven; no network request is permitted"
             ) from exc
-        if not isinstance(result, (list, tuple)) or len(result) != 2:
+        if not isinstance(result, (list, tuple)) or len(result) != 3:
             raise RequestGovernanceUnavailable("Redis returned an invalid reservation")
         status, scheduled_text = str(result[0]), str(result[1])
         if status == "UNINITIALIZED":
@@ -405,8 +405,7 @@ class RedisRequestGovernance:
             raise RequestGovernanceUnavailable(
                 "Redis returned an invalid scheduled timestamp"
             ) from exc
-        server_now = self._client.time()
-        now_ms = int(server_now[0]) * 1000 + int(server_now[1]) // 1000
+        now_ms = int(float(result[2]))
         wait = max(0.0, (scheduled_ms - now_ms) / 1000.0)
         return RequestReservation(
             reservation_id=identifier,
