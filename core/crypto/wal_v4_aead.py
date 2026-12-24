@@ -4,6 +4,7 @@ This module is deliberately not imported by TransactionalWAL. It provides a
 thin adapter around the maintained AES-GCM-SIV implementation; it does not
 allocate nonces, define the WAL wire format, derive keys, or migrate files.
 """
+
 from __future__ import annotations
 
 from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
@@ -55,6 +56,4 @@ class WalV4AEAD:
         try:
             return self._cipher.decrypt(nonce, ciphertext, aad)
         except InvalidTag as exc:
-            raise WalV4AuthenticationError(
-                "WAL v4 authentication failed"
-            ) from exc
+            raise WalV4AuthenticationError("WAL v4 authentication failed") from exc
