@@ -227,10 +227,7 @@ def test_two_processes_with_distinct_sqlite_ledgers_share_atomic_global_and_host
     assert all(process.exitcode == 0 for process in processes)
     assert len(records) == 8
     ordered = sorted(timestamp for _, timestamp in records)
-    assert all(
-        later - earlier >= 0.018
-        for earlier, later in zip(ordered, ordered[1:])
-    )
+    assert all(later - earlier >= 0.018 for earlier, later in zip(ordered, ordered[1:]))
     by_host: dict[str, list[float]] = defaultdict(list)
     for host, timestamp in records:
         by_host[host].append(timestamp)
