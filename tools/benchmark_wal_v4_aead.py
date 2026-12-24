@@ -46,7 +46,10 @@ def verify_rfc8452_vectors() -> None:
     )
     if cipher.encrypt(nonce, b"", b"") != empty_vector:
         raise RuntimeError("RFC 8452 AES-256-GCM-SIV empty vector mismatch")
-    if cipher.encrypt(nonce, bytes.fromhex("0100000000000000"), b"") != eight_byte_vector:
+    if (
+        cipher.encrypt(nonce, bytes.fromhex("0100000000000000"), b"")
+        != eight_byte_vector
+    ):
         raise RuntimeError("RFC 8452 AES-256-GCM-SIV eight-byte vector mismatch")
 
 
@@ -112,7 +115,9 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--iterations", type=int, default=150)
     parser.add_argument("--warmup", type=int, default=10)
-    parser.add_argument("--output", type=Path, default=Path("wal-v4-aead-benchmark.json"))
+    parser.add_argument(
+        "--output", type=Path, default=Path("wal-v4-aead-benchmark.json")
+    )
     args = parser.parse_args()
     if args.iterations < 10 or args.warmup < 0:
         parser.error("--iterations must be >= 10 and --warmup must be >= 0")
@@ -144,7 +149,9 @@ def main() -> int:
                 "No WAL framing, key derivation, nonce allocation, or production I/O is measured.",
             ],
         },
-        "results": measure_algorithm("AES-256-GCM-SIV", siv, args.iterations, args.warmup)
+        "results": measure_algorithm(
+            "AES-256-GCM-SIV", siv, args.iterations, args.warmup
+        )
         + measure_algorithm("AES-256-GCM", gcm, args.iterations, args.warmup),
     }
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
