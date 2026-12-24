@@ -33,7 +33,8 @@ def _reserve_from_independent_ledger(
     start_event: Any,
     output: Any,
 ) -> None:
-    from time import monotonic, sleep, time as wall_time
+    from time import monotonic, sleep
+    from time import time as wall_time
 
     from engine.monitoring_store import MonitoringStore
     from engine.request_governance import (
