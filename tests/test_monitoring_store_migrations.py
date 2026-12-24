@@ -114,7 +114,7 @@ def test_schema_v3_migrates_recent_alert_index_without_data_loss(tmp_path):
         ).fetchone()
 
     assert retained_alert == ("alert:0123456789abcdef01234567", 2)
-    assert version == 7
+    assert version == 8
     assert "idx_alerts_recent" not in names
     assert "idx_alerts_recent_v2" in names
     with sqlite3.connect(migrated.db_path) as connection:
