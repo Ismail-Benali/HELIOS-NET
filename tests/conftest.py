@@ -1,13 +1,8 @@
-"""Suite-wide policy: a skipped test fails the run unless it is allowed.
+"""Suite-wide skip policy for native-core and external-service tests.
 
-Almost every skip in this suite means a native core was not built on the host
-(``C core binary not built``, ``Rust core not built``, ``Go binary not built``).
-A run that reports ``799 passed, 108 skipped`` therefore claims coverage it
-never executed: the parity, FFI and golden tests that keep the C, Rust and Go
-cores honest simply did not run.
-
-Run ``python build.py`` first. If a skip is genuinely intentional, pass
-``--allow-skips`` and the summary will show it as skipped again.
+Native-core skips fail the run unless explicitly allowed. Redis integration
+tests may skip only when HELIOS_REDIS_URL is absent; the dedicated Redis
+workflow and coverage workflow configure a real coordinator and execute them.
 """
 
 from __future__ import annotations
