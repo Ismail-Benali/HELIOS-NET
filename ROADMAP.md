@@ -52,7 +52,7 @@ business logic or bypass scope enforcement.
 | Priority | Work | State | Completion evidence |
 |---|---|---|---|
 | P2 | WAL durability and cryptographic review | **Transaction atomicity, cross-process serialization, and key provisioning merged; archive/recovery runbooks delivered (PRs #176, #177, #179, #200)** | PR #172 fail-closed review, PR #173 integrity hardening, and PR #176 durable transaction markers are merged. PR #177 added a cross-platform advisory lock held from begin through commit/rollback, locks standalone append and startup replay, refreshes LSN under the lock, and adds spawn-based multi-process contention tests. PR #179 delivered atomic/durable key provisioning with verified Windows DACLs. PR #200 (Issue #188) delivers the monitoring archive/restore procedures and non-destructive torn-tail operator recovery with fault-injection tests. The versioned standard-AEAD migration and the independent cryptographic review remain open production gates. |
-| P2 | Resource governance | **Partially implemented — PRs #169 and #181 merged** | Shared SQLite global pending cap (500), four active child leases, one lease per worker, cross-monitor orphan retirement, and bounded dry-run-first terminal-observation retention are implemented. PR #181 merged transactional per-host request-slot reservations for DNS and HTTP probes, keyed by normalized hostname and destination IP, across workers sharing one SQLite ledger; exact-head CI passed on both Linux and Windows. PR #183 inline-credential rejection and PR #190 bounded pre-discovery transient retry scheduling are merged. PR #199 implements deployment CPU/RSS hard limits (cgroup/Job-Object capability detection, fail-closed validation, bounded admission, cancellation, and telemetry). Provider-backed credential references and expiry/rotation, cross-database/fleet-wide rate governance, clock-skew/partial-failure policy, and broader resource measurements remain open. Monitoring requests are credential-free. Recurring monitoring remains disabled. |
+| P2 | Resource governance | **Partially implemented — PRs #169 and #181 merged** | Shared SQLite global pending cap (500), four active child leases, one lease per worker, cross-monitor orphan retirement, and bounded dry-run-first terminal-observation retention are implemented. PR #181 merged transactional per-host request-slot reservations for DNS and HTTP probes, keyed by normalized hostname and destination IP, across workers sharing one SQLite ledger; exact-head CI passed on both Linux and Windows. PR #183 inline-credential rejection and PR #190 bounded pre-discovery transient retry scheduling are merged. PR #199 implements deployment CPU/RSS hard limits (cgroup/Job-Object capability detection, fail-closed validation, bounded admission, cancellation, and telemetry). Provider-backed credential references and expiry/rotation, cross-database/fleet-wide rate governance, and broader resource measurements remain open. Issue #185 has a backend-neutral design baseline in `docs/DISTRIBUTED-REQUEST-GOVERNANCE.md`; implementation and two-process/two-database acceptance tests remain open. Monitoring requests are credential-free. Recurring monitoring remains disabled. |
 
 ## P3 — Continuous asset monitoring
 
@@ -448,7 +448,7 @@ isort first-party layout.
 No scheduler or recurring monitoring is enabled. No RiskScorer,
 TemporalAssetGraph, anomaly, ranking/scoring, or evidence-correlation
 algorithm changed. Provider-backed credentials, cross-database/fleet-wide
-rate governance (#185), and SQLite/WAL archive-recovery (#188) remain open.
+rate-governance implementation (#185) remain open. Issue #188 is delivered by merged PR #200 (`031496a47a52d08f0bdc1a22c7f6d546a2cd18d3`); independent WAL cryptographic review and versioned AEAD migration remain separate production gates.
 
 
 ## Monitoring archive and WAL recovery — 2026-12-24 (Issue #188, PR #200)
@@ -493,7 +493,11 @@ suites `tests/test_monitoring_archive.py` and `tests/test_wal_recovery.py`:
   detection, and overwrite refusal at every destination.
 
 The WAL on-disk format and cryptographic construction are unchanged; the
-versioned standard-AEAD migration and the independent cryptographic review
-remain separate gates. Exact-head CI on the PR head is the merge gate. No
-scheduler or recurring monitoring is enabled, and no protected analysis
-algorithm changed.
+versioned standard-AEAD migration and independent cryptographic review remain
+separate gates. PR #200 merged to `master` as
+`031496a47a52d08f0bdc1a22c7f6d546a2cd18d3` after exact-head Linux/Windows
+build/test, native wheels, Ruff, strict Mypy, coverage, CodeQL, Trivy, Docker,
+and SQLite persistence checks passed. Post-merge master validation exposed a
+Windows-only floating-point clock regression tracked in PR #201. No scheduler
+or recurring monitoring is enabled, and no protected analysis algorithm
+changed.
