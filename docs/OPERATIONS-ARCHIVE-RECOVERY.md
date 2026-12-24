@@ -16,7 +16,10 @@ state directory such as `state/monitoring/` containing `monitoring.sqlite3`.
    recovered WAL copy are retained until the operator removes them.
 2. **The source is never overwritten.** Every destination (backup path,
    restore target, WAL recovery copy) must not exist; existing paths are
-   refused with an error.
+   refused with an error. For WAL recovery the destination **and all of its
+   sibling artifacts** (`.key`, `.lock`, `.recovery.json`) must be absent,
+   and failure cleanup removes only the files the recovery run created —
+   never a file that predates it.
 3. **Damage is evidence.** A torn or incomplete WAL tail is preserved
    byte-for-byte on the source. Recovery writes a separate copy and records
    what was discarded.
@@ -59,7 +62,10 @@ Expected output when quiesced:
 
 If `quiesced` is `false`, `active_leases` / `active_runs` list the blockers
 (`monitoring_id`, `owner_id`, `expires_at` for leases; `run_id`, `state` for
-runs). An expired lease (`expires_at <= now_epoch`) counts as drained.
+runs). An expired lease (`expires_at <= now_epoch`) counts as drained. A
+ledger that has never enqueued a run (the `monitoring_runs` table is created
+on first queue use) reports no run blockers, while still failing closed on
+databases that are not monitoring ledgers.
 
 To wait bounded for the drain instead of checking once:
 
@@ -362,6 +368,7 @@ Expected output for a torn tail (abbreviated):
   "retained_visible_records": 2,
   "source_sha256": "...",
   "recovered_sha256": "...",
+  "source_reverified": true,
   "key_file_copied": true,
   "sidecar_report": "state/recovered/daemon.wal.recovery.json",
   "source_modified": false
@@ -371,7 +378,11 @@ Expected output for a torn tail (abbreviated):
 The sidecar JSON (`.recovery.json`) records the full source diagnosis, the
 retained byte range, and the discarded byte range with its reason. The
 recovered copy is verified to replay exactly the diagnosed committed records
-before it is reported; a copy that fails verification is removed.
+— each record is compared by content digest, not just by count — before it is
+reported, and the source digest is re-verified after the copy so a
+concurrently modified source cannot pass as recovered. A copy that fails any
+verification is removed, together with the key copy, lock file, and sidecar
+this run created.
 
 When the source uses a key file, it is copied verbatim beside the recovered
 copy (mode 0600) so the copy stays readable; keys supplied through the
@@ -387,10 +398,14 @@ visible to readers; a torn final frame may or may not correspond to a
 committed record whose commit marker was never written.
 
 **Stop conditions:** `WALRecoveryError requires explicit operator approval`
-(called without the approval flag), `refusing to overwrite existing
-destination`, `WAL key unavailable` (supply `master_key` or restore the key
-file first), and `source WAL shrank during recovery` (another writer is
-active — quiesce writers first).
+(called without the approval flag), `refusing to overwrite existing artifact`
+(the destination or one of its `.key` / `.lock` / `.recovery.json` artifacts
+already exists — clean up or move the stale artifacts first), `WAL key
+unavailable` (supply `master_key` or restore the key file first), `source
+WAL shrank during recovery` and `source WAL changed during recovery`
+(another writer is active — quiesce writers first, then re-run diagnosis),
+and `recovered copy does not replay the diagnosed committed records`
+(verification failed; the artifacts are removed automatically).
 
 After recovery, the copy is appendable in place of the damaged log (rename it
 into the state directory only after the incident record is complete and the
