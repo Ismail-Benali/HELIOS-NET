@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import cryptography
+from cryptography import __version__ as cryptography_version
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.backends.openssl.backend import backend
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM, AESGCMSIV
@@ -63,12 +63,9 @@ def measure_algorithm(
         payload = bytes(index % 251 for index in range(size))
         aad = AAD_PREFIX + str(size).encode("ascii")
 
-        def encrypt(index: int) -> bytes:
-            nonce = index.to_bytes(12, "big")
-            return cipher.encrypt(nonce, payload, aad)
-
         for index in range(warmup):
-            encrypt(index)
+            nonce = index.to_bytes(12, "big")
+            cipher.encrypt(nonce, payload, aad)
 
         encrypt_samples: list[float] = []
         ciphertexts: list[tuple[bytes, bytes]] = []
@@ -135,7 +132,7 @@ def main() -> int:
         "generated_at_utc": datetime.now(UTC).isoformat(),
         "platform": platform.platform(),
         "python": sys.version,
-        "cryptography": cryptography.__version__,
+        "cryptography": cryptography_version,
         "cryptography_openssl_backend": backend.openssl_version_text(),
         "methodology": {
             "payload_sizes_bytes": list(PAYLOAD_SIZES),
