@@ -954,3 +954,11 @@ Audit the monitoring persistence/queue APIs and define the smallest parent-owned
 - PR #201 remains open. Its earlier Windows run failed in the unrelated WAL contention test; PR #205 isolates and fixes that issue. Rerun PR #201 against master after PR #205 is merged.
 - PR #202 remains the design-only draft baseline. PR #203 remains unmerged. Issue #185 remains open until PR #204 is merged.
 - No pull request was merged during this session. Do not merge PRs or close Issue #185 without explicit user approval.
+
+
+## Final correction — 2026-12-24 (after exact-head CI)
+
+- PR #204 current exact head 8f927e86a3402800979889eaaf7fb09b541f0330 passed every workflow: Linux and Windows Build Pipeline, native wheels on both platforms, full coverage (1608 passed), focused Redis governance integration, Ruff/Mypy, C/Rust/Go lint, CodeQL, Trivy, dependency review, SQLite persistence baseline, alert-index benchmark, and Docker. PR #204 is ready for review and remains unmerged.
+- PR #201 has since been updated to include both the sub-ULP clock correction and the Windows WAL contention fix. Exact head 8bf7c3cf9407336a348f62e220cd5b48437d15f2 passed all required Linux/Windows, native-wheel, lint, security, coverage, and Docker checks. Its Windows WAL serialization regression test passed.
+- PR #205 remains a separate WAL-only PR with all checks green. Its change overlaps the WAL portion now included in PR #201. Avoid merging both versions independently: either merge #205 first and then revalidate #201 against the updated base, or merge #201 and close #205 as superseded. No merge has occurred.
+- Issue #185 remains open until PR #204 is merged. No PR was merged during this session; explicit user approval is still required.
