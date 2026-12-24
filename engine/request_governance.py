@@ -321,6 +321,26 @@ class RedisRequestGovernance:
     def _key(self, suffix: str) -> str:
         return f"helios:request-governance:{{{self._tag}}}:{suffix}"
 
+    def _validate_durability(self) -> None:
+        """Require a durable standalone primary before any reservation is trusted."""
+        try:
+            persistence = self._client.info("persistence")
+            replication = self._client.info("replication")
+            configuration = self._client.config_get("appendfsync")
+        except Exception as exc:
+            raise RequestGovernanceUnavailable(
+                "could not verify Redis persistence and primary role"
+            ) from exc
+        if (
+            persistence.get("aof_enabled") not in (1, "1")
+            or persistence.get("aof_last_write_status") != "ok"
+            or configuration.get("appendfsync") != "always"
+            or replication.get("role") != "master"
+        ):
+            raise RequestGovernanceStateError(
+                "Redis requires a healthy AOF-backed primary with appendfsync=always"
+            )
+
     def _current_marker(self) -> str:
         try:
             info = self._client.info("server")
@@ -337,6 +357,7 @@ class RedisRequestGovernance:
 
     def initialize_namespace(self) -> bool:
         """Explicitly bootstrap an empty namespace; never called by reserve()."""
+        self._validate_durability()
         marker = self._current_marker()
         try:
             created = self._client.set(self._key("state"), marker, nx=True)
@@ -365,6 +386,7 @@ class RedisRequestGovernance:
             raise RequestGovernanceConfigurationError(
                 "operator_approval=True is required for coordinator reconciliation"
             )
+        self._validate_durability()
         marker = self._current_marker()
         try:
             current = self._client.get(self._key("state"))
@@ -414,6 +436,7 @@ class RedisRequestGovernance:
             )
         host_key = normalize_host_key(host)
         fingerprint = _fingerprint(host_key, budget)
+        self._validate_durability()
         coordinator_marker = self._current_marker()
         host_hash = hashlib.sha256(host_key.encode("utf-8")).hexdigest()
         keys = [
