@@ -1,0 +1,188 @@
+# WAL v4 AEAD — Design Proposal and Cryptographic Change Control
+
+**Status:** Proposal only — not an approved cryptographic specification  
+**Tracking:** [Issue #206](https://github.com/Ismail-Benali/HELIOS-NET/issues/206)  
+**Baseline:** `master` at `bad68e82df8ae14cbc13952db37816d90b5653fb`  
+**Compatibility rule:** v1/v2/v3 bytes and readers are frozen.
+
+## 1. Decision
+
+HELIOS-NET will not invent or maintain a home-grown cipher, stream construction, MAC, KDF, or AEAD composition.
+
+WAL v4 should use a maintained cryptographic library and a standard AEAD API. The initial candidate is AES-256-GCM through Python's `cryptography` package. ChaCha20-Poly1305 remains an alternative if platform support, performance measurements, or review show a concrete reason to choose it. The final primitive and parameters require a separate recorded decision and independent cryptographic review.
+
+This document does not authorize implementation or production activation of v4.
+
+## 2. Current format and compatibility boundary
+
+The current `core/wal.py` supports legacy v1/v2 and v3. V3 uses a per-file salt, PBKDF2-HMAC-SHA256 (100,000 iterations) to derive separate 32-byte encryption and MAC keys, a random 128-bit per-record nonce, an HMAC-SHA256 counter keystream, and a separate HMAC-SHA256 authentication tag.
+
+That construction is bespoke. This review does not claim it is broken; it is not a standard AEAD construction with an independent cryptographic review.
+
+Rules:
+
+- Never change v1/v2/v3 encryption, derivation, framing, or serialization in place.
+- Keep legacy readers available for the documented compatibility period.
+- Do not silently convert a v3 file when opening it.
+- Do not append v4 records to a v3 file. A file has exactly one format version.
+- Migration writes a new file, verifies it, retains the original, and only then performs an explicit operator-controlled switch.
+
+## 3. Threat model
+
+### Assets
+
+- Confidentiality of WAL payloads at rest.
+- Integrity and authenticity of records, including transaction boundaries.
+- Monotonic LSN and transaction ordering.
+- Recoverability after process crash, host restart, partial write, backup restore, or key rotation.
+- Availability of the original journal during migration.
+
+### Adversary capabilities in scope
+
+- Read, copy, truncate, reorder, replace, or modify WAL bytes without possessing the key.
+- Supply a wrong key or cause a key identifier mismatch.
+- Replay old records or splice records from another WAL.
+- Cause process interruption between nonce generation, record write, fsync, transaction commit, and metadata update.
+- Observe public format metadata, record lengths, and timing.
+
+### Out of scope / residual risks
+
+- A compromised process while keys or plaintext are in memory.
+- A privileged attacker who can read both the WAL and its active key material.
+- Malicious or compromised cryptographic-library binaries or platform RNG.
+- Side channels outside the guarantees of the selected library and platform.
+- Availability against disk exhaustion or destructive filesystem compromise.
+
+The key file adjacent to the WAL remains a material risk. Production deployment should prefer an externally managed secret or OS-backed secret store. File ACLs are defense in depth, not encryption-at-rest against an attacker who can read both files.
+
+## 4. Candidate format requirements
+
+The exact binary layout is deliberately not fixed here. The implementation ADR must define canonical byte encodings, maximum lengths, and parser behavior before code is written.
+
+The header should be self-describing and authenticated, with at least:
+
+- Magic and format version.
+- AEAD algorithm identifier and tag length.
+- KDF identifier and parameters.
+- Salt and key identifier.
+- Header length and reserved fields, which must be rejected unless defined.
+- Any format feature flags.
+
+Each record should encode a bounded frame and include as authenticated associated data (AAD):
+
+- Format/version and immutable header identity.
+- Record type and flags.
+- LSN and transaction identifier.
+- Transaction boundary semantics (begin, data, commit, rollback).
+- Encoded ciphertext length and any immutable framing fields.
+
+The parser must reject unknown algorithms, KDFs, parameters, flags, duplicate fields, non-canonical encodings, oversized values, and truncated headers before attempting decryption. Authentication failure is fatal and must never be treated as an empty log or skipped record.
+
+## 5. Key derivation and lifecycle
+
+Candidate:
+
+- Require a high-entropy 32-byte master key for v4.
+- Derive a per-file 32-byte key with HKDF-SHA256 using a random per-file salt and a domain-separation context containing the format and algorithm identifiers.
+- Store a non-secret key identifier, not the key itself, in the authenticated header.
+- Keep key material out of the WAL directory where operationally possible.
+
+HKDF is not a password-hardening function and cannot add entropy to a weak human passphrase. If passphrases are ever supported, that requires a separate reviewed password-KDF design with explicit parameters and migration rules.
+
+Key rotation is not automatic in the first v4 release. Define backup, restore, key loss, key replacement, and re-encryption procedures before exposing rotation controls. Never overwrite or discard the old key while any retained WAL/backup still depends on it.
+
+## 6. Nonce strategy — unresolved gate
+
+AES-GCM requires nonce uniqueness for each key. The final design must choose one of:
+
+1. Random 96-bit nonces with a conservative per-key record limit, collision analysis, secure RNG requirements, and mandatory file/key rotation before the limit; or
+2. A deterministic per-file nonce prefix plus a monotonically allocated counter, with a proven crash/restart/high-water-mark protocol that prevents reuse even for torn or uncommitted records.
+
+Do not assume the committed LSN alone is a safe nonce counter: a crash can leave an encrypted but uncommitted record, and replay may otherwise reuse its sequence. Any deterministic scheme must reserve nonce space durably before encryption or recover the maximum allocated counter from all physical frames, including incomplete tails.
+
+No nonce scheme is approved by this proposal. Nonce reuse under AES-GCM is a critical failure.
+
+## 7. Library and primitive selection
+
+Initial candidate: Python `cryptography` AEAD API.
+
+Selection criteria:
+
+- Maintained package with a stable, high-level AEAD API.
+- Supported Python 3.12+ and the project's supported Windows/Linux targets.
+- No custom cipher/mode/MAC implementation in HELIOS code.
+- Published known-answer vectors and clear exception semantics.
+- Explicit nonce and AAD handling.
+- Reproducible dependency pinning/lock strategy and vulnerability monitoring.
+- Benchmark of representative WAL record sizes and throughput on supported platforms.
+
+AES-256-GCM and ChaCha20-Poly1305 are both standard AEAD choices. The repository should select one, not negotiate algorithms silently at runtime. Algorithm agility means an explicitly versioned future format, not an unbounded algorithm menu in one version.
+
+## 8. Required verification suite
+
+### Codec and cryptographic API
+
+- Known-answer tests from authoritative vectors for the exact selected AEAD.
+- Encrypt/decrypt round trips: empty, small, boundary, and maximum permitted payloads.
+- Wrong key, wrong nonce, modified ciphertext, modified tag, modified AAD, and truncated tag all fail closed.
+- Tampering with LSN, transaction ID, record type, frame length, or header identity fails authentication.
+- Unknown version/algorithm/KDF/flags and malformed/non-canonical headers are rejected.
+- Nonce uniqueness policy is tested at allocation, restart, concurrency, and failure boundaries.
+- No plaintext or key material appears in serialized records or logs.
+
+### WAL semantics and compatibility
+
+- Golden v1/v2/v3 fixtures continue to replay identically.
+- Existing legacy bytes are not rewritten on open or replay.
+- v4 replay preserves record order, LSN, transaction boundaries, and fail-closed semantics.
+- Reordered, duplicated, cross-file-spliced, truncated, and middle-corrupted records fail closed.
+- Process restart and concurrent writers cannot reuse a nonce or LSN.
+- Torn final record and incomplete transaction recovery follows a documented operator policy; authenticated middle corruption is never silently truncated.
+
+### Migration
+
+- Offline-only by default; explicit input/output paths and explicit source/target keys.
+- Immutable source backup and audit record.
+- Verify source and destination record counts, ordering, LSNs, transaction boundaries, and semantic payload equality.
+- fsync destination file and parent directory before atomic switch.
+- Refuse overwrite, same-path migration, wrong key, partial source, unsupported version, and insufficient disk space.
+- Crash injection at every migration stage, rollback procedure, and idempotent resume behavior.
+- Never delete the source or old key automatically.
+
+### Platform and release
+
+- Linux and Windows CI.
+- POSIX mode/owner checks and Windows DACL checks.
+- Multi-process and crash/restart tests.
+- Dependency/SBOM and vulnerability review.
+- Independent cryptographic review of the format, nonce strategy, key lifecycle, and implementation before production enablement.
+
+Passing these tests is evidence of implementation conformance, not a proof of cryptographic security.
+
+## 9. Cryptographic change-control policy
+
+After v4 is approved and frozen:
+
+1. Algorithm, key size, KDF, nonce construction, tag size, AAD encoding, header layout, and record framing are treated as security-critical protocol constants.
+2. Tests include fixed known-answer vectors and golden binary fixtures.
+3. CI fails on unreviewed changes to these constants, vectors, or fixtures.
+4. Any change requires a new format version or an explicitly compatible protocol amendment, a migration plan, security review, and an owner-approved PR.
+5. Refactors may not alter cryptographic bytes. Differential tests must prove byte-for-byte equivalence.
+6. No agent or automated maintenance task may modify the cryptographic codec or its frozen tests without explicit authorization.
+7. Dependency upgrades are reviewed for cryptographic API/behavior changes and validated against the vectors and fixtures.
+
+A test suite cannot prevent a maintainer with repository write access from changing both implementation and tests. Enforce this policy with branch protection, CODEOWNERS/reviews, protected CI checks, and restricted write permissions.
+
+## 10. Delivery sequence
+
+1. Review this threat model and select the AEAD, KDF, nonce strategy, and key lifecycle.
+2. Implement a standalone v4 codec without changing the WAL writer or legacy readers.
+3. Add known-answer, mutation, compatibility, and cross-platform tests.
+4. Integrate v4 behind explicit opt-in; default behavior remains unchanged.
+5. Build offline migration, verification, backup, and rollback tooling.
+6. Obtain independent cryptographic review and resolve findings.
+7. Enable v4 only after all release gates and operator documentation are complete.
+
+## 11. Current disposition
+
+This proposal does not claim v4 is implemented, tested, or production-ready. Current v1/v2/v3 behavior is unchanged. The next authorized implementation step is a reviewed decision on the nonce and key-lifecycle design, followed by an isolated codec PR.
