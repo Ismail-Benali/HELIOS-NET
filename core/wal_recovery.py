@@ -11,7 +11,11 @@ This module implements the Issue #188 operational contract:
   it writes a recovered copy containing only the durable committed prefix,
   copies an existing key file verbatim when one is used, and records what was
   discarded in a sidecar report. The source is never truncated, rewritten, or
-  re-keyed, and key material is never regenerated.
+  re-keyed, and key material is never regenerated. Recovery refuses to start
+  unless the destination and all of its sidecar artifact paths are absent,
+  cleans up only files it created itself, verifies the copy replays the
+  diagnosed committed records by per-record digest (not just the count), and
+  re-verifies the source digest after the copy.
 
 The frame grammar mirrors ``core/wal.py`` (HWL3 header, length-prefixed
 frames, transaction envelopes). ``core/wal.py`` replay remains the
@@ -120,9 +124,11 @@ def _keystream(enc_key: bytes, label: bytes, nonce: bytes, length: int) -> bytes
     return bytes(keystream[:length])
 
 
-def _decrypt_v3(raw: bytes, enc_key: bytes, mac_key: bytes) -> bytes | None:
+def _decrypt_v3(
+    raw: bytes, enc_key: bytes | None, mac_key: bytes | None
+) -> bytes | None:
     """Verify and decrypt one v3 record: nonce | mac | ciphertext."""
-    if len(raw) < _NONCE_LEN + _MAC_LEN:
+    if enc_key is None or mac_key is None or len(raw) < _NONCE_LEN + _MAC_LEN:
         return None
     nonce = raw[:_NONCE_LEN]
     signature = raw[_NONCE_LEN : _NONCE_LEN + _MAC_LEN]
@@ -198,27 +204,25 @@ def _file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def diagnose_wal(
-    wal_path: str | Path, master_key: bytes | None = None
-) -> dict[str, Any]:
-    """Walk a WAL read-only and report damage, frames, and recovery facts.
+def _record_digest(record: dict[str, Any]) -> str:
+    """Canonical digest of one committed record for copy verification."""
+    payload = json.dumps(record, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
-    The report classifies the first damaged frame (torn header, invalid
-    length, torn payload, authentication failure, invalid payload, or a
-    transaction-envelope violation), states whether an incomplete
-    transaction tail is present, and gives the byte offset of the durable
-    committed prefix a recovered copy may retain. The source file is never
-    modified.
+
+def _scan_wal(path: Path, key: bytes | None, key_source: str | None) -> dict[str, Any]:
+    """Walk a WAL once and collect every diagnosis fact and record.
+
+    This is the single shared walk behind ``diagnose_wal`` and
+    ``recover_wal_copy``. It collects the committed records themselves — not
+    just counts and LSNs — so a recovered copy can be verified against the
+    exact diagnosed content. The source file is never modified.
     """
-    path = Path(wal_path)
-    if not path.exists():
-        raise FileNotFoundError(f"WAL file not found: {path}")
-    key, key_source = _resolve_key(path, master_key)
     size = path.stat().st_size
 
     frames_scanned = 0
-    authenticated_frames: int | None = 0
-    committed_lsns: list[int] = []
+    authenticated_count = 0
+    committed_records: list[dict[str, Any]] = []
     pending: dict[str, Any] | None = None
     damage: dict[str, Any] | None = None
     format_name = "empty"
@@ -235,25 +239,19 @@ def diagnose_wal(
             offset = _V3_HEADER_LEN
             last_durable_end = _V3_HEADER_LEN
             if len(head) != _V3_HEADER_LEN:
-                damage = _damage(
-                    0, size, "truncated WAL v3 header", "header"
-                )
+                damage = _damage(0, size, "truncated WAL v3 header", "header")
             else:
                 salt = head[4:]
         elif size == 0:
             format_name = "empty"
         elif head.startswith(b"HWL"):
-            damage = _damage(
-                0, size, "corrupt or unsupported WAL header", "header"
-            )
+            damage = _damage(0, size, "corrupt or unsupported WAL header", "header")
         else:
             format_name = "legacy"
             handle.seek(0)
 
         if damage is None and format_name == "v3" and key is not None:
             enc_key, mac_key = _derive_keys(key, salt)
-        if key is None:
-            authenticated_frames = None
 
         while damage is None:
             frame_header = handle.read(4)
@@ -310,7 +308,7 @@ def diagnose_wal(
                     offset, size, "WAL record payload is not an object", "payload-json"
                 )
                 break
-            authenticated_frames += 1
+            authenticated_count += 1
             envelope = record.get("_wal")
             frame_end = offset + 4 + length
             if envelope is None:
@@ -322,7 +320,7 @@ def diagnose_wal(
                         "envelope",
                     )
                     break
-                committed_lsns.append(int(record.get("lsn", 0)))
+                committed_records.append(record)
                 last_durable_end = frame_end
             elif not isinstance(envelope, dict):
                 damage = _damage(
@@ -379,8 +377,7 @@ def diagnose_wal(
                             "envelope",
                         )
                         break
-                    for wrapped in pending["records"]:
-                        committed_lsns.append(int(wrapped.get("lsn", 0)))
+                    committed_records.extend(pending["records"])
                     last_durable_end = frame_end
                     pending = None
                 else:
@@ -399,26 +396,66 @@ def diagnose_wal(
             "incomplete transaction envelope: begin marker without commit marker",
             "uncommitted",
         )
-    visible_records = None if key is None else len(committed_lsns)
-    last_committed_lsn = max(committed_lsns, default=None)
-    recoverable_prefix = None if key is None else last_durable_end
     return {
-        "path": str(path),
-        "file_bytes": size,
+        "size": size,
         "sha256": _file_sha256(path),
-        "format": format_name,
-        "key_available": key is not None,
+        "format_name": format_name,
+        "key": key,
         "key_source": key_source,
         "frames_scanned": frames_scanned,
-        "authenticated_frames": authenticated_frames,
-        "visible_records": visible_records,
-        "last_committed_lsn": last_committed_lsn,
-        "recoverable_prefix_bytes": recoverable_prefix,
+        "authenticated_frames": None if key is None else authenticated_count,
+        "committed_records": committed_records,
+        "last_committed_lsn": max(
+            (int(record.get("lsn", 0)) for record in committed_records),
+            default=None,
+        ),
+        "recoverable_prefix": None if key is None else last_durable_end,
         "incomplete_transaction": incomplete_transaction,
         "incomplete_transaction_id": incomplete_id,
         "damage": damage,
+    }
+
+
+def _build_report(path: Path, scan: dict[str, Any]) -> dict[str, Any]:
+    """Assemble the public diagnosis report from one scan result."""
+    return {
+        "path": str(path),
+        "file_bytes": scan["size"],
+        "sha256": scan["sha256"],
+        "format": scan["format_name"],
+        "key_available": scan["key"] is not None,
+        "key_source": scan["key_source"],
+        "frames_scanned": scan["frames_scanned"],
+        "authenticated_frames": scan["authenticated_frames"],
+        "visible_records": (
+            None if scan["key"] is None else len(scan["committed_records"])
+        ),
+        "last_committed_lsn": scan["last_committed_lsn"],
+        "recoverable_prefix_bytes": scan["recoverable_prefix"],
+        "incomplete_transaction": scan["incomplete_transaction"],
+        "incomplete_transaction_id": scan["incomplete_transaction_id"],
+        "damage": scan["damage"],
         "source_modified": False,
     }
+
+
+def diagnose_wal(
+    wal_path: str | Path, master_key: bytes | None = None
+) -> dict[str, Any]:
+    """Walk a WAL read-only and report damage, frames, and recovery facts.
+
+    The report classifies the first damaged frame (torn header, invalid
+    length, torn payload, authentication failure, invalid payload, or a
+    transaction-envelope violation), states whether an incomplete
+    transaction tail is present, and gives the byte offset of the durable
+    committed prefix a recovered copy may retain. The source file is never
+    modified.
+    """
+    path = Path(wal_path)
+    if not path.exists():
+        raise FileNotFoundError(f"WAL file not found: {path}")
+    key, key_source = _resolve_key(path, master_key)
+    return _build_report(path, _scan_wal(path, key, key_source))
 
 
 def _write_all(fd: int, data: bytes) -> None:
@@ -445,14 +482,14 @@ def _copy_key_file(source_key: Path, destination_key: Path) -> None:
         os.close(fd)
 
 
-def _remove_recovery_artifacts(destination: Path, sidecar_path: Path) -> None:
-    """Remove only artifacts this recovery created; never the source."""
-    for candidate in (
-        destination,
-        destination.with_name(destination.name + ".key"),
-        destination.with_name(destination.name + ".lock"),
-        sidecar_path,
-    ):
+def _remove_recovery_artifacts(created: list[Path]) -> None:
+    """Remove only artifacts this recovery created; never the source.
+
+    Every path in ``created`` was verified absent before recovery started and
+    was then created by this run, so cleanup can never delete a file that
+    predates the operation.
+    """
+    for candidate in created:
         try:
             candidate.unlink()
         except OSError:
@@ -472,8 +509,16 @@ def recover_wal_copy(
     first step and recovery is the separate operator decision. The source
     WAL, its key file, and its lock file are never modified. A damaged or
     incomplete tail is discarded only from the recovered copy, and the
-    sidecar report records the discarded byte range and reason. The recovered
-    copy is verified to replay exactly the diagnosed committed records.
+    sidecar report records the discarded byte range and reason.
+
+    Artifact ownership is enforced end to end: recovery refuses to start
+    when the destination or any of its ``.key`` / ``.lock`` / sidecar
+    ``.recovery.json`` paths already exists, and failure cleanup removes
+    only files this run created — never a file that predates it. The
+    recovered copy is verified to replay exactly the diagnosed committed
+    records by per-record digest comparison (not just the record count),
+    and the source digest is re-verified after the copy so a concurrently
+    modified source cannot pass as recovered.
     """
     if operator_approval is not True:
         raise WALRecoveryError(
@@ -484,22 +529,33 @@ def recover_wal_copy(
     dest = Path(destination)
     if not path.exists():
         raise FileNotFoundError(f"WAL file not found: {path}")
-    if dest.exists():
-        raise WALRecoveryError(f"refusing to overwrite existing destination {dest}")
+    destination_key = dest.with_name(dest.name + ".key")
+    destination_lock = dest.with_name(dest.name + ".lock")
+    sidecar_path = dest.with_name(dest.name + ".recovery.json")
+    # Ownership pre-flight: every artifact path must be absent, so a failed
+    # run can only ever clean up files it created itself.
+    for artifact in (dest, destination_key, destination_lock, sidecar_path):
+        if artifact.exists():
+            raise WALRecoveryError(
+                f"refusing to overwrite existing artifact {artifact}"
+            )
     key, key_source = _resolve_key(path, master_key)
     if key is None:
         raise WALRecoveryError(
             "WAL key unavailable; supply master_key or restore the original "
             f"key file before recovering {path}"
         )
-    diagnosis = diagnose_wal(path, master_key=master_key)
-    cut = diagnosis["recoverable_prefix_bytes"]
-    size = diagnosis["file_bytes"]
-    key_file_copied = False
-    sidecar_path = dest.with_name(dest.name + ".recovery.json")
+    scan = _scan_wal(path, key, key_source)
+    diagnosis = _build_report(path, scan)
+    cut = scan["recoverable_prefix"]
+    size = scan["size"]
+    expected_digests = [_record_digest(record) for record in scan["committed_records"]]
+    key_file_copied = key_source == "key-file"
+    created: list[Path] = []
     dest.parent.mkdir(parents=True, exist_ok=True)
     try:
         with path.open("rb") as source_handle, dest.open("xb") as out:
+            created.append(dest)
             remaining = cut
             while remaining > 0:
                 chunk = source_handle.read(min(_COPY_CHUNK_BYTES, remaining))
@@ -509,55 +565,72 @@ def recover_wal_copy(
                 remaining -= len(chunk)
             out.flush()
             _fsync_file(out)
-        if key_source == "key-file":
-            _copy_key_file(
-                path.with_name(path.name + ".key"),
-                dest.with_name(dest.name + ".key"),
-            )
-            key_file_copied = True
-        replayed = TransactionalWAL(dest, master_key=key).replay()
-        if len(replayed) != diagnosis["visible_records"]:
+        if key_file_copied:
+            _copy_key_file(path.with_name(path.name + ".key"), destination_key)
+            created.append(destination_key)
+        try:
+            replayed = TransactionalWAL(dest, master_key=key).replay()
+        finally:
+            # The adjacent lock file was created by this run's replay attempt;
+            # the pre-flight proved it absent, so claim it for cleanup.
+            if destination_lock.exists():
+                created.append(destination_lock)
+        replayed_digests = [_record_digest(record) for record in replayed]
+        if replayed_digests != expected_digests:
             raise WALRecoveryError(
-                "recovered copy did not replay the diagnosed committed records"
+                "recovered copy does not replay the diagnosed committed records"
             )
+        if _file_sha256(path) != scan["sha256"]:
+            raise WALRecoveryError(
+                "source WAL changed during recovery; quiesce concurrent "
+                "writers and re-run diagnosis before recovering"
+            )
+
+        discarded_reason = None
+        if scan["damage"] is not None:
+            discarded_reason = scan["damage"]["reason"]
+        elif scan["incomplete_transaction"]:
+            discarded_reason = (
+                "incomplete transaction envelope: begin marker without commit marker"
+            )
+        sidecar = {
+            "action": "wal-recovery-copy",
+            "operator_approval": "explicit",
+            "source": diagnosis,
+            "retained": {
+                "bytes": cut,
+                "visible_records": diagnosis["visible_records"],
+            },
+            "discarded": {
+                "offset": cut,
+                "length": size - cut,
+                "reason": discarded_reason,
+            },
+            "source_sha256": scan["sha256"],
+            "recovered_sha256": _file_sha256(dest),
+            "source_reverified": True,
+            "key_file_copied": key_file_copied,
+            "source_modified": False,
+        }
+        with sidecar_path.open("x", encoding="utf-8") as handle:
+            created.append(sidecar_path)
+            json.dump(sidecar, handle, indent=2, sort_keys=True)
+            handle.flush()
+            _fsync_file(handle)
     except BaseException as exc:
-        _remove_recovery_artifacts(dest, sidecar_path)
+        _remove_recovery_artifacts(created)
         if isinstance(exc, WALRecoveryError):
             raise
         raise WALRecoveryError(f"recovery copy failed: {exc}") from exc
 
-    discarded_reason = None
-    if diagnosis["damage"] is not None:
-        discarded_reason = diagnosis["damage"]["reason"]
-    elif diagnosis["incomplete_transaction"]:
-        discarded_reason = (
-            "incomplete transaction envelope: begin marker without commit marker"
-        )
-    sidecar = {
-        "action": "wal-recovery-copy",
-        "operator_approval": "explicit",
-        "source": diagnosis,
-        "retained": {
-            "bytes": cut,
-            "visible_records": diagnosis["visible_records"],
-        },
-        "discarded": {"offset": cut, "length": size - cut, "reason": discarded_reason},
-        "source_sha256": diagnosis["sha256"],
-        "recovered_sha256": _file_sha256(dest),
-        "key_file_copied": key_file_copied,
-        "source_modified": False,
-    }
-    with sidecar_path.open("x", encoding="utf-8") as handle:
-        json.dump(sidecar, handle, indent=2, sort_keys=True)
-        handle.flush()
-        _fsync_file(handle)
     return {
         "recovered_path": str(dest),
         "retained_bytes": cut,
         "discarded_bytes": size - cut,
         "retained_visible_records": diagnosis["visible_records"],
-        "source_sha256": diagnosis["sha256"],
+        "source_sha256": scan["sha256"],
         "recovered_sha256": sidecar["recovered_sha256"],
+        "source_reverified": True,
         "key_file_copied": key_file_copied,
         "sidecar_report": str(sidecar_path),
         "source_modified": False,
