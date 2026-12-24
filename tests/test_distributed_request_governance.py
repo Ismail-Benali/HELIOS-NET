@@ -132,6 +132,8 @@ def test_redis_process_identity_change_requires_explicit_reconciliation():
 
         def eval(self, script: str, numkeys: int, *args: Any) -> Any:
             return self.client.eval(script, numkeys, *args)
+        def config_get(self, name: str) -> dict[str, str]:
+            return self.client.config_get(name)
 
     changed = RedisRequestGovernance(
         ChangedIdentityClient(provider._client),
