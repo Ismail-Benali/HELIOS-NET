@@ -213,3 +213,12 @@ Closed-unmerged records preserved: #146 (superseded by #147), #154 (duplicate sn
 - Candidate direction is a maintained `cryptography` AEAD API (AES-256-GCM initial candidate); this is not yet approved. Nonce construction and crash/restart uniqueness remain explicit design gates.
 - Do not implement the v4 codec or alter v1/v2/v3 cryptographic code until the algorithm/KDF/nonce/key-lifecycle ADR is reviewed and approved. Do not claim cryptographic assurance from CI alone.
 - Important: section 3 above is stale regarding the current master SHA and Issue #185. Reconcile the whole status section against live GitHub before relying on it.
+
+
+## WAL v4 research-track update — 2026-12-24
+
+- Updated `docs/WAL-V4-AEAD-DESIGN.md` in PR #207 (latest design commit `e5f676aa09ffdcd54be0b2034219d3e5454d4825`).
+- Added a mathematics/formal-methods track: formal security goals, nonce risk bounds, crash/recovery state-machine invariants, and possible EasyCrypt modeling.
+- Clarified that physics does not replace cryptographic mathematics or justify a custom cipher. Post-quantum cryptography is a separate standards-led research topic only if the threat model requires it.
+- Nonce choice remains unresolved: compare durable deterministic allocation, bounded random 96-bit nonces, and standardized misuse-resistant AEAD options. No arbitrary cap or counter scheme is approved yet.
+- Still documentation-only. Do not change `core/wal.py` or v1/v2/v3 behavior until a cryptographic ADR is independently reviewed.
