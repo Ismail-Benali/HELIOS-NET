@@ -281,3 +281,18 @@ Closed-unmerged records preserved: #146 (superseded by #147), #154 (duplicate sn
 - The second run confirms a material performance gap on both hosted OS runners. It is one workflow run per OS, not a statistically independent repeated-run campaign; CPU model/load and deployment workload were not controlled. Synthetic payload-size tests do not represent WAL transaction/fsync behavior or end-to-end throughput.
 - Results were recorded in Issue #208 comment `8050951677`. Artifacts: Linux `17804255941`, Windows `17803423813`.
 - These measurements do not select a production primitive. Keep the adapter isolated; no fallback to AES-GCM, production nonce allocator, WAL writer, legacy format, or algorithm change is authorized. Still required: independent runs, realistic WAL workload distribution/throughput, richer reproducibility metadata, and independent cryptographic review.
+
+
+
+## 2026-12-25 — post-PR #216 master validation and WAL v4 branch status
+
+- PR #216 was squash-merged as `24cbf66bf6d28dbf5d4cb680c7d8f982f7080223`. Its documentation records the second cross-platform WAL v4 benchmark evidence; no production WAL behavior or analysis algorithm was changed.
+- The five push workflows on this exact master commit completed successfully: HELIOS-NET CI/CD Build Pipeline, Lint, Security, Docker, and Coverage. This is a green master CI checkpoint, not a production-release approval.
+- The only open PR at this checkpoint is #207, still Draft. Its head remains `10e1cd4ad7ab464176e7564a029424ccb1eb4f0e`; its base is `d2f9232b9f691068b007715a2bd6d7888c43b18a`.
+- GitHub's commit comparison from current master `24cbf66bf6d28dbf5d4cb680c7d8f982f7080223` to PR #207 head reports `diverged`: PR head is 24 commits ahead and 7 commits behind, with merge base `d2f9232b9f691068b007715a2bd6d7888c43b18a`. Do not merge, force-push, or retarget the draft as a substitute for a real Git merge/rebase. Preserve its current head until a full local Git reconciliation, conflict review, and exact-head CI can be performed.
+- PR #207 changes are limited to the isolated AEAD adapter, its tests, the WAL v4 design document, development dependency metadata, and handoff documentation. The branch's earlier exact-head workflows (Build Pipeline, Lint, Security, Docker, Coverage, and the dedicated WAL v4 benchmark) passed on that older head; those results do not validate a future reconciled head.
+- Issue #208 remains open. The two-runner benchmark evidence is not a repeated independent campaign and does not represent end-to-end WAL transaction/fsync throughput. Continue with independently repeated measurements, representative record-size and transaction workloads, reproducibility metadata, and independent cryptographic review.
+- Production activation remains blocked on nonce/key lifecycle, authenticated framing/AAD, compatibility/migration, crash recovery, and independent review. Do not change the production WAL writer, legacy readers, or choose a primitive based only on the current microbenchmarks.
+- Issues #58 (contributor relicensing confirmation), #65 (external scanner unavailable; HTTP 402), and #111 (deferred scope-bound continuous monitoring) remain open. Issue #65 must not be represented as either a clean scan or a vulnerability finding.
+- No RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence-correlation, ranking/scoring, production WAL codec, or legacy WAL behavior was changed in this checkpoint.
+- HELIOS-NET remains pre-release. Green master CI is necessary but does not replace release acceptance, security review, and operational recovery validation.
