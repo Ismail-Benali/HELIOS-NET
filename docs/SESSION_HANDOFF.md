@@ -3,7 +3,7 @@
 > **Purpose:** This file is the durable source of truth for resuming HELIOS-NET work in any new ChatGPT session. Read it before making repository changes, then verify live GitHub state because PRs, commits, and CI results can change.
 
 **Repository:** https://github.com/Ismail-Benali/HELIOS-NET  
-**Last checkpoint:** 2026-12-24  
+**Last checkpoint:** 2026-12-25  
 **Default branch:** `master`
 
 ## 1. Mandatory collaboration rules
@@ -30,25 +30,31 @@ Keep the current polyglot division unless measured evidence justifies a reviewed
 
 Do not move work into C/Rust/Go merely for language variety. Measure CPU, peak RSS, throughput, queue latency, context switching and cancellation latency first.
 
-## 3. Current repository state (verified 2026-12-24)
+## 3. Current repository state (verified 2026-12-25)
 
-- Master tip: `6e77d7704e1b0bb7a4d39519d946d0be79faefc9` (PR #212 squash merge).
-- Open PRs at this checkpoint: #213 (documentation-only reconciliation of this handoff; exact-head CI passed, awaiting merge) and #207 (Draft WAL v4 design/isolated AEAD adapter; diverged from current master and not mergeable).
+- Master tip: `a609d7782791a50d40315dcf1454e98d9eebb567` — PR #215 documentation handoff update.
+- Repository state was rechecked against GitHub on 2026-12-25 before this handoff-refresh PR was opened. The only pre-existing open pull request at that checkpoint was #207, a Draft WAL v4 design/prototype PR. Its head is `10e1cd4ad7ab464176e7564a029424ccb1eb4f0e`; it is not mergeable and is based on stale base `d2f9232b9f691068b007715a2bd6d7888c43b18a`. It must not be merged until synchronized using a real Git merge/rebase, conflict-reviewed, and fully revalidated on its exact new head.
+- The five master push workflows on `a609d778` are complete and successful: Build Pipeline (including Ubuntu/Windows tests), Lint, Security, Docker, and Coverage. This validates that master commit only; it does not waive any operational or cryptographic release gate.
 - Recently merged:
-  - PR #204 (`bad68e82df8ae14cbc13952db37816d90b5653fb`) implements Issue #185 fleet-wide request governance: backend-neutral contract, idempotent SQLite adapter, optional Redis Lua global/per-host coordinator, injected workers, and multi-process/two-ledger integration coverage. Issue #185 is closed. Redis remains single-authoritative-primary only; asynchronous failover does not guarantee a strict global cap.
-  - PR #212 (`6e77d7704e1b0bb7a4d39519d946d0be79faefc9`) updates this handoff after PR #211 and preserves the WAL v4 review gates.
-  - PR #211 (`424ba495a9b35125afb98a2368346946d0bd8f0a`) fixes benchmark nonce sequence uniqueness across warmup and measured payload sizes; this is benchmark-harness behavior, not production WAL nonce allocation.
-  - PR #209 (`ef7983dd8d5478255f049974e622e3bff6a63c9b`) delivered WAL v4 compatibility/benchmark workflow groundwork.
-- Implemented and merged (see condensed merge record in section 7 for scope and SHAs):
-  - Monitoring SQLite ledger: boot-epoch lease fencing (schema v6, PRs #191/#196), global host-rate gate (schema v5, PR #181), bounded retry scheduling (PR #190), monitoring archive/restore with consistent online-backup snapshots (PR #200).
-  - Verification pipeline: durable child queue (PR #157), parent/child lifecycle fencing (PR #159), one-shot independent executor (PR #163), parent-owned orchestration with global capacity governance and bounded retention (PR #169), source-evidence lineage (PR #170), monitoring-to-campaign report scenario (PR #171).
-  - WAL: fail-closed integrity (PR #173), transaction commit markers (PR #176), cross-process writer serialization (PR #177), atomic/durable key provisioning with platform ACL verification (PR #179, Issue #178 closed), read-only diagnosis and operator-approved non-destructive recovery (PR #200).
-  - Worker runtime: OS-level CPU/RSS hard limits, bounded admission gate, and cancellation wiring (PR #199, Issue #186 closed).
-  - DNS: bounded UDP transport with TCP fallback for truncated responses, typed A/AAAA resolver as the standard asset-runner path (PRs #147/#148/#149/#156/#161).
-- Not implemented (do not claim): recurring scheduler or autonomous continuous collection (Issue #111 open); conditional-verification evidence adjudication (child observations remain `UNRESOLVED`); credentialed monitoring; production WAL v4 writer/migration; independent cryptographic review (separate from the unavailable external Codex Security scan in Issue #65).
-- Exact-head checks for PR #212 all passed. The subsequent Master push checks on `6e77d77` have also completed successfully: Windows and Ubuntu build/test, both native-wheel jobs, OSSF Scorecards, Trivy, C/Rust/Python/Go checks, Docker smoke test, CodeQL Python/Go, and Python coverage. Release-image publishing and PR-only dependency review were skipped by workflow conditions.
-- PR #213 exact-head CI on `ecb156ded53d4c1c3429e3e83df3797e46bb3e49` is green: Build Pipeline, Lint, Docker, Security, Coverage, CodeQL, Trivy, Windows/Ubuntu builds, native wheels, Python/Go/Rust/C checks. PR #213 is documentation-only and has not yet been merged at this checkpoint.
-- The external scanner workflow's HTTP 402/no-credit result is an unavailable external service result, not evidence of a repository security failure.
+  - PR #214, recorded by documentation PR #215; master handoff now reflects the post-merge checkpoint.
+  - PR #212 and #213: documentation/roadmap reconciliation.
+  - PR #211 (`424ba495a9b35125afb98a2368346946d0bd8f0a`): benchmark-harness nonce sequencing correction only.
+  - PR #209 (`ef7983dd8d5478255f049974e622e3bff6a63c9b`): isolated WAL v4 compatibility and benchmark workflow groundwork.
+  - PR #204 (`bad68e82df8ae14cbc13952db37816d90b5653fb`): optional Redis single-authoritative-primary request governance and two-process/two-ledger integration; asynchronous failover does not guarantee a strict global cap.
+  - PR #200: monitoring archive/restore and non-destructive WAL recovery.
+  - PR #199: OS-level CPU/RSS hard limits, bounded admission and cancellation wiring.
+- Implemented and merged: monitoring boot-epoch fencing and recovery; bounded retry scheduling; archive/restore; verification child queue and lifecycle fencing; request governance; WAL integrity/commit markers/cross-process serialization/key provisioning/recovery; OS-level worker resource limits; typed dual-stack DNS path with bounded transport and TCP fallback.
+- Open release dependencies/issues include:
+  - #207: WAL v4 design/isolated AEAD adapter — Draft; not approved for production.
+  - #208: repeatable representative WAL benchmarks on Linux/Windows, reproducibility report, and independent cryptographic review remain outstanding.
+  - #206: WAL v4 specification, compatibility and migration work remains a design/review gate.
+  - #111: scope-bound continuous monitoring remains deferred; no recurring scheduler or autonomous collection is enabled.
+  - #58: contributor relicensing confirmation is pending.
+  - #65: external Codex Security scan was unavailable due to HTTP 402; it is neither a vulnerability finding nor a successful clean scan.
+  - Conditional-verification evidence adjudication remains unresolved; conflicting child observations must remain `UNRESOLVED` until a reviewed adjudication design and tests exist.
+- WAL v4 remains isolated and non-production. No production writer, nonce allocator, KDF/key lifecycle, final framing/AAD, migration, or activation is approved. Do not modify `core/wal.py` or v1/v2/v3 behavior. AES-GCM-SIV measurements to date are single hosted-runner samples and materially slower than AES-GCM for the measured 1 MiB case; repeatable realistic workload measurements and independent cryptographic review are still required.
+- No RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence-correlation, ranking/scoring, or production WAL algorithm changes are authorized by this checkpoint.
+- HELIOS-NET remains a research-grade pre-release framework, not production-ready. Green CI on master is necessary but insufficient for a stable release.
 
 ## 4. Engineering findings and required follow-through
 
@@ -259,3 +265,19 @@ Closed-unmerged records preserved: #146 (superseded by #147), #154 (duplicate sn
 - Issue #111 remains deferred; conditional-verification evidence adjudication remains unresolved; Issue #58 awaits contributor relicensing confirmation; Issue #65 is an unavailable external scanner result (HTTP 402), not a clean scan or a repository vulnerability finding.
 - No RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence-correlation, ranking/scoring, production WAL codec, or legacy WAL reader behavior was changed in this work.
 - HELIOS-NET remains pre-release. Exact-head CI, independent cryptographic review, operational stability, and release acceptance gates are not waived by documentation merges.
+
+
+
+## 18. WAL v4 second cross-platform benchmark run — 2026-12-25
+
+- Dedicated workflow: `51673001211`; both Ubuntu 24.04 and Windows Server 2025 jobs passed AESGCMSIV availability and benchmark execution.
+- Both runners reported `cryptography==46.0.4` and linked OpenSSL `3.5.5`.
+- 1 MiB median latency (15 measured iterations):
+  - Ubuntu: GCM-SIV encrypt/decrypt 2.01425 / 1.747501 ms; GCM comparator 0.402574 / 0.143931 ms.
+  - Windows: GCM-SIV encrypt/decrypt 3.8241 / 3.8327 ms; GCM comparator 0.4841 / 0.5700 ms.
+- 64 KiB median latency (15 measured iterations):
+  - Ubuntu: GCM-SIV encrypt/decrypt 0.111156 / 0.106361 ms; GCM comparator 0.005405 / 0.005126 ms.
+  - Windows: GCM-SIV encrypt/decrypt 0.2375 / 0.2064 ms; GCM comparator 0.0487 / 0.0082 ms.
+- The second run confirms a material performance gap on both hosted OS runners. It is one workflow run per OS, not a statistically independent repeated-run campaign; CPU model/load and deployment workload were not controlled. Synthetic payload-size tests do not represent WAL transaction/fsync behavior or end-to-end throughput.
+- Results were recorded in Issue #208 comment `8050951677`. Artifacts: Linux `17804255941`, Windows `17803423813`.
+- These measurements do not select a production primitive. Keep the adapter isolated; no fallback to AES-GCM, production nonce allocator, WAL writer, legacy format, or algorithm change is authorized. Still required: independent runs, realistic WAL workload distribution/throughput, richer reproducibility metadata, and independent cryptographic review.
