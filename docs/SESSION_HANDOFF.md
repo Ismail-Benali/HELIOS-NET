@@ -296,3 +296,43 @@ Closed-unmerged records preserved: #146 (superseded by #147), #154 (duplicate sn
 - Issues #58 (contributor relicensing confirmation), #65 (external scanner unavailable; HTTP 402), and #111 (deferred scope-bound continuous monitoring) remain open. Issue #65 must not be represented as either a clean scan or a vulnerability finding.
 - No RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence-correlation, ranking/scoring, production WAL codec, or legacy WAL behavior was changed in this checkpoint.
 - HELIOS-NET remains pre-release. Green master CI is necessary but does not replace release acceptance, security review, and operational recovery validation.
+
+
+
+## 2026-12-25 01:48 UTC — authoritative HELIOS-NET continuation checkpoint
+
+This section supersedes older status statements in this handoff where they conflict with the current repository state below.
+
+### Repository and CI state
+
+- Current `master`: `c3d31fbf5ff5e799a016a97b1528194d25fca1a8`.
+- The five current master push workflows completed successfully on this exact commit: Build Pipeline, Coverage, Lint, Security, and Docker.
+- The only open pull request is #207, `docs(security): define WAL v4 AEAD design and crypto change control`. It is open, Draft, and GitHub reports it mergeable. Head: `e3cdebe74db8eba5c9e8b75fe017f5bb5d9bacef`; base: current master `c3d31fbf5ff5e799a016a97b1528194d25fca1a8`. The branch compares as 28 commits ahead / 0 behind. Do not merge or mark ready until Issue #206 gates are satisfied.
+- Issue #208 (isolated WAL v4 AEAD prototype/benchmark spike) is closed. Its two-platform hosted-runner evidence is a microbenchmark only, not representative end-to-end WAL transaction/fsync performance and not a cryptographic assurance.
+- Fennec is explicitly out of scope for this work. Do not introduce it into HELIOS-NET.
+
+### Stability work already present in current master (verify before reopening)
+
+- Bounded exponential retry with jitter exists in `engine/monitoring_retry.py`; worker integration is in `engine/monitoring_worker.py`. It is intentionally limited to caller-classified transient errors safe to retry before staging. Partial collection is recorded without committing a snapshot or making removals actionable.
+- Boot-epoch identity and monotonic deadline support exist in `engine/monitoring_clock.py`; Linux and Windows implementations fail closed if the OS boot identity cannot be read. SQLite leases are explicitly single-host coordination, not a cross-host clock contract.
+- Worker admission, cancellation, telemetry, and hard CPU/RSS enforcement support exist in `engine/worker_budgets.py`: Linux cgroup limits and Windows Job Objects are the hard enforcement mechanisms. Runtime deployment configuration and proof on the actual target environment remain acceptance requirements.
+- Shared request pacing exists in `engine/request_governance.py`. SQLite coordinates processes sharing one monitoring ledger; it is not a distributed fleet coordinator. An optional Redis adapter uses atomic reservations and requires explicit coordinator-epoch initialization and consistent policy. Do not claim fleet-wide rate limiting is deployed merely because the adapter exists; production Redis availability, persistence/failover/time behavior, namespace policy, and multi-host tests must be verified in the deployment environment.
+- Monitoring archive/restore and WAL diagnosis/recovery-copy procedures exist in `engine/monitoring_archive.py`, `core/wal_recovery.py`, and `docs/OPERATIONS-ARCHIVE-RECOVERY.md`. They are explicit operator actions, preserve the source, refuse overwrites, and fail closed. Runbook drills and actual crash/power-loss/filesystem durability validation remain required.
+- Current source tests cover retry policy, clock identity, worker budgets, host request reservation, archive/restore, and WAL recovery. Passing unit/CI tests do not replace multi-host or real deployment acceptance tests.
+
+### Remaining release blockers
+
+1. **WAL v4 / Issue #206:** independent cryptographic review; frozen byte-exact framing and canonical AAD; key provisioning, derivation, rotation, loss/backup/restore; durable nonce allocation across concurrency, crash, snapshot and restore; explicit compatibility/migration and rollback; crash-recovery acceptance; representative repeated WAL transaction/fsync benchmarks. Keep PR #207 Draft and do not activate the prototype in production.
+2. **Distributed request governance:** validate the optional Redis coordinator in a real multi-host deployment, including coordinator epoch initialization, Redis restart/failover, clock/time assumptions, idempotency retention, capacity, and fail-closed behavior. SQLite-only deployments remain single-ledger scope.
+3. **Runtime budgets:** prove configured cgroup/Job Object CPU and memory limits in the intended production container/host, including worker termination and cleanup behavior.
+4. **Recovery operations:** rehearse monitoring archive/restore and WAL recovery from disposable fixtures, then run controlled crash/torn-write tests on supported filesystems. Never test recovery on the only copy of real data.
+5. **Legal/release hygiene:** Issue #58 still awaits written contributor relicensing confirmation. Resolve by obtaining the confirmation or replacing/removing the affected contribution before a release. Issue #65 is an unavailable external scanner result (HTTP 402 / insufficient credits), not a clean scan and not a confirmed vulnerability; obtain an alternate successful security review.
+6. **Continuous monitoring / Issue #111:** remains deferred P3. Do not start scheduler or recurring monitoring activation until the scope/evidence/recovery contracts and the current stability gates are accepted.
+
+### Scope protection
+
+Do not change RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence correlation, ranking/scoring, or legacy WAL v1/v2/v3 behavior while closing operational stability gaps unless a separately reviewed, explicitly authorized change requires it. Preserve terminal-first operation; no dashboard work is authorized by this checkpoint.
+
+### Release decision
+
+HELIOS-NET remains beta / pre-release. Green master CI and completed prototype spikes are necessary evidence, not a stable-production declaration. Do not publish a Stable release until every applicable blocker above has an owner, evidence, and explicit acceptance.
