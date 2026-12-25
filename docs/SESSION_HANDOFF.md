@@ -336,3 +336,41 @@ Do not change RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence correlati
 ### Release decision
 
 HELIOS-NET remains beta / pre-release. Green master CI and completed prototype spikes are necessary evidence, not a stable-production declaration. Do not publish a Stable release until every applicable blocker above has an owner, evidence, and explicit acceptance.
+
+
+
+## 2026-12-25 17:55 UTC — current stability and release-acceptance checkpoint
+
+This checkpoint supersedes earlier repository/CI/PR status statements above where they conflict.
+
+### Exact master validation
+
+- Current `master` tip: `260184009f04895f8e6bc4e5ed4f7862a535c73e`.
+- The five push workflows completed successfully on this exact SHA: Build Pipeline, Coverage, Lint, Security, and Docker.
+- The associated check-run set contains 14 successful checks and 2 expected skips (release-image publishing is not run for this non-release push; dependency review is PR-only). Build/test and native wheel jobs passed on Ubuntu 24.04 and Windows; Python, Go, C, and Rust lint/static-analysis checks passed; CodeQL, Trivy, and OSSF Scorecards passed.
+- These are source/CI checks. They do not prove multi-host coordination, target-host cgroup/Job Object enforcement, power-loss durability, or production cryptographic assurance.
+
+### Stability implementation versus deployment proof
+
+The following implementations are present in master and must not be duplicated without a demonstrated gap:
+
+- Retry: bounded exponential backoff with jitter in `engine/monitoring_retry.py`, integrated in `engine/monitoring_worker.py`. Retries are for caller-classified transient failures before staging; partial collection cannot commit a snapshot or make removals actionable.
+- Clock/restart: `engine/monitoring_clock.py` provides OS boot-epoch identity and monotonic time. SQLite leases are single-host only; cross-host use of a shared SQLite file is not supported by this contract.
+- Worker limits: `engine/worker_budgets.py` provides Linux cgroup and Windows Job Object hard-limit mechanisms, admission/backpressure, and cancellation. Deployment must configure and verify actual limits on the intended host/container; telemetry alone is not enforcement.
+- Request governance: `engine/request_governance.py` provides SQLite single-ledger coordination and an optional Redis atomic reservation adapter. Fleet-wide guarantees are not accepted until a real multi-host Redis deployment passes concurrent reservation, restart/failover, epoch, timeout, capacity, idempotency, and fail-closed tests.
+- Recovery: `engine/monitoring_archive.py`, `core/wal_recovery.py`, and `docs/OPERATIONS-ARCHIVE-RECOVERY.md` provide non-destructive archive/restore and WAL recovery-copy procedures. They require operator quiescence and preserve the source. Controlled crash/torn-write and supported-filesystem durability drills remain outstanding.
+
+### Outstanding acceptance gates — do not mark closed without evidence
+
+1. **Distributed request pacing:** run at least two independent hosts against one production-like Redis primary; verify global/per-host caps under concurrency, reservation replay/conflict, coordinator epoch initialization, Redis restart/failover, clock uncertainty, bounded timeout/capacity, and fail-closed behavior. Record topology, configuration, test command, raw results, and limitations. Until then, describe Redis as an available adapter, not a proven fleet deployment.
+2. **CPU/RSS enforcement:** on each supported deployment class, prove configured cgroup/Job Object limits by observing actual worker termination/CPU throttling and cleanup; verify startup refuses unavailable or mismatched hard limits. Record host/kernel/container/runtime details and measured ceilings.
+3. **Retry/partial failure/clock:** execute fault-injection tests covering transient versus permanent errors, retry cap/jitter, interruption before/after staging, partial DNS/collector outcomes, reboot/boot-ID change, wall-clock jumps, lease expiry/fencing, and idempotent recovery. Existing unit coverage does not replace process/host interruption tests.
+4. **Archive/WAL recovery:** rehearse backup/restore from disposable monitoring ledgers; inject process termination and torn tails on supported filesystems; verify source byte preservation, recovered committed-prefix equivalence, key preservation, fsync/atomicity assumptions, and rollback. Never use the only copy of real data.
+5. **WAL v4:** PR #207 remains Draft and unmerged. Its head `e3cdebe74db8eba5c9e8b75fe017f5bb5d9bacef` is 28 commits ahead and 2 behind current master (diverged from merge base `c3d31fbf5ff5e799a016a97b1528194d25fca1a8`). Do not merge, force-push, or treat its older green CI as validation of current master. Independent cryptographic review, final framing/AAD, key lifecycle, durable nonce allocation, migration/rollback, crash recovery, and representative repeated transaction/fsync benchmarks remain mandatory. The prototype must stay isolated from `TransactionalWAL`; preserve v1/v2/v3.
+6. **Release hygiene:** Issue #58 still awaits contributor relicensing confirmation. Issue #65 records an unavailable external scanner (HTTP 402), not a clean scan and not a confirmed vulnerability; obtain an alternate successful security assessment. Issue #111 continuous monitoring remains deferred P3.
+
+### Scope and release decision
+
+- Do not change RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence correlation, ranking/scoring, or legacy WAL v1/v2/v3 behavior as part of this acceptance work without a separately reviewed and explicitly approved change.
+- Do not enable recurring monitoring or publish a Stable/production release based only on green CI.
+- HELIOS-NET remains beta/pre-release until each applicable gate above has a named owner, reproducible evidence, and explicit acceptance.
