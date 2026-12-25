@@ -75,6 +75,21 @@ jobs:
         run: python -c "from engine.worker_budgets import detect_hard_limit_capability; print(detect_hard_limit_capability())"
       - name: Run Redis multi-process coordinator acceptance
         run: python -m pytest -q tests/test_distributed_request_governance.py tests/test_request_governance.py
+      - name: Verify Redis AOF survives coordinator restart
+        run: |
+          marker="helios:acceptance:restart:$(date +%s%N)"
+          docker exec helios-redis redis-cli SET "$marker" "durable-acceptance-marker" | grep -q OK
+          docker exec helios-redis redis-cli CONFIG GET appendonly | grep -q yes
+          docker exec helios-redis redis-cli CONFIG GET appendfsync | grep -q always
+          docker exec helios-redis redis-cli CONFIG GET maxmemory-policy | grep -q noeviction
+          docker restart helios-redis
+          for attempt in $(seq 1 30); do
+            if docker exec helios-redis redis-cli ping | grep -q PONG; then
+              break
+            fi
+            sleep 1
+          done
+          test "$(docker exec helios-redis redis-cli GET "$marker")" = "durable-acceptance-marker"
       - name: Run worker hard-limit and cancellation acceptance
         run: python -m pytest -q tests/test_worker_budgets.py
       - name: Run retry, clock, archive and WAL recovery acceptance
