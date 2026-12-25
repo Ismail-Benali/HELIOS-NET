@@ -69,6 +69,9 @@ AES-256-GCM-SIV is the current prototype candidate, not an approved production d
 
 ## 5. Key lifecycle and AAD decisions
 
+A detailed non-selection decision record is maintained in [WAL v4 Nonce and Key Lifecycle ADR](WAL-V4-NONCE-KEY-LIFECYCLE-ADR.md). It compares durable counter reservation and random 96-bit nonce candidates, records snapshot/restore/clone risks, defines key lifecycle requirements, and lists the deployment facts and tests required before a decision. Neither candidate is approved.
+
+
 Before coding the persistent format, freeze:
 - Master-key entropy and provisioning contract; reject password-like inputs unless a separately reviewed password KDF is explicitly selected.
 - HKDF-SHA256 salt and exact domain-separation/context bytes.
