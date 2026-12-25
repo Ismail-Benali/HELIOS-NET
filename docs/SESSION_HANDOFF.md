@@ -305,9 +305,9 @@ This section supersedes older status statements in this handoff where they confl
 
 ### Repository and CI state
 
-- Current `master`: `c3d31fbf5ff5e799a016a97b1528194d25fca1a8`.
-- The five current master push workflows completed successfully on this exact commit: Build Pipeline, Coverage, Lint, Security, and Docker.
-- The only open pull request is #207, `docs(security): define WAL v4 AEAD design and crypto change control`. It is open, Draft, and GitHub reports it mergeable. Head: `e3cdebe74db8eba5c9e8b75fe017f5bb5d9bacef`; base: current master `c3d31fbf5ff5e799a016a97b1528194d25fca1a8`. The branch compares as 28 commits ahead / 0 behind. Do not merge or mark ready until Issue #206 gates are satisfied.
+- Current `master` at this handoff checkpoint: `25eb3e8a735905efb455070b1cf6742657c11a59`.
+- The five master push workflows completed successfully on this exact commit: Build Pipeline, Coverage, Lint, Security, and Docker. The subsequent Fuzz (Nightly) run also completed successfully on the same commit.
+- The only open pull request is #207, `docs(security): define WAL v4 AEAD design and crypto change control`. It is open, Draft, and GitHub reports it mergeable. Head: `e3cdebe74db8eba5c9e8b75fe017f5bb5d9bacef`; base: `master`. The PR was retargeted to the current master branch; its head still requires synchronization with the latest master commit before it can become mergeable. Do not merge or mark ready until Issue #206 gates are satisfied.
 - Issue #208 (isolated WAL v4 AEAD prototype/benchmark spike) is closed. Its two-platform hosted-runner evidence is a microbenchmark only, not representative end-to-end WAL transaction/fsync performance and not a cryptographic assurance.
 - Fennec is explicitly out of scope for this work. Do not introduce it into HELIOS-NET.
 
