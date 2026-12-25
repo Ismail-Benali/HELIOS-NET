@@ -265,3 +265,19 @@ Closed-unmerged records preserved: #146 (superseded by #147), #154 (duplicate sn
 - Issue #111 remains deferred; conditional-verification evidence adjudication remains unresolved; Issue #58 awaits contributor relicensing confirmation; Issue #65 is an unavailable external scanner result (HTTP 402), not a clean scan or a repository vulnerability finding.
 - No RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence-correlation, ranking/scoring, production WAL codec, or legacy WAL reader behavior was changed in this work.
 - HELIOS-NET remains pre-release. Exact-head CI, independent cryptographic review, operational stability, and release acceptance gates are not waived by documentation merges.
+
+
+
+## 18. WAL v4 second cross-platform benchmark run — 2026-12-25
+
+- Dedicated workflow: `51673001211`; both Ubuntu 24.04 and Windows Server 2025 jobs passed AESGCMSIV availability and benchmark execution.
+- Both runners reported `cryptography==46.0.4` and linked OpenSSL `3.5.5`.
+- 1 MiB median latency (15 measured iterations):
+  - Ubuntu: GCM-SIV encrypt/decrypt 2.01425 / 1.747501 ms; GCM comparator 0.402574 / 0.143931 ms.
+  - Windows: GCM-SIV encrypt/decrypt 3.8241 / 3.8327 ms; GCM comparator 0.4841 / 0.5700 ms.
+- 64 KiB median latency (15 measured iterations):
+  - Ubuntu: GCM-SIV encrypt/decrypt 0.111156 / 0.106361 ms; GCM comparator 0.005405 / 0.005126 ms.
+  - Windows: GCM-SIV encrypt/decrypt 0.2375 / 0.2064 ms; GCM comparator 0.0487 / 0.0082 ms.
+- The second run confirms a material performance gap on both hosted OS runners. It is one workflow run per OS, not a statistically independent repeated-run campaign; CPU model/load and deployment workload were not controlled. Synthetic payload-size tests do not represent WAL transaction/fsync behavior or end-to-end throughput.
+- Results were recorded in Issue #208 comment `8050951677`. Artifacts: Linux `17804255941`, Windows `17803423813`.
+- These measurements do not select a production primitive. Keep the adapter isolated; no fallback to AES-GCM, production nonce allocator, WAL writer, legacy format, or algorithm change is authorized. Still required: independent runs, realistic WAL workload distribution/throughput, richer reproducibility metadata, and independent cryptographic review.
