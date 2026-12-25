@@ -308,3 +308,15 @@ Closed-unmerged records preserved: #146 (superseded by #147), #154 (duplicate sn
 - Required next validation: all required CI workflows on this exact merge head, review any failures, and independently review the cryptographic design before considering PR #207 ready for non-draft status.
 - Remaining release gates: byte-exact format and authenticated framing/AAD; key lifecycle and durable nonce policy across crash/restore/concurrency; compatibility and migration; WAL crash-recovery semantics; representative workload benchmarks with independent repeated runs; independent cryptographic review.
 - No RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence correlation, ranking/scoring, or other analysis algorithms were changed.
+
+
+
+## 2026-12-25 01:12 UTC — exact-head WAL v4 CI complete
+
+- The reconciled PR #207 head `e9e80434abefa94abe080a450cb1ff9789cce6b6` completed all six required workflows successfully: Build Pipeline, Coverage, Lint, Security, Docker, and WAL v4 AEAD Compatibility and Benchmark.
+- The dedicated WAL v4 compatibility/benchmark workflow passed on both `ubuntu-24.04` and `windows-latest`, including backend availability, RFC 8452 AES-256-GCM-SIV known-answer vectors, benchmark execution, and artifact upload.
+- This validates the isolated prototype and CI matrix only. It does not constitute independent cryptographic review, representative WAL I/O benchmarking, a finalized on-disk format, or production approval.
+- The PR remains Draft. Keep it Draft until the independent cryptographic review and remaining design gates are completed. Do not integrate the adapter into `TransactionalWAL` or change legacy v1/v2/v3 behavior.
+- Development dependency `cryptography==46.0.4` is pinned exactly once in `requirements-dev.txt`; it remains development/CI-only.
+- Next gates: inspect and archive both OS benchmark artifacts; repeat benchmarks across independent runs and representative transaction/fsync workloads; finalize authenticated framing/AAD, key lifecycle and durable nonce policy across crash/restore/concurrency; define migration and crash recovery; obtain independent cryptographic review.
+- No RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence-correlation, ranking/scoring, or production WAL behavior changed.
