@@ -1,0 +1,123 @@
+name: Operational Acceptance
+
+on:
+  pull_request:
+    paths:
+      - "engine/request_governance.py"
+      - "engine/worker_budgets.py"
+      - "engine/monitoring_clock.py"
+      - "engine/monitoring_retry.py"
+      - "engine/monitoring_archive.py"
+      - "core/wal_recovery.py"
+      - "tests/test_distributed_request_governance.py"
+      - "tests/test_worker_budgets.py"
+      - "tests/test_monitoring_archive.py"
+      - "tests/test_wal_recovery.py"
+      - "tests/test_monitoring_clock.py"
+      - "tests/test_monitoring_retry.py"
+      - ".github/workflows/operational-acceptance.yml"
+      - "pyproject.toml"
+      - "requirements-dev.txt"
+  push:
+    branches: [master]
+    paths:
+      - "engine/request_governance.py"
+      - "engine/worker_budgets.py"
+      - "engine/monitoring_clock.py"
+      - "engine/monitoring_retry.py"
+      - "engine/monitoring_archive.py"
+      - "core/wal_recovery.py"
+      - "tests/test_distributed_request_governance.py"
+      - "tests/test_worker_budgets.py"
+      - "tests/test_monitoring_archive.py"
+      - "tests/test_wal_recovery.py"
+      - "tests/test_monitoring_clock.py"
+      - "tests/test_monitoring_retry.py"
+      - ".github/workflows/operational-acceptance.yml"
+      - "pyproject.toml"
+      - "requirements-dev.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-redis-and-recovery:
+    name: Linux Redis / budgets / recovery acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      HELIOS_REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Start durable Redis coordinator
+        run: |
+          docker run -d --name helios-redis -p 6379:6379 redis:7.4-alpine \
+            redis-server --appendonly yes --appendfsync always --maxmemory-policy noeviction
+          for attempt in $(seq 1 30); do
+            if docker exec helios-redis redis-cli ping | grep -q PONG; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec helios-redis redis-cli ping | grep -q PONG
+      - name: Install project and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          python -m pip install -e ".[distributed]"
+      - name: Record runner enforcement capabilities
+        run: python -c "from engine.worker_budgets import detect_hard_limit_capability; print(detect_hard_limit_capability())"
+      - name: Run Redis multi-process coordinator acceptance
+        run: python -m pytest -q tests/test_distributed_request_governance.py tests/test_request_governance.py
+      - name: Verify Redis AOF survives coordinator restart
+        run: |
+          marker="helios:acceptance:restart:$(date +%s%N)"
+          docker exec helios-redis redis-cli SET "$marker" "durable-acceptance-marker" | grep -q OK
+          docker exec helios-redis redis-cli CONFIG GET appendonly | grep -q yes
+          docker exec helios-redis redis-cli CONFIG GET appendfsync | grep -q always
+          docker exec helios-redis redis-cli CONFIG GET maxmemory-policy | grep -q noeviction
+          docker restart helios-redis
+          for attempt in $(seq 1 30); do
+            if docker exec helios-redis redis-cli ping | grep -q PONG; then
+              break
+            fi
+            sleep 1
+          done
+          test "$(docker exec helios-redis redis-cli GET "$marker")" = "durable-acceptance-marker"
+      - name: Run worker hard-limit and cancellation acceptance
+        run: python -m pytest -q tests/test_worker_budgets.py
+      - name: Run retry, clock, archive and WAL recovery acceptance
+        run: python -m pytest -q tests/test_monitoring_clock.py tests/test_monitoring_retry.py tests/test_monitoring_archive.py tests/test_wal_recovery.py
+
+  windows-job-object-and-recovery:
+    name: Windows Job Object / recovery acceptance
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install project and test dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          python -m pip install -e .
+      - name: Record runner enforcement capabilities
+        shell: pwsh
+        run: python -c "from engine.worker_budgets import detect_hard_limit_capability; print(detect_hard_limit_capability())"
+      - name: Run Windows Job Object enforcement acceptance
+        shell: pwsh
+        run: python -m pytest -q tests/test_worker_budgets.py
+      - name: Run Windows clock, retry and recovery acceptance
+        shell: pwsh
+        run: python -m pytest -q tests/test_monitoring_clock.py tests/test_monitoring_retry.py tests/test_monitoring_archive.py tests/test_wal_recovery.py
