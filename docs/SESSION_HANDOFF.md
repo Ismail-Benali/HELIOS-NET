@@ -296,3 +296,15 @@ Closed-unmerged records preserved: #146 (superseded by #147), #154 (duplicate sn
 - Issues #58 (contributor relicensing confirmation), #65 (external scanner unavailable; HTTP 402), and #111 (deferred scope-bound continuous monitoring) remain open. Issue #65 must not be represented as either a clean scan or a vulnerability finding.
 - No RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence-correlation, ranking/scoring, production WAL codec, or legacy WAL behavior was changed in this checkpoint.
 - HELIOS-NET remains pre-release. Green master CI is necessary but does not replace release acceptance, security review, and operational recovery validation.
+
+
+
+## 2026-12-25 — WAL v4 proposal reconciled with current master
+
+- Reconciled the WAL v4 proposal branch with current master `c3d31fbf5ff5e799a016a97b1528194d25fca1a8` using a two-parent merge commit. The merge preserves the PR head as second parent and master as first parent; it does not rewrite or discard the PR history.
+- The reconciliation is limited to the original five PR paths: the isolated `core/crypto/wal_v4_aead.py` adapter, `tests/test_wal_v4_aead.py`, `docs/WAL-V4-AEAD-DESIGN.md`, the development-only `cryptography==46.0.4` pin, and this handoff. Existing master files were retained; the development dependency was appended to the current master requirements file.
+- The adapter remains isolated and is not imported by `TransactionalWAL`. No WAL writer, nonce allocator, KDF/key lifecycle implementation, file framing, migration, legacy v1/v2/v3 codec, or production activation was added.
+- This merge resolves source-branch divergence only. It is not approval of the cryptographic design and is not a production-release decision.
+- Required next validation: all required CI workflows on this exact merge head, review any failures, and independently review the cryptographic design before considering PR #207 ready for non-draft status.
+- Remaining release gates: byte-exact format and authenticated framing/AAD; key lifecycle and durable nonce policy across crash/restore/concurrency; compatibility and migration; WAL crash-recovery semantics; representative workload benchmarks with independent repeated runs; independent cryptographic review.
+- No RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence correlation, ranking/scoring, or other analysis algorithms were changed.
