@@ -46,16 +46,6 @@ jobs:
     name: Linux Redis / budgets / recovery acceptance
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    services:
-      redis:
-        image: redis:7.4-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 20
     env:
       HELIOS_REDIS_URL: redis://127.0.0.1:6379/0
     steps:
@@ -65,6 +55,17 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements-dev.txt
+      - name: Start durable Redis coordinator
+        run: |
+          docker run -d --name helios-redis -p 6379:6379 redis:7.4-alpine \
+            redis-server --appendonly yes --appendfsync always --maxmemory-policy noeviction
+          for attempt in $(seq 1 30); do
+            if docker exec helios-redis redis-cli ping | grep -q PONG; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec helios-redis redis-cli ping | grep -q PONG
       - name: Install project and test dependencies
         run: |
           python -m pip install --upgrade pip
