@@ -405,3 +405,57 @@ The operator confirmed that the current validation environment is GitHub Actions
 ### Current decision
 
 PR #218 remains Draft and unmerged. Keep the three deployment-proof gaps above open. Do not claim fleet-ready Redis, production resource-limit acceptance, power-loss durability, Stable status, or production readiness. No production runtime code, analysis algorithms, recurring monitoring, or WAL v4 behavior was changed by this CI acceptance work. After the operator selects an independent test environment, repeat the outstanding deployment-level drills and attach reproducible evidence before closing those gates.
+
+## 2026-12-25 — Redis restart acceptance and full PR validation
+
+### Verified head
+
+- PR: https://github.com/Ismail-Benali/HELIOS-NET/pull/218
+- Branch: `ops/acceptance-gates-redis-budgets-recovery`
+- Commit validated: `1a946047aaa4bf772af8d6f81a809d6c15ada440`
+- Operational Acceptance run: https://github.com/Ismail-Benali/HELIOS-NET/actions/runs/51833082601
+- Run conclusion: **success**.
+
+### Operational Acceptance evidence
+
+Both jobs completed successfully:
+
+- Linux Redis / budgets / recovery acceptance:
+  - Durable Redis service startup — success.
+  - Redis multi-process coordinator acceptance — success.
+  - Redis AOF persistence marker survived a Redis container restart — success.
+  - Worker hard-limit and cancellation acceptance — success.
+  - Retry, clock, archive and WAL recovery acceptance — success.
+- Windows Job Object / recovery acceptance:
+  - Job Object enforcement acceptance — success.
+  - Windows clock, retry and recovery acceptance — success.
+
+The Redis restart check validates a bounded single-primary process/container restart under GitHub Actions. It does not establish host power-loss durability, disk/controller failure behavior, Redis Sentinel/Cluster failover, or multi-host fleet correctness.
+
+### Full commit check-run review
+
+All applicable executed check runs reported success on this exact commit, including:
+- Linux and Windows build/test jobs.
+- Python coverage and lint/format checks.
+- Go formatting/lint.
+- C cppcheck and clang-tidy.
+- Rust Clippy and formatting.
+- Native-core wheel builds on Ubuntu and Windows.
+- Docker image build/smoke test.
+- CodeQL (Python and Go), Trivy, and Dependency Review.
+- Both Operational Acceptance jobs.
+
+The OSSF Scorecards job and release-image publishing job were **skipped** in this PR context; they are not counted as passed checks and were not failures.
+
+### Scope and evidence limits
+
+- The acceptance evidence is GitHub Actions hosted-runner evidence only, as selected for this phase.
+- Redis processes on one hosted runner are not a two-physical-host or independent-VM fleet drill.
+- Linux cgroup and Windows Job Object tests validate hosted-runner execution paths, not a future target deployment host/container.
+- Process-level recovery and container restart do not certify power-loss durability or the intended production filesystem/storage stack.
+- Preserve the documented Redis single-primary consistency limitation; do not claim strict global limits across asynchronous failover.
+- These CI results do not close the deployment-level gaps above and do not justify Stable or production-ready status.
+
+### Decision
+
+PR #218 remains **Draft and unmerged**. No production runtime behavior, analysis algorithms, recurring monitoring, or WAL v4 behavior was changed by this CI-only acceptance work. Continue with WAL v4 gates and then the security and licensing reviews as separate, explicitly scoped work; do not treat those reviews as completed by this PR.
