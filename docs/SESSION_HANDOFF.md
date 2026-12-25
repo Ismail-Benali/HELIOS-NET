@@ -374,3 +374,34 @@ The following implementations are present in master and must not be duplicated w
 - Do not change RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence correlation, ranking/scoring, or legacy WAL v1/v2/v3 behavior as part of this acceptance work without a separately reviewed and explicitly approved change.
 - Do not enable recurring monitoring or publish a Stable/production release based only on green CI.
 - HELIOS-NET remains beta/pre-release until each applicable gate above has a named owner, reproducible evidence, and explicit acceptance.
+
+
+## 2026-12-25 18:35 UTC — GitHub Actions-only operational acceptance
+
+The operator confirmed that the current validation environment is GitHub Actions only; no independent VPS/VM hosts are being supplied for this phase.
+
+### PR #218 validation result
+
+- PR: https://github.com/Ismail-Benali/HELIOS-NET/pull/218
+- Branch: `ops/acceptance-gates-redis-budgets-recovery`
+- Head: `8b5c76a5b5ef0d6174bfe6dc732ad0bf42701392`
+- All six pull-request workflows completed successfully on this head:
+  - HELIOS-NET CI/CD Build Pipeline — success
+  - Lint — success
+  - Coverage — success
+  - Docker — success
+  - Operational Acceptance — success
+  - Security — success
+- Operational Acceptance completed both Linux and Windows jobs successfully. Linux exercised Redis-backed atomic reservation using independent worker processes and separate local SQLite ledgers, worker hard-limit/cancellation behavior, retry/clock/archive/WAL recovery tests. Windows exercised Job Object limits and retry/clock/archive/WAL recovery tests.
+- The Redis test service is configured with AOF enabled and `appendfsync always`; do not weaken this durability configuration to make tests pass.
+
+### Evidence boundary — explicitly not closed
+
+- GitHub Actions Redis coverage is a shared Redis service used by independent processes on one hosted runner. It is **not** a two-host/fleet deployment proof. Real multi-host concurrency, restart/failover and operational topology remain outstanding.
+- Linux cgroup and Windows Job Object checks validate the hosted runner environments only. CPU/RSS enforcement on the eventual target deployment host/container remains outstanding.
+- Process-level recovery/fault-injection tests do not certify power-loss durability or atomicity on every intended production filesystem. A target-filesystem crash/torn-write drill remains outstanding.
+- The successful workflow run is recorded at https://github.com/Ismail-Benali/HELIOS-NET/actions/runs/51829493060.
+
+### Current decision
+
+PR #218 remains Draft and unmerged. Keep the three deployment-proof gaps above open. Do not claim fleet-ready Redis, production resource-limit acceptance, power-loss durability, Stable status, or production readiness. No production runtime code, analysis algorithms, recurring monitoring, or WAL v4 behavior was changed by this CI acceptance work. After the operator selects an independent test environment, repeat the outstanding deployment-level drills and attach reproducible evidence before closing those gates.
