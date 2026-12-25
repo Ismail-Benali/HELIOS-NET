@@ -33,7 +33,7 @@ Do not move work into C/Rust/Go merely for language variety. Measure CPU, peak R
 ## 3. Current repository state (verified 2026-12-25)
 
 - Master tip: `a609d7782791a50d40315dcf1454e98d9eebb567` — PR #215 documentation handoff update.
-- Repository state was rechecked against GitHub on 2026-12-25. The only open pull request is #207, a Draft WAL v4 design/prototype PR. Its head is `10e1cd4ad7ab464176e7564a029424ccb1eb4f0e`; it is not mergeable and is based on stale base `d2f9232b9f691068b007715a2bd6d7888c43b18a`. It must not be merged until synchronized using a real Git merge/rebase, conflict-reviewed, and fully revalidated on its exact new head.
+- Repository state was rechecked against GitHub on 2026-12-25 before this handoff-refresh PR was opened. The only pre-existing open pull request at that checkpoint was #207, a Draft WAL v4 design/prototype PR. Its head is `10e1cd4ad7ab464176e7564a029424ccb1eb4f0e`; it is not mergeable and is based on stale base `d2f9232b9f691068b007715a2bd6d7888c43b18a`. It must not be merged until synchronized using a real Git merge/rebase, conflict-reviewed, and fully revalidated on its exact new head.
 - The five master push workflows on `a609d778` are complete and successful: Build Pipeline (including Ubuntu/Windows tests), Lint, Security, Docker, and Coverage. This validates that master commit only; it does not waive any operational or cryptographic release gate.
 - Recently merged:
   - PR #214, recorded by documentation PR #215; master handoff now reflects the post-merge checkpoint.
