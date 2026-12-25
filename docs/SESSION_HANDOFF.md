@@ -296,3 +296,41 @@ Closed-unmerged records preserved: #146 (superseded by #147), #154 (duplicate sn
 - Issues #58 (contributor relicensing confirmation), #65 (external scanner unavailable; HTTP 402), and #111 (deferred scope-bound continuous monitoring) remain open. Issue #65 must not be represented as either a clean scan or a vulnerability finding.
 - No RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence-correlation, ranking/scoring, production WAL codec, or legacy WAL behavior was changed in this checkpoint.
 - HELIOS-NET remains pre-release. Green master CI is necessary but does not replace release acceptance, security review, and operational recovery validation.
+
+
+
+## 2026-12-25 — WAL v4 proposal reconciled with current master
+
+- Reconciled the WAL v4 proposal branch with current master `c3d31fbf5ff5e799a016a97b1528194d25fca1a8` using a two-parent merge commit. The merge preserves the PR head as second parent and master as first parent; it does not rewrite or discard the PR history.
+- The reconciliation is limited to the original five PR paths: the isolated `core/crypto/wal_v4_aead.py` adapter, `tests/test_wal_v4_aead.py`, `docs/WAL-V4-AEAD-DESIGN.md`, the development-only `cryptography==46.0.4` pin, and this handoff. Existing master files were retained; the development dependency was appended to the current master requirements file.
+- The adapter remains isolated and is not imported by `TransactionalWAL`. No WAL writer, nonce allocator, KDF/key lifecycle implementation, file framing, migration, legacy v1/v2/v3 codec, or production activation was added.
+- This merge resolves source-branch divergence only. It is not approval of the cryptographic design and is not a production-release decision.
+- Required next validation: all required CI workflows on this exact merge head, review any failures, and independently review the cryptographic design before considering PR #207 ready for non-draft status.
+- Remaining release gates: byte-exact format and authenticated framing/AAD; key lifecycle and durable nonce policy across crash/restore/concurrency; compatibility and migration; WAL crash-recovery semantics; representative workload benchmarks with independent repeated runs; independent cryptographic review.
+- No RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence correlation, ranking/scoring, or other analysis algorithms were changed.
+
+
+
+## 2026-12-25 01:12 UTC — exact-head WAL v4 CI complete
+
+- The reconciled PR #207 head `e9e80434abefa94abe080a450cb1ff9789cce6b6` completed all six required workflows successfully: Build Pipeline, Coverage, Lint, Security, Docker, and WAL v4 AEAD Compatibility and Benchmark.
+- The dedicated WAL v4 compatibility/benchmark workflow passed on both `ubuntu-24.04` and `windows-latest`, including backend availability, RFC 8452 AES-256-GCM-SIV known-answer vectors, benchmark execution, and artifact upload.
+- This validates the isolated prototype and CI matrix only. It does not constitute independent cryptographic review, representative WAL I/O benchmarking, a finalized on-disk format, or production approval.
+- The PR remains Draft. Keep it Draft until the independent cryptographic review and remaining design gates are completed. Do not integrate the adapter into `TransactionalWAL` or change legacy v1/v2/v3 behavior.
+- Development dependency `cryptography==46.0.4` is pinned exactly once in `requirements-dev.txt`; it remains development/CI-only.
+- Next gates: inspect and archive both OS benchmark artifacts; repeat benchmarks across independent runs and representative transaction/fsync workloads; finalize authenticated framing/AAD, key lifecycle and durable nonce policy across crash/restore/concurrency; define migration and crash recovery; obtain independent cryptographic review.
+- No RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence-correlation, ranking/scoring, or production WAL behavior changed.
+
+
+
+## 2026-12-25 — authoritative PR #207 checkpoint (supersedes stale historical status above)
+
+- Current PR #207 head: `2b05a2d8b864b042927a7186507cce04bb9b946a`. The PR is open, Draft, not merged, and GitHub reports it mergeable at this checkpoint.
+- Compared with master checkpoint `c3d31fbf5ff5e799a016a97b1528194d25fca1a8`, this branch is 27 commits ahead and 0 behind. The branch was reconciled with a real two-parent merge commit; no force-push or history rewrite was used.
+- All six required pull-request workflows have now completed successfully on this exact head: Build Pipeline, Coverage, Lint, Security, Docker, and WAL v4 AEAD Compatibility and Benchmark. The dedicated WAL workflow passed on Ubuntu 24.04 and Windows Server 2025, including AES-GCM-SIV backend availability, RFC 8452 known-answer vectors, benchmark execution, and artifact upload.
+- The duplicate `cryptography==46.0.4` entry in `requirements-dev.txt` was removed; the pin now appears once. It remains development/CI-only.
+- Historical sections above describing PR #207 as stale/diverged or describing `e9e8043` as the latest head are superseded by this checkpoint. Earlier benchmark numbers remain historical evidence only.
+- This green exact-head CI establishes that the current prototype and test matrix pass. It is not independent cryptographic approval, production WAL validation, or release approval.
+- Keep PR #207 Draft and unmerged. Remaining mandatory gates: independent cryptographic review; finalized byte-exact framing and authenticated AAD; key lifecycle and durable nonce allocation across concurrency/crash/restore; compatibility and explicit migration; WAL crash-recovery semantics; and independently repeated representative transaction/fsync benchmarks.
+- The AEAD adapter remains isolated and is not integrated into `TransactionalWAL`. Do not change production WAL writers/readers, legacy v1/v2/v3 behavior, RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence correlation, or ranking/scoring algorithms as part of this proposal.
+- HELIOS-NET is not yet declared stable or production-ready. The broader operational acceptance criteria and release gates remain in force.
