@@ -132,24 +132,22 @@ def test_gcm_siv_repeated_nonce_misuse_resistance_characterization() -> None:
     assert aead.decrypt(nonce, first, b"record") == b"first WAL record"
     assert aead.decrypt(nonce, second, b"record") == b"second WAL record"
 
+
 @pytest.mark.parametrize(
     ("plaintext_hex", "aad_hex", "expected_hex"),
     [
         (
             "010000000000000000000000",
             "",
-            "9aab2aeb3faa0a34aea8e2b18ca50da9"
-            "ae6559e48fd10f6e5c9ca17e",
+            "9aab2aeb3faa0a34aea8e2b18ca50da9ae6559e48fd10f6e5c9ca17e",
         ),
         (
             "01000000000000000000000000000000",
             "",
-            "85a01b63025ba19b7fd3ddfc033b3e76"
-            "c9eac6fa700942702e90862383c6c366",
+            "85a01b63025ba19b7fd3ddfc033b3e76c9eac6fa700942702e90862383c6c366",
         ),
         (
-            "01000000000000000000000000000000"
-            "02000000000000000000000000000000",
+            "0100000000000000000000000000000002000000000000000000000000000000",
             "",
             "4a6a9db4c8c6549201b9edb53006cba8"
             "21ec9cf850948a7c86c68ac7539d027f"
@@ -180,8 +178,7 @@ def test_gcm_siv_repeated_nonce_misuse_resistance_characterization() -> None:
         (
             "0200000000000000",
             "01",
-            "1de22967237a813291213f267e3b452f"
-            "02d01ae33e4ec854",
+            "1de22967237a813291213f267e3b452f02d01ae33e4ec854",
         ),
     ],
 )
@@ -206,15 +203,13 @@ def test_rfc8452_aes256_gcm_siv_remaining_c2_vectors(
     ("plaintext_hex", "expected_hex"),
     [
         (
-            "00000000000000000000000000000000"
-            "4db923dc793ee6497c76dcc03a98e108",
+            "000000000000000000000000000000004db923dc793ee6497c76dcc03a98e108",
             "f3f80f2cf0cb2dd9c5984fcda908456c"
             "c537703b5ba70324a6793a7bf218d3ea"
             "ffffffff000000000000000000000000",
         ),
         (
-            "eb3640277c7ffd1303c7a542d02d3e4c"
-            "0000000000000000",
+            "eb3640277c7ffd1303c7a542d02d3e4c0000000000000000",
             "18ce4f0b8cb4d0cac65fea8f79257b20"
             "888e53e72299e56dffffffff00000000"
             "0000000000000000",
