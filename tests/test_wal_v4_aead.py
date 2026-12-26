@@ -131,3 +131,104 @@ def test_gcm_siv_repeated_nonce_misuse_resistance_characterization() -> None:
     assert second != first
     assert aead.decrypt(nonce, first, b"record") == b"first WAL record"
     assert aead.decrypt(nonce, second, b"record") == b"second WAL record"
+
+@pytest.mark.parametrize(
+    ("plaintext_hex", "aad_hex", "expected_hex"),
+    [
+        (
+            "010000000000000000000000",
+            "",
+            "9aab2aeb3faa0a34aea8e2b18ca50da9"
+            "ae6559e48fd10f6e5c9ca17e",
+        ),
+        (
+            "01000000000000000000000000000000",
+            "",
+            "85a01b63025ba19b7fd3ddfc033b3e76"
+            "c9eac6fa700942702e90862383c6c366",
+        ),
+        (
+            "01000000000000000000000000000000"
+            "02000000000000000000000000000000",
+            "",
+            "4a6a9db4c8c6549201b9edb53006cba8"
+            "21ec9cf850948a7c86c68ac7539d027f"
+            "e819e63abcd020b006a976397632eb5d",
+        ),
+        (
+            "01000000000000000000000000000000"
+            "02000000000000000000000000000000"
+            "03000000000000000000000000000000",
+            "",
+            "c00d121893a9fa603f48ccc1ca3c57ce"
+            "7499245ea0046db16c53c7c66fe717e3"
+            "9cf6c748837b61f6ee3adcee17534ed5"
+            "790bc96880a99ba804bd12c0e6a22cc4",
+        ),
+        (
+            "01000000000000000000000000000000"
+            "02000000000000000000000000000000"
+            "03000000000000000000000000000000"
+            "04000000000000000000000000000000",
+            "",
+            "c2d5160a1f8683834910acdafc41fbb1"
+            "632d4a353e8b905ec9a5499ac34f96c7"
+            "e1049eb080883891a4db8caaa1f99dd0"
+            "04d80487540735234e3744512c6f90ce"
+            "112864c269fc0d9d88c61fa47e39aa08",
+        ),
+        (
+            "0200000000000000",
+            "01",
+            "1de22967237a813291213f267e3b452f"
+            "02d01ae33e4ec854",
+        ),
+    ],
+)
+def test_rfc8452_aes256_gcm_siv_remaining_c2_vectors(
+    plaintext_hex: str, aad_hex: str, expected_hex: str
+) -> None:
+    # RFC 8452, Appendix C.2, remaining selected AES-256 vectors.
+    key = bytes.fromhex(
+        "0100000000000000000000000000000000000000000000000000000000000000"
+    )
+    nonce = bytes.fromhex("030000000000000000000000")
+    plaintext = bytes.fromhex(plaintext_hex)
+    aad = bytes.fromhex(aad_hex)
+    expected = bytes.fromhex(expected_hex)
+    aead = WalV4AEAD(key)
+
+    assert aead.encrypt(nonce, plaintext, aad) == expected
+    assert aead.decrypt(nonce, expected, aad) == plaintext
+
+
+@pytest.mark.parametrize(
+    ("plaintext_hex", "expected_hex"),
+    [
+        (
+            "00000000000000000000000000000000"
+            "4db923dc793ee6497c76dcc03a98e108",
+            "f3f80f2cf0cb2dd9c5984fcda908456c"
+            "c537703b5ba70324a6793a7bf218d3ea"
+            "ffffffff000000000000000000000000",
+        ),
+        (
+            "eb3640277c7ffd1303c7a542d02d3e4c"
+            "0000000000000000",
+            "18ce4f0b8cb4d0cac65fea8f79257b20"
+            "888e53e72299e56dffffffff00000000"
+            "0000000000000000",
+        ),
+    ],
+)
+def test_rfc8452_aes256_gcm_siv_counter_wrap_vectors(
+    plaintext_hex: str, expected_hex: str
+) -> None:
+    # RFC 8452, Appendix C.3. These vectors exercise 32-bit CTR wraparound.
+    nonce = bytes(12)
+    plaintext = bytes.fromhex(plaintext_hex)
+    expected = bytes.fromhex(expected_hex)
+    aead = WalV4AEAD(bytes(32))
+
+    assert aead.encrypt(nonce, plaintext, b"") == expected
+    assert aead.decrypt(nonce, expected, b"") == plaintext
