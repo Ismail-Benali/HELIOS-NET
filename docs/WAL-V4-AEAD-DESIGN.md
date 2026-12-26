@@ -287,6 +287,10 @@ The next engineering task must demonstrate:
 7. No imports or runtime behavior changes in `core/wal.py`; the prototype remains isolated until the format and lifecycle ADR is approved.
 
 
-## 12. Internal assessment checkpoint — 2026-12-26
+## 18. Internal assessment checkpoint — 2026-12-26
 
 The internal assessment is recorded in [`WAL-V4-INTERNAL-CRYPTOGRAPHIC-ASSESSMENT.md`](WAL-V4-INTERNAL-CRYPTOGRAPHIC-ASSESSMENT.md). It is not an independent external audit and does not approve production use. Its Critical/High findings remain blocking. Keep this adapter isolated from `TransactionalWAL`; preserve v1/v2/v3 unchanged.
+
+### RFC conformance follow-up — 2026-12-26
+
+The replacement prototype PR #223 expands the primitive known-answer suite with the remaining selected AES-256 vectors from RFC 8452 Appendix C.2, including AAD, and both Appendix C.3 counter-wrap vectors. These tests validate the linked library API against published outputs; they do not prove the WAL protocol, anti-rollback, nonce lifecycle, or production integration.
