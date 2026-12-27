@@ -49,6 +49,38 @@ def test_orchestrator_rejects_ports_outside_scope_before_execution(
         orchestrator._authorize_steps(steps)
 
 
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"ports": [True]},
+        {"ports": [80.0]},
+        {"ports": ["80"]},
+        {"web_ports": [True]},
+        {"port": True},
+        {"port": 80.0},
+        {"port": "80"},
+    ],
+)
+def test_orchestrator_rejects_coercible_non_integer_ports(tmp_path, params):
+    """Policy checks must reject malformed types rather than coerce them."""
+    scope = ScopeEnforcer(
+        allowed_cidrs=["127.0.0.1/32"],
+        ports=[1, 80],
+    )
+    orchestrator = Orchestrator(
+        StateStore(tmp_path / "campaigns"),
+        reg={},
+        scope=scope,
+    )
+    steps = Planner().plan(
+        [{"module": "discovery", "params": params}],
+        "127.0.0.1",
+    )
+
+    with pytest.raises(ScopeError, match="TCP port"):
+        orchestrator._authorize_steps(steps)
+
+
 def test_orchestrator_accepts_scoped_ports(tmp_path):
     scope = ScopeEnforcer(
         allowed_cidrs=["127.0.0.1/32"],
