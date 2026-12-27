@@ -52,7 +52,7 @@ Reporters are credited in the advisory unless they prefer anonymity.
 | CLI → control plane | crafted YAML/JSON scope, paths, flags | fail-closed scope; `*` and unreadable/malformed scopes are errors |
 | Control plane → network | target-controlled DNS/HTTP/TLS responses | scope checked before any socket; redirects followed only while every hop stays in scope |
 | Native cores (Go/C/Rust) → Python | malformed NDJSON, ABI payloads | typed contracts in `docs/IPC-CONTRACT.md`, length limits, validated FFI inputs |
-| WAL and campaign state | local attacker reading logs/files | PBKDF2-stretched key, per-record nonce, HMAC-SHA256 keystream |
+| WAL and campaign state | local attacker reading logs/files | Legacy WAL protection only; see the WAL v4 gate work. Do not treat the current custom HMAC-SHA256 keystream construction as an independently reviewed modern AEAD design. |
 | Reports → browser | hostile hostnames/banners | HTML escaping in generated reports |
 | Supply chain | compromised dependency | Dependabot, pinned dev toolchain, CI on Ubuntu and Windows |
 
@@ -71,3 +71,11 @@ scope enforcement, or who runs HELIOS-NET on a machine they do not control.
 
 See [scope enforcement](docs/SCOPE-ENFORCEMENT.md) and
 [architecture](docs/Architecture.md) for the implementation details.
+
+## WAL cryptography status
+
+The current WAL protection is a legacy construction and has not received an independent cryptographic review. WAL v4 work is tracked as a separate pre-release design and gate-closure effort; its isolated AEAD prototype is not integrated into `TransactionalWAL`, and no production v4 format or nonce/key lifecycle has been approved.
+
+Do not infer that WAL data is safe against a hostile local administrator or compromised host. Protect WAL files and keys using OS permissions and operational controls. Report suspected WAL cryptographic weaknesses privately through the vulnerability-reporting channel above.
+
+See [WAL v4 implementation gates](https://github.com/Ismail-Benali/HELIOS-NET/pull/219) and [licensing and supply-chain gates](docs/LICENSING-AND-SUPPLY-CHAIN-GATES.md).
