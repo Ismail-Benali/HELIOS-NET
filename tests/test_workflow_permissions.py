@@ -85,7 +85,9 @@ def test_security_workflow_runs_on_pr_and_master_without_broad_write_access():
     assert trivy_step["with"]["exit-code"] == "1"
     assert trivy_step["with"]["severity"] == "CRITICAL,HIGH,MEDIUM"
     assert trivy_step["with"]["ignore-unfixed"] == "true"
-    assert "steps.trivy-scan.outcome == 'success'" in upload_sarif["if"]
+    assert (
+        "steps.trivy-scan.outcome == 'success'" in upload_sarif["if"]
+    )
     assert "steps.trivy-scan.outcome == 'failure'" in upload_sarif["if"]
     dependency_review = workflow["jobs"]["dependency-review"]
     assert dependency_review["permissions"]["pull-requests"] == "read"
