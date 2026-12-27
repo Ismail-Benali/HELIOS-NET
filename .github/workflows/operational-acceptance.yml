@@ -92,6 +92,16 @@ jobs:
           test "$(docker exec helios-redis redis-cli GET "$marker")" = "durable-acceptance-marker"
       - name: Run worker hard-limit and cancellation acceptance
         run: python -m pytest -q tests/test_worker_budgets.py
+      - name: Verify real Linux cgroup limits in a bounded container
+        run: |
+          docker run --rm --cpus=1 --memory=1g \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+            python:3.12-slim bash -lc '
+              python -m pip install --upgrade pip &&
+              python -m pip install -r requirements-dev.txt &&
+              python -m pip install -e . &&
+              python -m pytest -q tests/test_worker_budgets_cgroup_integration.py
+            '
       - name: Run retry, clock, archive and WAL recovery acceptance
         run: python -m pytest -q tests/test_monitoring_clock.py tests/test_monitoring_retry.py tests/test_monitoring_archive.py tests/test_wal_recovery.py
 
