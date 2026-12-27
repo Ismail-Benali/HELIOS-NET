@@ -76,7 +76,9 @@ def test_security_workflow_runs_on_pr_and_master_without_broad_write_access():
         if step["name"] == "Run Trivy vulnerability scanner (fs)"
     )
     upload_sarif = next(
-        step for step in trivy_steps if step["name"] == "Upload Trivy SARIF to GitHub Security"
+        step
+        for step in trivy_steps
+        if step["name"] == "Upload Trivy SARIF to GitHub Security"
     )
     assert setup_python["uses"] == "actions/setup-python@v7"
     assert "python -m pip install -r requirements-dev.txt" in install_deps["run"]
