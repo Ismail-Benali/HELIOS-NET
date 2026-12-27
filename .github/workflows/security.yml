@@ -68,6 +68,19 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Python dependency inventory
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install declared Python dependencies for filesystem scanning
+        run: |
+          python -m venv .venv
+          . .venv/bin/activate
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          python -m pip check
+
       - name: Run Trivy vulnerability scanner (fs)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
