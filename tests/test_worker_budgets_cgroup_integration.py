@@ -45,12 +45,16 @@ def test_bounded_cgroup_is_detected_and_worker_startup_fails_closed():
     assert worker.enforcement["cpu_limit_cores"] == capability.cpu_limit
     assert worker.enforcement["memory_limit_bytes"] == capability.memory_limit
 
-    with pytest.raises(HardLimitsUnavailableError, match="tighter than the platform cap"):
+    with pytest.raises(
+        HardLimitsUnavailableError, match="tighter than the platform cap"
+    ):
         validate_startup_budgets(
             WorkerBudgets(cpu_budget=0.5),
             capability,
         )
-    with pytest.raises(HardLimitsUnavailableError, match="tighter than the platform cap"):
+    with pytest.raises(
+        HardLimitsUnavailableError, match="tighter than the platform cap"
+    ):
         validate_startup_budgets(
             WorkerBudgets(rss_ceiling_bytes=512 * 1024 * 1024),
             capability,
