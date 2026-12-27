@@ -81,6 +81,11 @@ jobs:
           python -m pip install -r requirements-dev.txt
           python -m pip check
 
+      - name: Audit Python dependency tree
+        run: |
+          . .venv/bin/activate
+          pip-audit -r requirements-dev.txt
+
       - name: Run Trivy vulnerability scanner (fs)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
