@@ -143,15 +143,15 @@ class Orchestrator:
         """Fails before any step runs when a step leaves the authorized scope."""
         for step in steps:
             self.scope.check(step.target)
-            # Every network-facing port list must pass the same policy gate,
-            # regardless of which runner consumes it.
+            # Preserve caller-provided types at the policy boundary. Coercing
+            # with int() would silently turn booleans/floats/strings into ports.
             for key in ("ports", "web_ports"):
                 requested = step.params.get(key)
                 if requested:
-                    self.scope.check_ports([int(port) for port in requested])
+                    self.scope.check_ports(requested)
             single_port = step.params.get("port")
             if single_port is not None:
-                self.scope.check_ports([int(single_port)])
+                self.scope.check_ports([single_port])
 
     def _finalize_graph(self, state: CampaignState) -> None:
         """Builds asset graph from findings and records high-centrality targets."""
