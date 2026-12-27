@@ -185,7 +185,7 @@ A test suite cannot prevent a maintainer with repository write access from chang
 
 ## 11. Current disposition
 
-This proposal does not claim a production WAL v4 format, writer, migration, or activation. An isolated AES-256-GCM-SIV adapter and RFC-vector prototype now exist in PR #207; it is not imported by `TransactionalWAL` and does not allocate nonces, derive keys, or define frames. Current v1/v2/v3 behavior is unchanged. The next gates are cross-platform backend compatibility, repeated-nonce characterization, benchmark evidence, and review of nonce and key-lifecycle design before any production codec integration.
+This proposal does not claim a production WAL v4 format, writer, migration, or activation. An isolated AES-256-GCM-SIV adapter and RFC-vector prototype now exist in PR #223 (the replacement for the historically diverged #207); it is not imported by `TransactionalWAL` and does not allocate nonces, derive keys, or define frames. Current v1/v2/v3 behavior is unchanged. The next gates are cross-platform backend compatibility, repeated-nonce characterization, benchmark evidence, and review of nonce and key-lifecycle design before any production codec integration.
 
 
 ## 12. Mathematics, physics, and research track
@@ -261,7 +261,7 @@ Reasoning:
 
 - WAL has crash, restore, and multi-process failure modes that make strict nonce uniqueness operationally difficult.
 - AES-GCM-SIV is specified as nonce-misuse resistant. Repeating a nonce is not catastrophic in the same way as ordinary GCM, although misuse still degrades security and must not become normal operation.
-- The API is available in `cryptography` starting at version 42.0.0, accepts a 32-byte key and 12-byte nonce, and authenticates AAD with a 16-byte tag.
+- The `AESGCMSIV` class is available in `cryptography` starting at version 42.0.0, accepts a 32-byte key and 12-byte nonce, and authenticates AAD with a 16-byte tag. However, version 42.0.0 is not a safe floor for this suite: on 44.x, encrypting an empty plaintext raises `ValueError`, and older linked OpenSSL backends accept the empty-ciphertext/all-zero-tag forgery (CVE-2026-45446). The documented and enforced minimum is `cryptography>=46.0.7`, which both fixes CVE-2026-39892 and rejects the zero-tag forgery; the zero-tag regression canary in `tests/test_wal_v4_aead.py` fails CI on any vulnerable backend.
 - This is a better fit for the WAL failure model than choosing ordinary AES-GCM solely for familiarity.
 
 Important qualifications:
@@ -278,7 +278,7 @@ This decision authorizes only a throwaway/isolated compatibility and benchmark s
 
 The next engineering task must demonstrate:
 
-1. `cryptography>=42` installation and AESGCMSIV availability on each supported CI runner, including the actual linked OpenSSL backend.
+1. `cryptography>=46.0.7` installation and AESGCMSIV availability on each supported CI runner, including the actual linked OpenSSL backend.
 2. RFC 8452 known-answer vectors for AES-256-GCM-SIV, plus empty, boundary, and maximum-size tests.
 3. Modified nonce, AAD, ciphertext, and tag rejection.
 4. Documented behavior for repeated nonce tests: decryption compatibility and expected misuse-resistance properties, without treating reuse as acceptable operation.
@@ -294,3 +294,7 @@ The internal assessment is recorded in [`WAL-V4-INTERNAL-CRYPTOGRAPHIC-ASSESSMEN
 ### RFC conformance follow-up — 2026-12-26
 
 The replacement prototype PR #223 expands the primitive known-answer suite with the remaining selected AES-256 vectors from RFC 8452 Appendix C.2, including AAD, and both Appendix C.3 counter-wrap vectors. These tests validate the linked library API against published outputs; they do not prove the WAL protocol, anti-rollback, nonce lifecycle, or production integration.
+
+### Conformance suite completion and safe floor — 2026-12-27
+
+The committed suite now covers 24/24 AES-256 vectors from Appendix C.2 (parsed programmatically from the RFC text, not hand-copied) and 2/2 Appendix C.3 counter-wrap vectors, and adds a regression canary rejecting the empty-ciphertext/all-zero-tag forgery class (CVE-2026-45446). The development pin is raised to `cryptography==46.0.7` to clear CVE-2026-39892 (fixed in 46.0.7); verify the OpenSSL version bundled with each wheel on all supported platforms rather than relying on the Python package version alone. These additions advance the F-06 primitive-conformance gate only; the Critical/High protocol findings remain open.
