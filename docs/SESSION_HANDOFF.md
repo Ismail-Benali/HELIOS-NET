@@ -363,7 +363,7 @@ The following implementations are present in master and must not be duplicated w
 ### Outstanding acceptance gates — do not mark closed without evidence
 
 1. **Distributed request pacing:** run at least two independent hosts against one production-like Redis primary; verify global/per-host caps under concurrency, reservation replay/conflict, coordinator epoch initialization, Redis restart/failover, clock uncertainty, bounded timeout/capacity, and fail-closed behavior. Record topology, configuration, test command, raw results, and limitations. Until then, describe Redis as an available adapter, not a proven fleet deployment.
-2. **CPU/RSS enforcement:** on each supported deployment class, prove configured cgroup/Job Object limits by observing actual worker termination/CPU throttling and cleanup; verify startup refuses unavailable or mismatched hard limits. Record host/kernel/container/runtime details and measured ceilings.
+2. **CPU/RSS enforcement:** GitHub Actions now validates Linux cgroup detection and fail-closed startup inside a Docker container explicitly capped at 1 CPU / 1 GiB, and Windows Job Object enforcement on a hosted Windows runner. The ordinary Ubuntu hosted runner itself exposes no cgroup CPU/memory limits (`cpu.max=None`, `memory.max=None`). Target deployment classes still require their own measured hard-limit and worker-termination/CPU-throttling evidence.
 3. **Retry/partial failure/clock:** execute fault-injection tests covering transient versus permanent errors, retry cap/jitter, interruption before/after staging, partial DNS/collector outcomes, reboot/boot-ID change, wall-clock jumps, lease expiry/fencing, and idempotent recovery. Existing unit coverage does not replace process/host interruption tests.
 4. **Archive/WAL recovery:** rehearse backup/restore from disposable monitoring ledgers; inject process termination and torn tails on supported filesystems; verify source byte preservation, recovered committed-prefix equivalence, key preservation, fsync/atomicity assumptions, and rollback. Never use the only copy of real data.
 5. **WAL v4:** PR #207 remains Draft and unmerged. Its head `e3cdebe74db8eba5c9e8b75fe017f5bb5d9bacef` is 28 commits ahead and 2 behind current master (diverged from merge base `c3d31fbf5ff5e799a016a97b1528194d25fca1a8`). Do not merge, force-push, or treat its older green CI as validation of current master. Independent cryptographic review, final framing/AAD, key lifecycle, durable nonce allocation, migration/rollback, crash recovery, and representative repeated transaction/fsync benchmarks remain mandatory. The prototype must stay isolated from `TransactionalWAL`; preserve v1/v2/v3.
@@ -459,3 +459,29 @@ The OSSF Scorecards job and release-image publishing job were **skipped** in thi
 ### Decision
 
 PR #218 remains **Draft and unmerged**. No production runtime behavior, analysis algorithms, recurring monitoring, or WAL v4 behavior was changed by this CI-only acceptance work. Continue with WAL v4 gates and then the security and licensing reviews as separate, explicitly scoped work; do not treat those reviews as completed by this PR.
+
+
+## 2026-12-27 — bounded Linux cgroup operational acceptance
+
+### Exact-head evidence
+
+- PR: https://github.com/Ismail-Benali/HELIOS-NET/pull/218
+- Branch: `ops/acceptance-gates-redis-budgets-recovery`
+- Head: `6ee82186e4cbfb5a7896988708fb1633b0bdab76`
+- Operational Acceptance run: https://github.com/Ismail-Benali/HELIOS-NET/actions/runs/52116638603
+- Both jobs completed successfully: Linux Redis / budgets / recovery acceptance; Windows Job Object / recovery acceptance.
+- Linux Redis coordinator tests: 16 passed; worker budget/cancellation tests: 32 passed; bounded-container cgroup integration: 1 passed; retry/clock/archive/WAL recovery tests: 56 passed.
+- The new cgroup integration runs inside `docker run --cpus=1 --memory=1g`. It confirms cgroup v2 exposes enforceable CPU and memory limits, validates a worker starts with those detected limits, and verifies startup fails closed when requested limits are tighter than the container's actual cap.
+- The ordinary Ubuntu hosted runner still reports `cpu.max=None` and `memory.max=None`; the bounded Docker integration is a separate container with explicit resource limits.
+- Windows Job Object enforcement tests and retry/clock/archive/WAL recovery tests also passed.
+
+### Remaining operational boundaries
+
+- Redis still uses one Redis service on one GitHub-hosted runner. Multi-process correctness and restart persistence are tested; independent physical hosts, Redis failover/Sentinel/Cluster, and fleet-wide consistency remain unproven.
+- The bounded Docker test proves Linux cgroup behavior in that CI container, not every target host, container runtime, kernel, or orchestrator configuration. Each deployment class must verify its own cgroup settings and hard limits.
+- Windows Job Object tests prove the hosted Windows execution path, not every future deployment policy.
+- Process-level recovery and Redis container restart do not certify host power-loss durability, disk/controller failure behavior, or atomicity on all intended production filesystems.
+
+### Decision
+
+PR #218 remains Draft and unmerged. The bounded Linux cgroup CI gap is now covered; deployment-specific CPU/RSS enforcement, physical multi-host Redis acceptance, and target-filesystem crash/power-loss drills remain open. No production runtime code, analysis algorithms, recurring monitoring, or WAL v4 behavior was changed.
