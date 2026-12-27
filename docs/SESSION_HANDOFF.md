@@ -363,7 +363,7 @@ The following implementations are present in master and must not be duplicated w
 ### Outstanding acceptance gates — do not mark closed without evidence
 
 1. **Distributed request pacing:** run at least two independent hosts against one production-like Redis primary; verify global/per-host caps under concurrency, reservation replay/conflict, coordinator epoch initialization, Redis restart/failover, clock uncertainty, bounded timeout/capacity, and fail-closed behavior. Record topology, configuration, test command, raw results, and limitations. Until then, describe Redis as an available adapter, not a proven fleet deployment.
-2. **CPU/RSS enforcement:** on each supported deployment class, prove configured cgroup/Job Object limits by observing actual worker termination/CPU throttling and cleanup; verify startup refuses unavailable or mismatched hard limits. Record host/kernel/container/runtime details and measured ceilings.
+2. **CPU/RSS enforcement:** GitHub Actions now validates Linux cgroup detection and fail-closed startup inside a Docker container explicitly capped at 1 CPU / 1 GiB, and Windows Job Object enforcement on a hosted Windows runner. The ordinary Ubuntu hosted runner itself exposes no cgroup CPU/memory limits (`cpu.max=None`, `memory.max=None`). Target deployment classes still require their own measured hard-limit and worker-termination/CPU-throttling evidence.
 3. **Retry/partial failure/clock:** execute fault-injection tests covering transient versus permanent errors, retry cap/jitter, interruption before/after staging, partial DNS/collector outcomes, reboot/boot-ID change, wall-clock jumps, lease expiry/fencing, and idempotent recovery. Existing unit coverage does not replace process/host interruption tests.
 4. **Archive/WAL recovery:** rehearse backup/restore from disposable monitoring ledgers; inject process termination and torn tails on supported filesystems; verify source byte preservation, recovered committed-prefix equivalence, key preservation, fsync/atomicity assumptions, and rollback. Never use the only copy of real data.
 5. **WAL v4:** PR #207 remains Draft and unmerged. Its head `e3cdebe74db8eba5c9e8b75fe017f5bb5d9bacef` is 28 commits ahead and 2 behind current master (diverged from merge base `c3d31fbf5ff5e799a016a97b1528194d25fca1a8`). Do not merge, force-push, or treat its older green CI as validation of current master. Independent cryptographic review, final framing/AAD, key lifecycle, durable nonce allocation, migration/rollback, crash recovery, and representative repeated transaction/fsync benchmarks remain mandatory. The prototype must stay isolated from `TransactionalWAL`; preserve v1/v2/v3.
@@ -374,3 +374,114 @@ The following implementations are present in master and must not be duplicated w
 - Do not change RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence correlation, ranking/scoring, or legacy WAL v1/v2/v3 behavior as part of this acceptance work without a separately reviewed and explicitly approved change.
 - Do not enable recurring monitoring or publish a Stable/production release based only on green CI.
 - HELIOS-NET remains beta/pre-release until each applicable gate above has a named owner, reproducible evidence, and explicit acceptance.
+
+
+## 2026-12-25 18:35 UTC — GitHub Actions-only operational acceptance
+
+The operator confirmed that the current validation environment is GitHub Actions only; no independent VPS/VM hosts are being supplied for this phase.
+
+### PR #218 validation result
+
+- PR: https://github.com/Ismail-Benali/HELIOS-NET/pull/218
+- Branch: `ops/acceptance-gates-redis-budgets-recovery`
+- Head: `8b5c76a5b5ef0d6174bfe6dc732ad0bf42701392`
+- All six pull-request workflows completed successfully on this head:
+  - HELIOS-NET CI/CD Build Pipeline — success
+  - Lint — success
+  - Coverage — success
+  - Docker — success
+  - Operational Acceptance — success
+  - Security — success
+- Operational Acceptance completed both Linux and Windows jobs successfully. Linux exercised Redis-backed atomic reservation using independent worker processes and separate local SQLite ledgers, worker hard-limit/cancellation behavior, retry/clock/archive/WAL recovery tests. Windows exercised Job Object limits and retry/clock/archive/WAL recovery tests.
+- The Redis test service is configured with AOF enabled and `appendfsync always`; do not weaken this durability configuration to make tests pass.
+
+### Evidence boundary — explicitly not closed
+
+- GitHub Actions Redis coverage is a shared Redis service used by independent processes on one hosted runner. It is **not** a two-host/fleet deployment proof. Real multi-host concurrency, restart/failover and operational topology remain outstanding.
+- Linux cgroup and Windows Job Object checks validate the hosted runner environments only. CPU/RSS enforcement on the eventual target deployment host/container remains outstanding.
+- Process-level recovery/fault-injection tests do not certify power-loss durability or atomicity on every intended production filesystem. A target-filesystem crash/torn-write drill remains outstanding.
+- The successful workflow run is recorded at https://github.com/Ismail-Benali/HELIOS-NET/actions/runs/51829493060.
+
+### Current decision
+
+PR #218 remains Draft and unmerged. Keep the three deployment-proof gaps above open. Do not claim fleet-ready Redis, production resource-limit acceptance, power-loss durability, Stable status, or production readiness. No production runtime code, analysis algorithms, recurring monitoring, or WAL v4 behavior was changed by this CI acceptance work. After the operator selects an independent test environment, repeat the outstanding deployment-level drills and attach reproducible evidence before closing those gates.
+
+## 2026-12-25 — Redis restart acceptance and full PR validation
+
+### Verified head
+
+- PR: https://github.com/Ismail-Benali/HELIOS-NET/pull/218
+- Branch: `ops/acceptance-gates-redis-budgets-recovery`
+- Commit validated: `1a946047aaa4bf772af8d6f81a809d6c15ada440`
+- Operational Acceptance run: https://github.com/Ismail-Benali/HELIOS-NET/actions/runs/51833082601
+- Run conclusion: **success**.
+
+### Operational Acceptance evidence
+
+Both jobs completed successfully:
+
+- Linux Redis / budgets / recovery acceptance:
+  - Durable Redis service startup — success.
+  - Redis multi-process coordinator acceptance — success.
+  - Redis AOF persistence marker survived a Redis container restart — success.
+  - Worker hard-limit and cancellation acceptance — success.
+  - Retry, clock, archive and WAL recovery acceptance — success.
+- Windows Job Object / recovery acceptance:
+  - Job Object enforcement acceptance — success.
+  - Windows clock, retry and recovery acceptance — success.
+
+The Redis restart check validates a bounded single-primary process/container restart under GitHub Actions. It does not establish host power-loss durability, disk/controller failure behavior, Redis Sentinel/Cluster failover, or multi-host fleet correctness.
+
+### Full commit check-run review
+
+All applicable executed check runs reported success on this exact commit, including:
+- Linux and Windows build/test jobs.
+- Python coverage and lint/format checks.
+- Go formatting/lint.
+- C cppcheck and clang-tidy.
+- Rust Clippy and formatting.
+- Native-core wheel builds on Ubuntu and Windows.
+- Docker image build/smoke test.
+- CodeQL (Python and Go), Trivy, and Dependency Review.
+- Both Operational Acceptance jobs.
+
+The OSSF Scorecards job and release-image publishing job were **skipped** in this PR context; they are not counted as passed checks and were not failures.
+
+### Scope and evidence limits
+
+- The acceptance evidence is GitHub Actions hosted-runner evidence only, as selected for this phase.
+- Redis processes on one hosted runner are not a two-physical-host or independent-VM fleet drill.
+- Linux cgroup and Windows Job Object tests validate hosted-runner execution paths, not a future target deployment host/container.
+- Process-level recovery and container restart do not certify power-loss durability or the intended production filesystem/storage stack.
+- Preserve the documented Redis single-primary consistency limitation; do not claim strict global limits across asynchronous failover.
+- These CI results do not close the deployment-level gaps above and do not justify Stable or production-ready status.
+
+### Decision
+
+PR #218 remains **Draft and unmerged**. No production runtime behavior, analysis algorithms, recurring monitoring, or WAL v4 behavior was changed by this CI-only acceptance work. Continue with WAL v4 gates and then the security and licensing reviews as separate, explicitly scoped work; do not treat those reviews as completed by this PR.
+
+
+## 2026-12-27 — bounded Linux cgroup operational acceptance
+
+### Exact-head evidence
+
+- PR: https://github.com/Ismail-Benali/HELIOS-NET/pull/218
+- Branch: `ops/acceptance-gates-redis-budgets-recovery`
+- Head: `6ee82186e4cbfb5a7896988708fb1633b0bdab76`
+- Operational Acceptance run: https://github.com/Ismail-Benali/HELIOS-NET/actions/runs/52116638603
+- Both jobs completed successfully: Linux Redis / budgets / recovery acceptance; Windows Job Object / recovery acceptance.
+- Linux Redis coordinator tests: 16 passed; worker budget/cancellation tests: 32 passed; bounded-container cgroup integration: 1 passed; retry/clock/archive/WAL recovery tests: 56 passed.
+- The new cgroup integration runs inside `docker run --cpus=1 --memory=1g`. It confirms cgroup v2 exposes enforceable CPU and memory limits, validates a worker starts with those detected limits, and verifies startup fails closed when requested limits are tighter than the container's actual cap.
+- The ordinary Ubuntu hosted runner still reports `cpu.max=None` and `memory.max=None`; the bounded Docker integration is a separate container with explicit resource limits.
+- Windows Job Object enforcement tests and retry/clock/archive/WAL recovery tests also passed.
+
+### Remaining operational boundaries
+
+- Redis still uses one Redis service on one GitHub-hosted runner. Multi-process correctness and restart persistence are tested; independent physical hosts, Redis failover/Sentinel/Cluster, and fleet-wide consistency remain unproven.
+- The bounded Docker test proves Linux cgroup behavior in that CI container, not every target host, container runtime, kernel, or orchestrator configuration. Each deployment class must verify its own cgroup settings and hard limits.
+- Windows Job Object tests prove the hosted Windows execution path, not every future deployment policy.
+- Process-level recovery and Redis container restart do not certify host power-loss durability, disk/controller failure behavior, or atomicity on all intended production filesystems.
+
+### Decision
+
+PR #218 remains Draft and unmerged. The bounded Linux cgroup CI gap is now covered; deployment-specific CPU/RSS enforcement, physical multi-host Redis acceptance, and target-filesystem crash/power-loss drills remain open. No production runtime code, analysis algorithms, recurring monitoring, or WAL v4 behavior was changed.
