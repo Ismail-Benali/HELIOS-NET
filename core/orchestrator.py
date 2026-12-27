@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from .planner import Planner, PlanStep
-from .scope import ScopeEnforcer
+from .scope import ScopeEnforcer, ScopeError
 from .state import CampaignState, StateStore
 
 ModuleRunner = Callable[[PlanStep, dict[str, Any]], dict[str, Any]]
