@@ -82,7 +82,9 @@ def test_security_workflow_runs_on_pr_and_master_without_broad_write_access():
     )
     assert setup_python["uses"] == "actions/setup-python@v7"
     assert "python -m pip install -r requirements-dev.txt" in install_deps["run"]
-    assert "pip-audit -r requirements-dev.txt" in pip_audit["run"]
+    assert 'python -m pip install -e ".[distributed]"' in install_deps["run"]
+    assert "pip-audit" in pip_audit["run"]
+    assert "requirements-dev.txt" not in pip_audit["run"]
     assert trivy_step["id"] == "trivy-scan"
     assert trivy_step["with"]["exit-code"] == "1"
     assert trivy_step["with"]["severity"] == "CRITICAL,HIGH,MEDIUM"
