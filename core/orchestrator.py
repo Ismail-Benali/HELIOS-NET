@@ -146,9 +146,16 @@ class Orchestrator:
             # Preserve caller-provided types at the policy boundary. Coercing
             # with int() would silently turn booleans/floats/strings into ports.
             for key in ("ports", "web_ports"):
-                requested = step.params.get(key)
-                if requested:
-                    self.scope.check_ports(requested)
+                if key not in step.params:
+                    continue
+                requested = step.params[key]
+                if requested is None:
+                    continue
+                if not isinstance(requested, (list, tuple)):
+                    raise ScopeError(
+                        f"{key} must be a list or tuple of integer TCP ports"
+                    )
+                self.scope.check_ports(requested)
             single_port = step.params.get("port")
             if single_port is not None:
                 self.scope.check_ports([single_port])
