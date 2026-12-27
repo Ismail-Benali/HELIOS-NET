@@ -58,9 +58,11 @@ def test_security_workflow_runs_on_pr_and_master_without_broad_write_access():
     trivy_steps = workflow["jobs"]["trivy-scan"]["steps"]
     setup_python = next(step for step in trivy_steps if step["name"] == "Set up Python dependency inventory")
     install_deps = next(step for step in trivy_steps if step["name"] == "Install declared Python dependencies for filesystem scanning")
+    pip_audit = next(step for step in trivy_steps if step["name"] == "Audit Python dependency tree")
     trivy_step = next(step for step in trivy_steps if step["name"] == "Run Trivy vulnerability scanner (fs)")
     assert setup_python["uses"] == "actions/setup-python@v7"
     assert "python -m pip install -r requirements-dev.txt" in install_deps["run"]
+    assert "pip-audit -r requirements-dev.txt" in pip_audit["run"]
     assert trivy_step["with"]["exit-code"] == "1"
     assert trivy_step["with"]["severity"] == "CRITICAL,HIGH,MEDIUM"
     assert trivy_step["with"]["ignore-unfixed"] == "true"
