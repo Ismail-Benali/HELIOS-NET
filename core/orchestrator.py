@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from .planner import Planner, PlanStep
-from .scope import ScopeEnforcer
+from .scope import ScopeEnforcer, ScopeError
 from .state import CampaignState, StateStore
 
 ModuleRunner = Callable[[PlanStep, dict[str, Any]], dict[str, Any]]
@@ -143,15 +143,22 @@ class Orchestrator:
         """Fails before any step runs when a step leaves the authorized scope."""
         for step in steps:
             self.scope.check(step.target)
-            # Every network-facing port list must pass the same policy gate,
-            # regardless of which runner consumes it.
+            # Preserve caller-provided types at the policy boundary. Coercing
+            # with int() would silently turn booleans/floats/strings into ports.
             for key in ("ports", "web_ports"):
-                requested = step.params.get(key)
-                if requested:
-                    self.scope.check_ports([int(port) for port in requested])
+                if key not in step.params:
+                    continue
+                requested = step.params[key]
+                if requested is None:
+                    continue
+                if not isinstance(requested, (list, tuple)):
+                    raise ScopeError(
+                        f"{key} must be a list or tuple of integer TCP ports"
+                    )
+                self.scope.check_ports(requested)
             single_port = step.params.get("port")
             if single_port is not None:
-                self.scope.check_ports([int(single_port)])
+                self.scope.check_ports([single_port])
 
     def _finalize_graph(self, state: CampaignState) -> None:
         """Builds asset graph from findings and records high-centrality targets."""

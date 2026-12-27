@@ -68,7 +68,27 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Python dependency inventory
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install declared Python dependencies for filesystem scanning
+        run: |
+          python -m venv .venv
+          . .venv/bin/activate
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+          python -m pip install -e ".[distributed]"
+          python -m pip check
+
+      - name: Audit Python dependency tree
+        run: |
+          . .venv/bin/activate
+          pip-audit
+
       - name: Run Trivy vulnerability scanner (fs)
+        id: trivy-scan
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: 'fs'
@@ -77,10 +97,12 @@ jobs:
           output: 'trivy-results.sarif'
           severity: 'CRITICAL,HIGH,MEDIUM'
           ignore-unfixed: true
+          # Make actionable findings fail the security gate, not merely upload SARIF.
+          exit-code: '1'
 
       - name: Upload Trivy SARIF to GitHub Security
         uses: github/codeql-action/upload-sarif@v4
-        if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ always() && (steps.trivy-scan.outcome == 'success' || steps.trivy-scan.outcome == 'failure') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         with:
           sarif_file: 'trivy-results.sarif'
 
