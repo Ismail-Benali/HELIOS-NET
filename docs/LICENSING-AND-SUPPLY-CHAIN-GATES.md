@@ -1,7 +1,7 @@
 # Licensing and Supply-Chain Release Gates
 
 **Status:** Maintainer checklist; not legal advice or a legal clearance.  
-**Reviewed baseline:** `master` at `0f40df7659f9c655642c6db2b21502da644b9395` (2026-12-25).  
+**Reviewed baseline:** `master` at `cd89cb49a0e7f38a4e1daf479d4d9ac91f3763ca` (2026-12-27).  
 **Release status:** Pre-release; do not infer that a passing dependency scan is a complete license audit.
 
 ## 1. Repository license facts
