@@ -142,7 +142,7 @@ Append a dated section recording:
 | #156 | Bounded DNS-over-TCP fallback for truncated UDP responses (`84a1a7680d21a686d680b9b8ae5256618cb6d624`) |
 | #157 | Independent bounded verification child queue (see git history for the merge SHA) |
 | #158 | Documentation state synchronization (`8ea66832e8168c58c1bfc0712f12269aca948878`) |
-| #159 | Parent/child verification lifecycle fencing (`ba5f7e85c22ef45791d146542666258a929966a4`) |
+| #159 | Parent/child verification lifecycle fencing (`ba5f7e85c22ef45791d146542666258a929466a4`) |
 | #160 | WAL environment-key minimum length (`e292e45f56d0f428239e6f12f6f1217a765b0b`) |
 | #161 | Typed dual-stack DNS in the standard asset runner (`9abf1f1e90be6216d320e3bc499c8c99d5002721`) |
 | #163 | One-shot independent verification executor (`f87e8c07831206fa8502f75414723b869b99779b`) |
@@ -156,9 +156,9 @@ Append a dated section recording:
 | #179 | Atomic/durable WAL key provisioning + platform ACL verification, Issue #178 closed (`f8f0e9b86c305f58d2d41a5474ba38f3f89d4986`) |
 | #180 | Monitoring execution documentation reconciliation (`2f38085bdc495c9748b468baaafe91e65f303ba9`) |
 | #181 | Global host-rate request gate, schema v5 (`0fbcbd8dd7b9db67b85ee2484c1b67b437f18201`) |
-| #190 | Bounded monitoring retry scheduling (`9bcdae1f80b8af9984ae7398195bd9b21d0aeee3`) |
+| #190 | Bounded monitoring retry scheduling (`9bcdae1f808baf9984ae7398195bd9b21d0aeee3`) |
 | #191 | OS boot-epoch clock foundation (`b234830029320ebd84bd70535e8de34304843994`) |
-| #192–#195 | Dependency bumps: mypy 2.5.0 (`777f3611149a92fbace6683f59a19f2d70b7f5b9`), ruff 0.17.8 (`4418307193952dc62109804a5a68dfa5e8d4ffd5`), pytest-asyncio 1.5.0 (`8753c43d477cb215407a6c27ad7b2b9b95ba70fe`), pyyaml 6.0.5 (`2c40ae44c5190793687365e59fff947f290f465e`) |
+| #192–#195 | Dependency bumps: mypy 2.5.0 (`777f3611149a92fbace6683f59a19f2d70b7f5b9`), ruff 0.17.8 (`4418307193952dc62109804a5a68dfa5e8d4ffd5`), pytest-asyncio 1.5.0 (`8753c43d477cb215407a6c27ad7b2e9b95ba70fe`), pyyaml 6.0.5 (`2c40ae44c5190793687365e59fff947f290f465e`) |
 | #196 | Boot-epoch SQLite lease fencing, Issue #187 closed (`4fc7ee64617a1735339ac17bdda23de78b0b26e8`) |
 | #197 | Handoff/monitoring contract documentation sync (`2b9ddf77fa68c18abee5e6a85592163009a535c`) |
 | #198 | Roadmap documentation sync (`22f464734cef3c7f5675718f2b886677c9ae6ad8`) |
