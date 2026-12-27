@@ -346,7 +346,7 @@ def test_rfc8452_aes256_gcm_siv_counter_wrap_vectors(
             "6de71860f762ebfbd08284e4",
             "21702de0de18baa9c9596291b08466",
             "f37de21c7ff901cfe8a69615a93fdf7a98cad481796245709f",
-            "793576dfa5f0f88729a7ed3c2f1bffb3080d28f6ebb5d3648ce97bd5ba67fd",
+            "793576dfa5c0f88729a7ed3c2f1bffb3080d28f6ebb5d3648ce97bd5ba67fd",
         ),
         (
             "b18853f68d833640e42a3c02c25b64869e146d7b233987bddfc240871d7576f7",
