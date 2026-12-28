@@ -196,7 +196,7 @@ The prototype-level work completed on the PR branch is:
 - Repeated-nonce behavior characterization, with operational nonce reuse still prohibited.
 - A primitive-only AES-GCM-SIV versus AES-GCM benchmark on Linux and Windows hosted runners.
 
-The compatibility workflow is being aligned to install the exact `requirements-dev.txt` dependency set, report the actual Python/cryptography/OpenSSL backend, execute the complete prototype test suite on both operating systems, and only then benchmark. Exact-head CI evidence is required after these changes; older runs are not evidence for a new head.
+The compatibility workflow now installs the exact `requirements-dev.txt` dependency set, reports the actual Python/cryptography/OpenSSL backend, executes the adapter, environment-verifier, and benchmark-methodology tests on both operating systems, and only then benchmarks. It runs three separate hosted-runner jobs per OS. Each job uses fresh independent CSPRNG keys for the two algorithms, warms both encryption and decryption, and collects at least 50 measured samples for 64 KiB and 1 MiB payloads. Exact-head CI evidence is required after any subsequent change; older runs do not validate a new head.
 
 These results close prototype conformance and workflow consistency work only. They do not close protocol security gates. Anti-rollback/freshness, byte-exact framing/AAD, nonce allocation and per-key limits, key provisioning/lifecycle, application frame bounds, truncation/recovery semantics, migration, and independent applied-cryptography review remain open. No production writer/reader or migration is authorized.
 
@@ -304,7 +304,7 @@ This decision authorizes only a throwaway/isolated compatibility and benchmark s
 - Install dependencies from `requirements-dev.txt`, not a separately hard-coded cryptography version.
 - Fail if the exact cryptography pin is missing or duplicated, if the installed version differs, or if AES-GCM-SIV is unavailable.
 - Record Python, platform, cryptography and actual linked OpenSSL versions in CI logs and benchmark output.
-- Run the full adapter and environment-verifier test suites on Linux and Windows before benchmarking.
+- Run the full adapter, environment-verifier, and benchmark-methodology test suites on Linux and Windows before benchmarking.
 - Require exact-head green CI; earlier workflow runs are superseded by any new commit.
 
 ### Still open — not prototype acceptance claims
@@ -345,21 +345,34 @@ Two advisory classes require separate treatment:
 Do not claim that a Python package pin clears every vulnerability in its bundled or linked OpenSSL. Assess exposure against the actual API path, validated inputs, runner backend version, and deployment build. Any deployment using a different system or dynamically linked OpenSSL must repeat the backend verification and tests.
 
 
-## 20. Hosted-runner primitive benchmark snapshot — 2026-12-28
+## 20. Hosted-runner primitive benchmark — 2026-12-28 (three-run matrix)
 
-The original 150-iteration compatibility run on the exact prototype revision used `cryptography 46.0.7` and linked `OpenSSL 3.5.6` on both Linux and Windows. The 1 MiB payload used 15 measured operations per algorithm in that run, so the numbers below are exploratory medians/p95s, not stable performance guarantees:
+This section supersedes the earlier single-run, 15-sample exploratory snapshot. The updated workflow ran three separate GitHub-hosted jobs on each OS (six jobs total), each with a fresh process and independently generated ephemeral keys.
 
-| Platform | Operation | AES-256-GCM-SIV median / p95 | AES-256-GCM median / p95 |
-|---|---|---:|---:|
-| Linux | Encrypt 1 MiB | 2.536 / 2.581 ms | 0.426 / 0.433 ms |
-| Linux | Decrypt 1 MiB | 2.181 / 2.536 ms | 0.076 / 0.442 ms |
-| Windows | Encrypt 1 MiB | 3.564 / 3.607 ms | 0.473 / 0.524 ms |
-| Windows | Decrypt 1 MiB | 3.593 / 3.711 ms | 0.509 / 0.543 ms |
+### Measurement method
 
-The Linux GCM decrypt median/p95 spread is large, showing why the 15-sample run is insufficient for a precise ratio. At a high level, GCM-SIV was materially slower than GCM for the measured 1 MiB operations on both hosted runners. This is a trade-off to carry into the protocol review, not a reason to switch primitives: GCM is a comparator only and is not an authorized fallback. The benchmark excludes framing, KDF, nonce allocation, WAL locking, filesystem writes/fsync, transaction grouping, concurrency and crash recovery.
+- Python 3.12.16 on Ubuntu 24.04 and Python 3.12.10 on Windows.
+- `cryptography==46.0.7`; both wheel backends reported `OpenSSL 3.5.6`.
+- AES-GCM-SIV availability verified before tests and benchmarking; no fallback path exists.
+- All 86 WAL v4 adapter, environment-verifier, and benchmark-methodology tests passed in each job.
+- 150 measured operations per algorithm for 0, 64, 1,024 and 4,096-byte payloads; 50 measured operations per algorithm for 64 KiB and 1 MiB payloads.
+- Ten warm-up operations per payload size, warming both encryption and decryption.
+- Each benchmark process generates separate 256-bit CSPRNG keys for GCM-SIV and GCM. Keys are neither logged nor persisted. A per-key 96-bit counter nonce advances across all payload sizes and warm-up/measured operations.
+- Reported medians and p95s below are the median of the three independent job-level statistics. The range column shows the minimum-to-maximum of the three job-level medians.
 
-The benchmark harness is being tightened to collect at least 50 large-payload samples at the default iteration setting, use separate keys for the two algorithms, and record machine/processor metadata. Re-run artifacts supersede the exploratory table above when available. Do not infer production WAL throughput from these primitive timings.
+### 1 MiB primitive results
+
+| OS | Algorithm | Encrypt median / p95 (ms) | Decrypt median / p95 (ms) | Run-to-run median range (encrypt / decrypt, ms) |
+|---|---|---:|---:|---:|
+| Ubuntu 24.04 | AES-256-GCM-SIV | 3.116 / 3.179 | 2.697 / 2.739 | 2.445–3.120 / 2.093–2.701 |
+| Ubuntu 24.04 | AES-256-GCM comparator | 0.721 / 0.735 | 0.283 / 0.294 | 0.405–0.725 / 0.069–0.285 |
+| Windows | AES-256-GCM-SIV | 3.345 / 4.563 | 3.401 / 3.962 | 3.251–3.362 / 3.396–3.406 |
+| Windows | AES-256-GCM comparator | 0.392 / 0.427 | 0.329 / 0.372 | 0.299–0.444 / 0.322–0.624 |
+
+On these hosted runners, the median GCM-SIV latency was approximately 4.3× the GCM comparator for encryption and 9.5× for decryption on Ubuntu; on Windows it was approximately 8.5× and 10.3×, respectively. The variation between jobs, especially in the GCM comparator, remains visible in the range column.
+
+These are primitive-only microbenchmarks. They do not measure WAL framing, KDF, production nonce allocation, locks, fsync, transaction grouping, concurrency, storage latency, crash recovery, or end-to-end HELIOS throughput. Three jobs per OS improve repeatability but do not constitute controlled hardware benchmarking or a production workload study. GCM remains a comparator only and is not an authorized fallback. Do not change the selected prototype primitive based solely on these measurements.
 
 ### Linked backend advisory note
 
-The exact Linux and Windows compatibility runs reported `OpenSSL 3.5.6`. This version lies below the upstream fixed versions cited for the AES-GCM-SIV empty-tag and IV-length advisories. The zero-tag canary passed through the tested Python API on both runners, and the adapter rejects non-12-byte nonces before backend invocation. These are path-specific mitigations and test results; they are not a claim that the bundled OpenSSL source itself is patched. Any different deployment backend must be measured and tested separately.
+All six jobs reported `cryptography 46.0.7` with linked `OpenSSL 3.5.6`. That OpenSSL version is below the upstream fixed versions cited for the AES-GCM-SIV empty-tag and IV-length advisories. The zero-tag regression canary passed through the tested Python API, and the adapter rejects non-12-byte nonces before backend invocation. These are path-specific regression results and input guards; they do not establish that the bundled OpenSSL source itself is patched. Any deployment using a different wheel, system OpenSSL, or dynamically linked backend must record its actual backend and repeat the relevant tests.
