@@ -343,3 +343,23 @@ Two advisory classes require separate treatment:
 - The AES-GCM-SIV IV-length advisory concerns malformed nonce lengths. HELIOS' adapter validates exactly 12 bytes before invoking the backend on both encrypt and decrypt. The 11-byte and 13-byte regression cases exercise that application boundary. This is defense in depth for this adapter, not evidence that the linked OpenSSL build itself contains the upstream fix.
 
 Do not claim that a Python package pin clears every vulnerability in its bundled or linked OpenSSL. Assess exposure against the actual API path, validated inputs, runner backend version, and deployment build. Any deployment using a different system or dynamically linked OpenSSL must repeat the backend verification and tests.
+
+
+## 20. Hosted-runner primitive benchmark snapshot — 2026-12-28
+
+The original 150-iteration compatibility run on the exact prototype revision used `cryptography 46.0.7` and linked `OpenSSL 3.5.6` on both Linux and Windows. The 1 MiB payload used 15 measured operations per algorithm in that run, so the numbers below are exploratory medians/p95s, not stable performance guarantees:
+
+| Platform | Operation | AES-256-GCM-SIV median / p95 | AES-256-GCM median / p95 |
+|---|---|---:|---:|
+| Linux | Encrypt 1 MiB | 2.536 / 2.581 ms | 0.426 / 0.433 ms |
+| Linux | Decrypt 1 MiB | 2.181 / 2.536 ms | 0.076 / 0.442 ms |
+| Windows | Encrypt 1 MiB | 3.564 / 3.607 ms | 0.473 / 0.524 ms |
+| Windows | Decrypt 1 MiB | 3.593 / 3.711 ms | 0.509 / 0.543 ms |
+
+The Linux GCM decrypt median/p95 spread is large, showing why the 15-sample run is insufficient for a precise ratio. At a high level, GCM-SIV was materially slower than GCM for the measured 1 MiB operations on both hosted runners. This is a trade-off to carry into the protocol review, not a reason to switch primitives: GCM is a comparator only and is not an authorized fallback. The benchmark excludes framing, KDF, nonce allocation, WAL locking, filesystem writes/fsync, transaction grouping, concurrency and crash recovery.
+
+The benchmark harness is being tightened to collect at least 50 large-payload samples at the default iteration setting, use separate keys for the two algorithms, and record machine/processor metadata. Re-run artifacts supersede the exploratory table above when available. Do not infer production WAL throughput from these primitive timings.
+
+### Linked backend advisory note
+
+The exact Linux and Windows compatibility runs reported `OpenSSL 3.5.6`. This version lies below the upstream fixed versions cited for the AES-GCM-SIV empty-tag and IV-length advisories. The zero-tag canary passed through the tested Python API on both runners, and the adapter rejects non-12-byte nonces before backend invocation. These are path-specific mitigations and test results; they are not a claim that the bundled OpenSSL source itself is patched. Any different deployment backend must be measured and tested separately.
