@@ -374,3 +374,71 @@ The following implementations are present in master and must not be duplicated w
 - Do not change RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence correlation, ranking/scoring, or legacy WAL v1/v2/v3 behavior as part of this acceptance work without a separately reviewed and explicitly approved change.
 - Do not enable recurring monitoring or publish a Stable/production release based only on green CI.
 - HELIOS-NET remains beta/pre-release until each applicable gate above has a named owner, reproducible evidence, and explicit acceptance.
+
+## 2026-12-26 — WAL v4 cryptographic review checkpoint
+
+- Internal assessment PR #222 was merged as `cd89cb49a0e7f38a4e1daf479d4d9ac91f3763ca`; report: `docs/WAL-V4-INTERNAL-CRYPTOGRAPHIC-ASSESSMENT.md`. This is an internal review, not an independent external audit.
+- Assessment CI passed on the exact report commit for Build Pipeline, Coverage, Lint, Security, and Docker. The report documents a Critical rollback/freshness blocker and High nonce/key lifecycle, framing/AAD, and truncation/recovery blockers.
+- The old PR #207 history is not mergeable against the latest master. A fresh branch from this master contains only the isolated AEAD adapter, its tests, the proposal, the single development-only dependency pin, and this handoff update.
+- Keep the prototype disconnected from `TransactionalWAL`; do not change v1/v2/v3, select a nonce allocator, implement production KDF/key lifecycle, or enable v4 writes. Keep the replacement PR Draft until exact-head CI and independent review are complete.
+- Independent external cryptographic review remains outstanding and requires an attributable applied-cryptography reviewer. Internal analysis, RFC vectors, and green CI do not satisfy it.
+
+## 2026-12-27 — WAL v4 prototype conformance completion
+
+- The RFC 8452 primitive conformance suite now covers 24/24 AES-256 Appendix C.2 vectors and 2/2 Appendix C.3 counter-wrap vectors; the vector rows were parsed programmatically from the RFC text, not hand-copied. A regression canary now rejects the empty-ciphertext/all-zero-tag forgery class (CVE-2026-45446) that vulnerable older backends accept.
+- The development-only pin is raised to `cryptography==46.0.7` to clear CVE-2026-39892 (buffer overflows with non-contiguous buffers, fixed in 46.0.7). Verify the OpenSSL build linked by each installed wheel on all supported platforms; do not rely on the Python package version alone. On 44.x, empty-plaintext encryption raises `ValueError`, so the documented minimum for this suite is `cryptography>=46.0.7`.
+- These changes close the F-06 primitive-vector coverage gap and harden the floor; they do not alter the protocol gates. The Critical anti-rollback/freshness finding and the High framing/AAD, nonce/key lifecycle, and truncation/recovery findings remain blocking. Keep the PR Draft, the adapter isolated from `TransactionalWAL`, and v1/v2/v3 unchanged.
+
+
+## 2026-12-28 — WAL v4 compatibility workflow hardening (in progress)
+
+- Updated the isolated PR #223 branch; PR remains Draft and unmerged. No changes to `core/wal.py`, `TransactionalWAL`, legacy v1/v2/v3, analysis/scoring algorithms, or production integration.
+- Compatibility workflow now installs from `requirements-dev.txt` instead of the stale hard-coded `cryptography==46.0.4`; it invokes the backend verifier, runs the adapter/environment tests on Linux and Windows, then benchmarks.
+- Backend verifier now requires exactly one exact cryptography pin and fails closed on missing/duplicate pins, version mismatch, or missing AES-GCM-SIV. It prints Python, platform, cryptography and linked OpenSSL versions.
+- Adapter rejects ciphertext shorter than the 16-byte tag before backend invocation; a 16-byte tag-only ciphertext remains valid for empty plaintext. Added input-type contract tests and parser tests for the environment verifier.
+- Updated WAL v4 design disposition and internal assessment addendum: prototype vector/conformance work is complete, while protocol blockers remain open. No claim of upstream OpenSSL patching is made solely from the Python pin or adapter guard.
+- Validation status: changes committed to the PR branch; exact-head CI is pending. Do not describe these additions as passing until the new Linux/Windows jobs complete.
+- Remaining blockers: anti-rollback/freshness, canonical framing/AAD, nonce and key lifecycle, frame/parser bounds, truncation/recovery, migration, and independent applied-cryptography review.
+
+
+## 2026-12-28 — exact-head validation result for WAL v4 prototype update
+
+- Validated PR #223 branch head `ef02e42b66a75c9755e1f2b42d71227321d08573` before the benchmark-sampling refinement below. PR remains Open + Draft; no merge or production activation.
+- All six PR workflows completed successfully on that revision: Build Pipeline, Lint, Security, Docker, WAL v4 Compatibility/Benchmark, and Coverage.
+- WAL v4 Compatibility/Benchmark: Linux and Windows each reported **79 passed**; both installed exactly `cryptography==46.0.7`, reported `OpenSSL 3.5.6`, confirmed AES-GCM-SIV availability, ran the benchmark and uploaded artifacts (Linux artifact 18073971671; Windows artifact 18073422709).
+- Full Build Pipeline: Linux and Windows each reported **1688 passed, 6 skipped**; native wheel builds passed on both platforms. Expected platform-conditional skips included Windows-only signing/launcher steps and unavailable sanitizer/race checks on Windows; do not report skipped steps as executed.
+- Coverage: **1694 passed**, 87% total line coverage. The workflow job succeeded and uploaded its coverage artifact, but the Codecov upload was rejected because no upload token was available (HTTP 400); the Codecov dashboard was therefore not updated by this run.
+- Lint, Security and Docker workflows succeeded. OSSF Scorecards and release-image publishing were skipped under PR conditions; they were not run as successful release checks.
+- Hosted primitive benchmark artifacts show GCM-SIV slower than GCM for the measured 1 MiB operations. The 15-sample large-payload count is too small for strong performance conclusions; the harness is now being updated to use at least 50 samples, separate per-algorithm keys, and machine/processor metadata. These changes require a new exact-head CI run.
+- Both tested wheels reported OpenSSL 3.5.6. The adapter's exact 12-byte nonce validation and zero-tag canary passed on the tested Python API path, but this does not mean the bundled OpenSSL itself is patched for all upstream advisories.
+- The subsequent benchmark/test refinement in this commit supersedes the exact-head validation above; re-run all PR checks on the new head before calling the branch fully validated.
+- WAL protocol blockers remain unchanged: anti-rollback/freshness, canonical framing/AAD, nonce/key lifecycle, frame/parser bounds, truncation/recovery, migration and independent applied-cryptography review.
+
+
+## 2026-12-28 — WAL v4 benchmark hardening and cross-platform validation
+
+- Updated PR #223 only; it remains Open + Draft and unmerged. The branch is still isolated from `TransactionalWAL`; no changes were made to `core/wal.py`, v1/v2/v3, production WAL integration, RiskScorer, Anomaly Engine, TemporalAssetGraph, or scoring/correlation algorithms.
+- The compatibility workflow installs the exact development dependency set from `requirements-dev.txt`, invokes the strict backend verifier, and runs adapter, environment-verifier, and benchmark-methodology tests before benchmarking. Its path filters now include the benchmark test file and all relevant prototype inputs.
+- Benchmark keys are now fresh, independent 256-bit CSPRNG values per algorithm and per process; no fixed key is reused across hosted jobs. Warm-up covers both encryption and decryption. The per-key nonce counter remains unique across warm-up and measured samples and across payload sizes.
+- The workflow now runs three separate Ubuntu 24.04 jobs and three separate Windows jobs. Each job reports `cryptography==46.0.7` and linked `OpenSSL 3.5.6`; each ran 86 WAL v4 adapter/environment/benchmark tests successfully. Each job collected 50 measured samples per algorithm for 64 KiB and 1 MiB payloads.
+- Exact validation head for the code/test/workflow changes: `95705b137dc9038572100a847e486e53fccee5a6`. WAL v4 Compatibility/Benchmark (six jobs), Lint, Security, Docker, and Coverage completed successfully. The Build Pipeline run `52357594610` was still pending at the time of this checkpoint; do not claim a full six-workflow pass until its exact-head conclusion is checked.
+- Benchmark artifacts are uploaded separately for each OS/repetition. The three-run median-of-medians for 1 MiB on Ubuntu was GCM-SIV 3.116 ms encrypt / 2.697 ms decrypt versus GCM 0.721 / 0.283 ms; on Windows it was GCM-SIV 3.345 / 3.401 ms versus GCM 0.392 / 0.329 ms. These are primitive-only hosted-runner observations, not end-to-end WAL throughput or a production algorithm decision. GCM remains comparator-only.
+- Both platforms still report OpenSSL 3.5.6. The adapter's zero-tag canary and exact 12-byte nonce guard passed through the tested Python API path; do not describe the bundled OpenSSL itself as patched for the upstream advisories.
+- The older review comments about missing C.2 vectors, short-ciphertext rejection, the stale PR #207 reference, and the minimum cryptography version have been addressed in code/tests/docs. Review threads remain open; no thread state was changed.
+- Protocol blockers remain: anti-rollback/freshness, canonical byte-exact framing/AAD, durable nonce allocation and per-key limits, key lifecycle, frame/parser bounds, truncation/recovery semantics, migration, and attributable independent applied-cryptography review. Do not implement a production writer/reader or choose these protocol designs autonomously.
+- Next action: verify the Build Pipeline conclusion on the final exact head, then refresh this handoff if a later documentation-only commit changes the head. Keep PR #223 Draft and unmerged.
+
+
+## 2026-12-28 — final exact-head validation and PR #223 review closure
+
+- Final validated code/workflow head before this documentation-only handoff refresh: `4cbbfeee3b54351c9851c869c1bb7d7427a4a4d8`. PR #223 is Open + Draft, mergeable according to GitHub, and remains unmerged by design.
+- Rechecked all six workflows on that exact head: WAL v4 Compatibility/Benchmark, Build Pipeline, Lint, Security, Docker, and Coverage all completed successfully. Build Pipeline passed both Ubuntu and Windows build/test jobs; Lint passed Python/Ruff, Go, C, and Rust; Security passed CodeQL (Python and Go), Trivy, and Dependency Review. OSSF Scorecards and release-image publishing were skipped under PR conditions and are not counted as passes.
+- WAL v4 compatibility matrix: six independent jobs (three Ubuntu 24.04 / Python 3.12.16 and three Windows / Python 3.12.10). Every job reported `cryptography==46.0.7`, linked `OpenSSL 3.5.6`, AES-GCM-SIV available, and **86 passed** adapter/environment/benchmark-methodology tests. Each job uploaded its own benchmark artifact.
+- The RFC conformance tests now include all 24/24 AES-256 vectors in RFC 8452 Appendix C.2 and both 2/2 Appendix C.3 counter-wrap vectors. The additional C.2 cases cover five AAD=01 payload sizes, three non-aligned-AAD cases, and eight randomized key/nonce cases. Every vector is checked for both encrypt output equality and decrypt round-trip.
+- Defensive adapter behavior is present and tested: non-12-byte nonces are rejected before backend invocation; ciphertext shorter than the 16-byte tag is rejected before backend invocation; the zero-tag empty-ciphertext forgery canary rejects the 16-byte all-zero input. Exactly 16 bytes can still be a valid ciphertext for empty plaintext when it carries a valid authentication tag.
+- All four outstanding inline review threads on PR #223 were resolved after verifying the corresponding fixes: complete C.2 vector coverage, short-ciphertext precheck, stale PR #207 self-reference, and the unsafe `cryptography>=42` floor note. No reviewer concern was dismissed without corresponding code or documentation evidence.
+- The documentation now records that the 42.0.0 API-availability statement is not a safe compatibility floor for the behaviors required here; the enforced development pin is `cryptography==46.0.7`. Both hosted runners report OpenSSL 3.5.6. Passing Python API regression tests and validating the 12-byte input boundary do not establish that the linked OpenSSL source is patched for all upstream advisories.
+- Benchmark numbers remain primitive-only hosted-runner measurements; they are not WAL end-to-end throughput, and GCM is comparator-only. Do not select a production primitive based on these measurements.
+- Protocol blockers remain open: anti-rollback/freshness anchoring, canonical byte-exact framing/AAD, durable nonce allocation and per-key limits, key provisioning/derivation/storage/rotation/backup/restore, bounded frame parsing, truncation and crash-recovery semantics, migration/rollback, and attributable independent applied-cryptography review.
+- No production writer/reader, nonce allocator, KDF, migration, or v4 activation was implemented. `core/wal.py`, `TransactionalWAL`, v1/v2/v3, RiskScorer, Anomaly Engine, TemporalAssetGraph, and analysis/scoring algorithms remain untouched.
+- Next action: continue with the protocol threat-model/specification gates and obtain an independent applied-cryptography review. Keep PR #223 Draft and unmerged until all protocol gates are explicitly reviewed and approved.

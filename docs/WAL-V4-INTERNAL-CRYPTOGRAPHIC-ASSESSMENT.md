@@ -165,3 +165,21 @@ The current test name includes “misuse resistance” and verifies expected det
 This was source inspection, standards/documentation research, and a local primitive-vector experiment. It did not include a full repository checkout, production integration, fuzzing, formal proof, side-channel evaluation, Windows runner execution by this reviewer, independent human review, or review of every dependency binary/build artifact. No external audit has been performed.
 
 **Final status: WAL v4 cryptographic design remains NOT APPROVED for production.**
+
+
+## Addendum — 2026-12-28 prototype conformance status
+
+This addendum supersedes only the historical F-06 primitive-vector coverage statement above; it does not change the protocol findings or approve production use.
+
+- The isolated PR #223 prototype now covers all 24 AES-256 known-answer vectors in RFC 8452 Appendix C.2 and both Appendix C.3 counter-wrap vectors. The test data was parsed from the RFC text and checked byte-for-byte.
+- A regression canary rejects the empty-ciphertext/all-zero-tag forgery class. The canary is evidence about the tested high-level `cryptography` API path on the CI backend, not a claim that every OpenSSL EVP path is patched.
+- The adapter rejects non-12-byte nonces before backend invocation on encrypt and decrypt; the tests include 11-byte and 13-byte inputs. This mitigates malformed-IV exposure through this adapter but does not establish that the linked OpenSSL build is itself patched for the upstream IV-length advisory.
+- The adapter rejects ciphertext shorter than the 16-byte authentication tag before backend invocation. A 16-byte tag-only ciphertext remains a valid input shape for empty plaintext and must be authenticated by the primitive.
+- The compatibility workflow previously installed `cryptography==46.0.4` while the development pin was `46.0.7`. The PR update removes that mismatch by installing from `requirements-dev.txt`, checking the exact installed version, recording the linked OpenSSL version, and running the full primitive/environment test suites before benchmarking. Exact-head CI remains the required evidence after the update.
+
+**F-06 disposition:** primitive vector coverage is closed for the isolated adapter, subject to exact-head CI. **F-01/F-02/F-03/F-04/F-05/F-07 and independent review remain blocking.** In particular, application frame limits are not established by the primitive adapter tests; the WAL parser and canonical frame/AAD contract do not yet exist.
+
+
+### Exact CI backend observation — 2026-12-28
+
+The PR #223 compatibility workflow recorded `cryptography 46.0.7` with linked `OpenSSL 3.5.6` on both Linux and Windows. The empty-ciphertext/all-zero-tag canary and the 11-/13-byte nonce rejection tests passed through the Python adapter on both runners. This is evidence for the adapter's tested API path only. OpenSSL 3.5.6 is below the upstream fixed versions for the cited AES-GCM-SIV advisories; the adapter's nonce-length guard reduces exposure through this code path but does not patch the linked library or protect unrelated direct EVP use. Keep this as a deployment/backend review item and do not claim a clean OpenSSL vulnerability status from the Python package pin.
