@@ -53,7 +53,9 @@ def test_large_payloads_use_at_least_fifty_measured_samples() -> None:
     assert all(row["iterations"] == 50 for row in large_results)
 
 
-def test_benchmark_uses_distinct_ephemeral_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_benchmark_uses_distinct_ephemeral_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     generated = iter([b"\x01" * 32, b"\x02" * 32])
     calls: list[int] = []
 
@@ -72,14 +74,18 @@ def test_benchmark_uses_distinct_ephemeral_keys(monkeypatch: pytest.MonkeyPatch)
     assert calls == [32, 32]
 
 
-def test_benchmark_retries_if_ephemeral_keys_collide(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_benchmark_retries_if_ephemeral_keys_collide(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     first = b"\x03" * 32
     generated = iter([first, first, b"\x04" * 32])
 
     def fake_token_bytes(length: int) -> bytes:
         return next(generated)
 
-    monkeypatch.setattr("tools.benchmark_wal_v4_aead.secrets.token_bytes", fake_token_bytes)
+    monkeypatch.setattr(
+        "tools.benchmark_wal_v4_aead.secrets.token_bytes", fake_token_bytes
+    )
 
     siv_key, gcm_key = generate_benchmark_keys()
 
