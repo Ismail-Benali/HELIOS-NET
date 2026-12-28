@@ -388,3 +388,14 @@ The following implementations are present in master and must not be duplicated w
 - The RFC 8452 primitive conformance suite now covers 24/24 AES-256 Appendix C.2 vectors and 2/2 Appendix C.3 counter-wrap vectors; the vector rows were parsed programmatically from the RFC text, not hand-copied. A regression canary now rejects the empty-ciphertext/all-zero-tag forgery class (CVE-2026-45446) that vulnerable older backends accept.
 - The development-only pin is raised to `cryptography==46.0.7` to clear CVE-2026-39892 (buffer overflows with non-contiguous buffers, fixed in 46.0.7). Verify the OpenSSL build linked by each installed wheel on all supported platforms; do not rely on the Python package version alone. On 44.x, empty-plaintext encryption raises `ValueError`, so the documented minimum for this suite is `cryptography>=46.0.7`.
 - These changes close the F-06 primitive-vector coverage gap and harden the floor; they do not alter the protocol gates. The Critical anti-rollback/freshness finding and the High framing/AAD, nonce/key lifecycle, and truncation/recovery findings remain blocking. Keep the PR Draft, the adapter isolated from `TransactionalWAL`, and v1/v2/v3 unchanged.
+
+
+## 2026-12-28 — WAL v4 compatibility workflow hardening (in progress)
+
+- Updated the isolated PR #223 branch; PR remains Draft and unmerged. No changes to `core/wal.py`, `TransactionalWAL`, legacy v1/v2/v3, analysis/scoring algorithms, or production integration.
+- Compatibility workflow now installs from `requirements-dev.txt` instead of the stale hard-coded `cryptography==46.0.4`; it invokes the backend verifier, runs the adapter/environment tests on Linux and Windows, then benchmarks.
+- Backend verifier now requires exactly one exact cryptography pin and fails closed on missing/duplicate pins, version mismatch, or missing AES-GCM-SIV. It prints Python, platform, cryptography and linked OpenSSL versions.
+- Adapter rejects ciphertext shorter than the 16-byte tag before backend invocation; a 16-byte tag-only ciphertext remains valid for empty plaintext. Added input-type contract tests and parser tests for the environment verifier.
+- Updated WAL v4 design disposition and internal assessment addendum: prototype vector/conformance work is complete, while protocol blockers remain open. No claim of upstream OpenSSL patching is made solely from the Python pin or adapter guard.
+- Validation status: changes committed to the PR branch; exact-head CI is pending. Do not describe these additions as passing until the new Linux/Windows jobs complete.
+- Remaining blockers: anti-rollback/freshness, canonical framing/AAD, nonce and key lifecycle, frame/parser bounds, truncation/recovery, migration, and independent applied-cryptography review.
