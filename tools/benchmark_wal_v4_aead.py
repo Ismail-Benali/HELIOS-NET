@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import platform
+import secrets
 import statistics
 import sys
 import time
@@ -18,8 +19,6 @@ from pathlib import Path
 from typing import Any
 
 PAYLOAD_SIZES = (0, 64, 1024, 4096, 65536, 1048576)
-SIV_KEY = bytes(range(32))
-GCM_KEY = bytes(range(32, 64))
 AAD_PREFIX = b"HELIOS-NET-WAL-v4-benchmark;payload-size="
 
 
@@ -27,6 +26,15 @@ def percentile(values: list[float], quantile: float) -> float:
     ordered = sorted(values)
     index = min(len(ordered) - 1, max(0, round((len(ordered) - 1) * quantile)))
     return ordered[index]
+
+
+def generate_benchmark_keys() -> tuple[bytes, bytes]:
+    """Generate independent ephemeral keys; never reuse fixed keys across runs."""
+    siv_key = secrets.token_bytes(32)
+    gcm_key = secrets.token_bytes(32)
+    while gcm_key == siv_key:
+        gcm_key = secrets.token_bytes(32)
+    return siv_key, gcm_key
 
 
 def verify_rfc8452_vectors() -> None:
@@ -72,7 +80,9 @@ def measure_algorithm(
         for _ in range(warmup):
             nonce = nonce_counter.to_bytes(12, "big")
             nonce_counter += 1
-            cipher.encrypt(nonce, payload, aad)
+            ciphertext = cipher.encrypt(nonce, payload, aad)
+            if cipher.decrypt(nonce, ciphertext, aad) != payload:
+                raise RuntimeError(f"{name} failed its decryption warmup")
 
         encrypt_samples: list[float] = []
         ciphertexts: list[tuple[bytes, bytes]] = []
@@ -141,8 +151,9 @@ def main() -> int:
             "The WAL v4 benchmark requires the optional 'cryptography' package."
         ) from exc
 
+    siv_key, gcm_key = generate_benchmark_keys()
     try:
-        siv = AESGCMSIV(SIV_KEY)
+        siv = AESGCMSIV(siv_key)
     except UnsupportedAlgorithm as exc:
         raise SystemExit(
             "AES-256-GCM-SIV is unavailable in the linked cryptography backend; "
@@ -150,7 +161,7 @@ def main() -> int:
         ) from exc
 
     verify_rfc8452_vectors()
-    gcm = AESGCM(GCM_KEY)
+    gcm = AESGCM(gcm_key)
     report = {
         "generated_at_utc": datetime.now(UTC).isoformat(),
         "platform": platform.platform(),
@@ -164,6 +175,10 @@ def main() -> int:
             "iterations": args.iterations,
             "warmup": args.warmup,
             "nonce_policy": "unique 96-bit counter nonce per key and operation",
+            "key_policy": (
+                "fresh independent 256-bit CSPRNG key per algorithm per process; "
+                "key material is never logged or persisted"
+            ),
             "notes": [
                 "AES-256-GCM is a comparison baseline only, not a fallback.",
                 "Measurements are local runner observations, not portable guarantees.",
