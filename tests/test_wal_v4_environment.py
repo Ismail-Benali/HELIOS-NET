@@ -21,6 +21,13 @@ def test_pinned_version_accepts_single_exact_pin_with_comment(tmp_path: Path) ->
 def test_pinned_version_rejects_missing_or_unbounded_pin(tmp_path: Path) -> None:
     requirements = tmp_path / "requirements-dev.txt"
     requirements.write_text("cryptography>=46.0.7\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="exact, unconditional pin"):
+        pinned_version(requirements)
+
+
+def test_pinned_version_rejects_missing_pin(tmp_path: Path) -> None:
+    requirements = tmp_path / "requirements-dev.txt"
+    requirements.write_text("pytest==9.2.0\n", encoding="utf-8")
     with pytest.raises(SystemExit, match="No exact cryptography pin"):
         pinned_version(requirements)
 
