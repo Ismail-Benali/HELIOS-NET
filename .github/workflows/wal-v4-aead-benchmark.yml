@@ -56,7 +56,10 @@ jobs:
       - name: Verify pinned AES-GCM-SIV backend
         run: python tools/verify_wal_v4_environment.py
       - name: Run WAL v4 primitive and environment tests
-        run: python -m pytest -q tests/test_wal_v4_aead.py tests/test_wal_v4_environment.py tests/test_wal_v4_aead_benchmark.py
+        run: >
+          python -m pytest -q tests/test_wal_v4_aead.py
+          tests/test_wal_v4_environment.py
+          tests/test_wal_v4_aead_benchmark.py
       - name: Benchmark AES-GCM-SIV against AES-GCM
         run: |
           python tools/benchmark_wal_v4_aead.py --iterations 150 --warmup 10 --output wal-v4-aead-benchmark-${{ runner.os }}-${{ matrix.repetition }}.json
@@ -64,6 +67,6 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: wal-v4-aead-benchmark-${{ runner.os }}-${{ matrix.repetition }}
-          path: wal-v4-aead-benchmark-${{ runner.os }}.json
+          path: wal-v4-aead-benchmark-${{ runner.os }}-${{ matrix.repetition }}.json
           if-no-files-found: error
           retention-days: 30
