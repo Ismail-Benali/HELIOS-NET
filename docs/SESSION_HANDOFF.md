@@ -374,3 +374,17 @@ The following implementations are present in master and must not be duplicated w
 - Do not change RiskScorer, Anomaly Engine, TemporalAssetGraph, evidence correlation, ranking/scoring, or legacy WAL v1/v2/v3 behavior as part of this acceptance work without a separately reviewed and explicitly approved change.
 - Do not enable recurring monitoring or publish a Stable/production release based only on green CI.
 - HELIOS-NET remains beta/pre-release until each applicable gate above has a named owner, reproducible evidence, and explicit acceptance.
+
+## 2026-12-26 — WAL v4 cryptographic review checkpoint
+
+- Internal assessment PR #222 was merged as `cd89cb49a0e7f38a4e1daf479d4d9ac91f3763ca`; report: `docs/WAL-V4-INTERNAL-CRYPTOGRAPHIC-ASSESSMENT.md`. This is an internal review, not an independent external audit.
+- Assessment CI passed on the exact report commit for Build Pipeline, Coverage, Lint, Security, and Docker. The report documents a Critical rollback/freshness blocker and High nonce/key lifecycle, framing/AAD, and truncation/recovery blockers.
+- The old PR #207 history is not mergeable against the latest master. A fresh branch from this master contains only the isolated AEAD adapter, its tests, the proposal, the single development-only dependency pin, and this handoff update.
+- Keep the prototype disconnected from `TransactionalWAL`; do not change v1/v2/v3, select a nonce allocator, implement production KDF/key lifecycle, or enable v4 writes. Keep the replacement PR Draft until exact-head CI and independent review are complete.
+- Independent external cryptographic review remains outstanding and requires an attributable applied-cryptography reviewer. Internal analysis, RFC vectors, and green CI do not satisfy it.
+
+## 2026-12-27 — WAL v4 prototype conformance completion
+
+- The RFC 8452 primitive conformance suite now covers 24/24 AES-256 Appendix C.2 vectors and 2/2 Appendix C.3 counter-wrap vectors; the vector rows were parsed programmatically from the RFC text, not hand-copied. A regression canary now rejects the empty-ciphertext/all-zero-tag forgery class (CVE-2026-45446) that vulnerable older backends accept.
+- The development-only pin is raised to `cryptography==46.0.7` to clear CVE-2026-39892 (buffer overflows with non-contiguous buffers, fixed in 46.0.7). Verify the OpenSSL build linked by each installed wheel on all supported platforms; do not rely on the Python package version alone. On 44.x, empty-plaintext encryption raises `ValueError`, so the documented minimum for this suite is `cryptography>=46.0.7`.
+- These changes close the F-06 primitive-vector coverage gap and harden the floor; they do not alter the protocol gates. The Critical anti-rollback/freshness finding and the High framing/AAD, nonce/key lifecycle, and truncation/recovery findings remain blocking. Keep the PR Draft, the adapter isolated from `TransactionalWAL`, and v1/v2/v3 unchanged.
