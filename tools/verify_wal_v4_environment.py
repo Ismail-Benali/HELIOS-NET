@@ -16,15 +16,26 @@ import re
 import sys
 from pathlib import Path
 
-PIN_LINE = re.compile(r"^\s*cryptography\s*==\s*(\d+\.\d+(?:\.\d+)?)\s*(?:#.*)?$")
+PIN_LINE = re.compile(
+    r"^\s*cryptography\s*==\s*(\d+\.\d+(?:\.\d+)?)\s*(?:#.*)?$",
+    re.IGNORECASE,
+)
+CRYPTOGRAPHY_DECLARATION = re.compile(r"^\s*cryptography(?:\s|[<=>!~])", re.IGNORECASE)
 
 
 def pinned_version(requirements: Path) -> str:
-    matches = [
-        match.group(1)
-        for line in requirements.read_text(encoding="utf-8").splitlines()
-        if (match := PIN_LINE.fullmatch(line)) is not None
-    ]
+    matches: list[str] = []
+    for line in requirements.read_text(encoding="utf-8").splitlines():
+        if not CRYPTOGRAPHY_DECLARATION.match(line):
+            continue
+        match = PIN_LINE.fullmatch(line)
+        if match is None:
+            raise SystemExit(
+                "The cryptography requirement must be one exact, unconditional pin "
+                f"in {requirements}: {line.strip()}"
+            )
+        matches.append(match.group(1))
+
     if not matches:
         raise SystemExit(f"No exact cryptography pin found in {requirements}")
     if len(matches) != 1:
