@@ -18,7 +18,8 @@ from pathlib import Path
 from typing import Any
 
 PAYLOAD_SIZES = (0, 64, 1024, 4096, 65536, 1048576)
-KEY = bytes(range(32))
+SIV_KEY = bytes(range(32))
+GCM_KEY = bytes(range(32, 64))
 AAD_PREFIX = b"HELIOS-NET-WAL-v4-benchmark;payload-size="
 
 
@@ -62,7 +63,9 @@ def measure_algorithm(
     # same key during a single benchmark run.
     nonce_counter = 0
     for size in PAYLOAD_SIZES:
-        count = max(5, iterations // 10) if size >= 65536 else iterations
+        # Large-payload timings are especially sensitive to scheduler noise;
+        # collect at least 50 samples at the default 150-iteration setting.
+        count = max(50, iterations // 3) if size >= 65536 else iterations
         payload = bytes(index % 251 for index in range(size))
         aad = AAD_PREFIX + str(size).encode("ascii")
 
@@ -139,7 +142,7 @@ def main() -> int:
         ) from exc
 
     try:
-        siv = AESGCMSIV(KEY)
+        siv = AESGCMSIV(SIV_KEY)
     except UnsupportedAlgorithm as exc:
         raise SystemExit(
             "AES-256-GCM-SIV is unavailable in the linked cryptography backend; "
@@ -147,10 +150,12 @@ def main() -> int:
         ) from exc
 
     verify_rfc8452_vectors()
-    gcm = AESGCM(KEY)
+    gcm = AESGCM(GCM_KEY)
     report = {
         "generated_at_utc": datetime.now(UTC).isoformat(),
         "platform": platform.platform(),
+        "machine": platform.machine(),
+        "processor": platform.processor(),
         "python": sys.version,
         "cryptography": cryptography_version,
         "cryptography_openssl_backend": backend.openssl_version_text(),
