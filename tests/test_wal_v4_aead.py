@@ -117,6 +117,36 @@ def test_decrypt_rejects_ciphertext_shorter_than_tag(length: int) -> None:
         aead.decrypt(nonce, bytes(length), b"")
 
 
+@pytest.mark.parametrize(
+    ("plaintext", "aad"),
+    [
+        (bytearray(b"payload"), b"aad"),
+        (b"payload", bytearray(b"aad")),
+        ("payload", b"aad"),
+        (b"payload", "aad"),
+    ],
+)
+def test_encrypt_rejects_non_bytes_inputs(plaintext: object, aad: object) -> None:
+    aead = WalV4AEAD(bytes(range(32)))
+    with pytest.raises(TypeError, match="plaintext and AAD must be bytes"):
+        aead.encrypt(bytes(12), plaintext, aad)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("ciphertext", "aad"),
+    [
+        (bytearray(16), b"aad"),
+        (bytes(16), bytearray(b"aad")),
+        ("ciphertext", b"aad"),
+        (bytes(16), "aad"),
+    ],
+)
+def test_decrypt_rejects_non_bytes_inputs(ciphertext: object, aad: object) -> None:
+    aead = WalV4AEAD(bytes(range(32)))
+    with pytest.raises(TypeError, match="ciphertext and AAD must be bytes"):
+        aead.decrypt(bytes(12), ciphertext, aad)  # type: ignore[arg-type]
+
+
 def test_large_record_round_trip() -> None:
     aead = WalV4AEAD(bytes(range(32)))
     nonce = bytes.fromhex("00112233445566778899aabb")
