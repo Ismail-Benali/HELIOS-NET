@@ -53,6 +53,11 @@ class WalV4AEAD:
         self._validate_nonce(nonce)
         if not isinstance(ciphertext, bytes) or not isinstance(aad, bytes):
             raise TypeError("ciphertext and AAD must be bytes")
+        # A GCM-SIV ciphertext always includes a 16-byte tag, even when
+        # the plaintext is empty. Reject shorter inputs here so behavior is
+        # stable across backend versions and no truncated value reaches EVP.
+        if len(ciphertext) < self.TAG_SIZE:
+            raise WalV4AuthenticationError("WAL v4 authentication failed")
         try:
             return self._cipher.decrypt(nonce, ciphertext, aad)
         except InvalidTag as exc:
