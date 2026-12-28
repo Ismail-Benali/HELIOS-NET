@@ -20,7 +20,9 @@ PIN_LINE = re.compile(
     r"^\s*cryptography\s*==\s*(\d+\.\d+(?:\.\d+)?)\s*(?:#.*)?$",
     re.IGNORECASE,
 )
-CRYPTOGRAPHY_DECLARATION = re.compile(r"^\s*cryptography(?:\s|[<=>!~])", re.IGNORECASE)
+CRYPTOGRAPHY_DECLARATION = re.compile(
+    r"^\s*cryptography(?:\s|[<=>!~])", re.IGNORECASE
+)
 
 
 def pinned_version(requirements: Path) -> str:
