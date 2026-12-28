@@ -327,7 +327,7 @@ The internal assessment is recorded in [`WAL-V4-INTERNAL-CRYPTOGRAPHIC-ASSESSMEN
 
 ### RFC conformance follow-up — 2026-12-26
 
-The replacement prototype PR #223 expands the primitive known-answer suite with the remaining selected AES-256 vectors from RFC 8452 Appendix C.2, including AAD, and both Appendix C.3 counter-wrap vectors. These tests validate the linked library API against published outputs; they do not prove the WAL protocol, anti-rollback, nonce lifecycle, or production integration.
+The replacement prototype PR #223 expands the primitive known-answer suite to all 24 AES-256 vectors from RFC 8452 Appendix C.2, including the five AAD=01 cases, three non-aligned-AAD cases, and eight randomized-key/nonce cases, plus both Appendix C.3 counter-wrap vectors. These tests validate the linked library API against published outputs; they do not prove the WAL protocol, anti-rollback, nonce lifecycle, or production integration.
 
 ### Conformance suite completion and safe floor — 2026-12-27
 
