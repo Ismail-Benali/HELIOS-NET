@@ -21,7 +21,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-distributed = ["redis>=5.0,<7.0"]
+distributed = ["redis>=5.0,<9.0"]
 
 [project.scripts]
 helios = "cli.main:main"
