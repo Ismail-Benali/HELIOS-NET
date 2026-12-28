@@ -88,6 +88,35 @@ def test_rejects_invalid_key_and_nonce_lengths() -> None:
         aead.encrypt(b"short", b"data", b"aad")
 
 
+@pytest.mark.parametrize("length", [0, 1, 11, 13, 16, 24, 32])
+def test_nonce_length_is_enforced_before_backend_use(length: int) -> None:
+    # CVE-2026-95692 class: wrong-length IV/nonce inputs must never reach
+    # the AES-GCM-SIV backend, where short lengths trigger out-of-bounds
+    # reads and long lengths weaken nonce binding. The adapter rejects any
+    # nonce that is not exactly 12 bytes on both the encrypt and decrypt
+    # paths before the backend is invoked.
+    aead = WalV4AEAD(bytes(range(32)))
+    nonce = bytes(length)
+
+    with pytest.raises(ValueError, match="12-byte nonce"):
+        aead.encrypt(nonce, b"wal payload", b"aad")
+
+    with pytest.raises(ValueError, match="12-byte nonce"):
+        aead.decrypt(nonce, bytes(32), b"aad")
+
+
+@pytest.mark.parametrize("length", list(range(0, 16)))
+def test_decrypt_rejects_ciphertext_shorter_than_tag(length: int) -> None:
+    # A valid ciphertext is at least one payload byte plus the 16-byte tag;
+    # anything shorter cannot carry an authentic tag and must fail closed
+    # rather than being interpreted as an empty or truncated record.
+    aead = WalV4AEAD(bytes(range(32)))
+    nonce = bytes.fromhex("00112233445566778899aabb")
+
+    with pytest.raises(WalV4AuthenticationError):
+        aead.decrypt(nonce, bytes(length), b"")
+
+
 def test_large_record_round_trip() -> None:
     aead = WalV4AEAD(bytes(range(32)))
     nonce = bytes.fromhex("00112233445566778899aabb")
