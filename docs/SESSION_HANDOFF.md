@@ -399,3 +399,17 @@ The following implementations are present in master and must not be duplicated w
 - Updated WAL v4 design disposition and internal assessment addendum: prototype vector/conformance work is complete, while protocol blockers remain open. No claim of upstream OpenSSL patching is made solely from the Python pin or adapter guard.
 - Validation status: changes committed to the PR branch; exact-head CI is pending. Do not describe these additions as passing until the new Linux/Windows jobs complete.
 - Remaining blockers: anti-rollback/freshness, canonical framing/AAD, nonce and key lifecycle, frame/parser bounds, truncation/recovery, migration, and independent applied-cryptography review.
+
+
+## 2026-12-28 — exact-head validation result for WAL v4 prototype update
+
+- Validated PR #223 branch head `ef02e42b66a75c9755e1f2b42d71227321d08573` before the benchmark-sampling refinement below. PR remains Open + Draft; no merge or production activation.
+- All six PR workflows completed successfully on that revision: Build Pipeline, Lint, Security, Docker, WAL v4 Compatibility/Benchmark, and Coverage.
+- WAL v4 Compatibility/Benchmark: Linux and Windows each reported **79 passed**; both installed exactly `cryptography==46.0.7`, reported `OpenSSL 3.5.6`, confirmed AES-GCM-SIV availability, ran the benchmark and uploaded artifacts (Linux artifact 18073971671; Windows artifact 18073422709).
+- Full Build Pipeline: Linux and Windows each reported **1688 passed, 6 skipped**; native wheel builds passed on both platforms. Expected platform-conditional skips included Windows-only signing/launcher steps and unavailable sanitizer/race checks on Windows; do not report skipped steps as executed.
+- Coverage: **1694 passed**, 87% total line coverage. The workflow job succeeded and uploaded its coverage artifact, but the Codecov upload was rejected because no upload token was available (HTTP 400); the Codecov dashboard was therefore not updated by this run.
+- Lint, Security and Docker workflows succeeded. OSSF Scorecards and release-image publishing were skipped under PR conditions; they were not run as successful release checks.
+- Hosted primitive benchmark artifacts show GCM-SIV slower than GCM for the measured 1 MiB operations. The 15-sample large-payload count is too small for strong performance conclusions; the harness is now being updated to use at least 50 samples, separate per-algorithm keys, and machine/processor metadata. These changes require a new exact-head CI run.
+- Both tested wheels reported OpenSSL 3.5.6. The adapter's exact 12-byte nonce validation and zero-tag canary passed on the tested Python API path, but this does not mean the bundled OpenSSL itself is patched for all upstream advisories.
+- The subsequent benchmark/test refinement in this commit supersedes the exact-head validation above; re-run all PR checks on the new head before calling the branch fully validated.
+- WAL protocol blockers remain unchanged: anti-rollback/freshness, canonical framing/AAD, nonce/key lifecycle, frame/parser bounds, truncation/recovery, migration and independent applied-cryptography review.
