@@ -178,3 +178,8 @@ This addendum supersedes only the historical F-06 primitive-vector coverage stat
 - The compatibility workflow previously installed `cryptography==46.0.4` while the development pin was `46.0.7`. The PR update removes that mismatch by installing from `requirements-dev.txt`, checking the exact installed version, recording the linked OpenSSL version, and running the full primitive/environment test suites before benchmarking. Exact-head CI remains the required evidence after the update.
 
 **F-06 disposition:** primitive vector coverage is closed for the isolated adapter, subject to exact-head CI. **F-01/F-02/F-03/F-04/F-05/F-07 and independent review remain blocking.** In particular, application frame limits are not established by the primitive adapter tests; the WAL parser and canonical frame/AAD contract do not yet exist.
+
+
+### Exact CI backend observation — 2026-12-28
+
+The PR #223 compatibility workflow recorded `cryptography 46.0.7` with linked `OpenSSL 3.5.6` on both Linux and Windows. The empty-ciphertext/all-zero-tag canary and the 11-/13-byte nonce rejection tests passed through the Python adapter on both runners. This is evidence for the adapter's tested API path only. OpenSSL 3.5.6 is below the upstream fixed versions for the cited AES-GCM-SIV advisories; the adapter's nonce-length guard reduces exposure through this code path but does not patch the linked library or protect unrelated direct EVP use. Keep this as a deployment/backend review item and do not claim a clean OpenSSL vulnerability status from the Python package pin.
