@@ -42,7 +42,6 @@ def test_nonce_sequence_is_unique_across_payload_sizes() -> None:
     assert set(cipher.decrypt_nonces) == set(cipher.nonces)
 
 
-
 def test_large_payloads_use_at_least_fifty_measured_samples() -> None:
     cipher = RecordingCipher()
 
