@@ -32,3 +32,20 @@ def test_pinned_version_rejects_duplicate_exact_pins(tmp_path: Path) -> None:
     )
     with pytest.raises(SystemExit, match="Expected exactly one cryptography pin"):
         pinned_version(requirements)
+
+
+def test_pinned_version_rejects_mixed_exact_and_unbounded_declarations(
+    tmp_path: Path,
+) -> None:
+    requirements = tmp_path / "requirements-dev.txt"
+    requirements.write_text(
+        "cryptography==46.0.7\ncryptography>=46.0.7\n", encoding="utf-8"
+    )
+    with pytest.raises(SystemExit, match="exact, unconditional pin"):
+        pinned_version(requirements)
+
+
+def test_pinned_version_is_case_insensitive(tmp_path: Path) -> None:
+    requirements = tmp_path / "requirements-dev.txt"
+    requirements.write_text("Cryptography==46.0.7\n", encoding="utf-8")
+    assert pinned_version(requirements) == "46.0.7"
