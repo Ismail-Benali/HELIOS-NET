@@ -185,7 +185,20 @@ A test suite cannot prevent a maintainer with repository write access from chang
 
 ## 11. Current disposition
 
-This proposal does not claim a production WAL v4 format, writer, migration, or activation. An isolated AES-256-GCM-SIV adapter and RFC-vector prototype now exist in PR #223 (the replacement for the historically diverged #207); it is not imported by `TransactionalWAL` and does not allocate nonces, derive keys, or define frames. Current v1/v2/v3 behavior is unchanged. The next gates are cross-platform backend compatibility, repeated-nonce characterization, benchmark evidence, and review of nonce and key-lifecycle design before any production codec integration.
+This proposal does not define a production WAL v4 format, writer, migration, or activation. The isolated AES-256-GCM-SIV adapter and its RFC-vector tests exist in PR #223; the adapter is not imported by `TransactionalWAL`, does not allocate nonces, derive keys, or define frames, and does not change v1/v2/v3.
+
+The prototype-level work completed on the PR branch is:
+
+- RFC 8452 Appendix C.2: all 24 AES-256 vectors; Appendix C.3: both counter-wrap vectors.
+- Authentication rejection for wrong key, nonce, AAD, ciphertext and tag, plus the empty-ciphertext/all-zero-tag forgery regression canary.
+- Exact 12-byte nonce validation on both encrypt and decrypt paths, including 11-byte and 13-byte negative cases.
+- Explicit rejection of ciphertext shorter than the 16-byte tag before calling the linked backend. Exactly 16 bytes remains valid for an authenticated empty plaintext.
+- Repeated-nonce behavior characterization, with operational nonce reuse still prohibited.
+- A primitive-only AES-GCM-SIV versus AES-GCM benchmark on Linux and Windows hosted runners.
+
+The compatibility workflow is being aligned to install the exact `requirements-dev.txt` dependency set, report the actual Python/cryptography/OpenSSL backend, execute the complete prototype test suite on both operating systems, and only then benchmark. Exact-head CI evidence is required after these changes; older runs are not evidence for a new head.
+
+These results close prototype conformance and workflow consistency work only. They do not close protocol security gates. Anti-rollback/freshness, byte-exact framing/AAD, nonce allocation and per-key limits, key provisioning/lifecycle, application frame bounds, truncation/recovery semantics, migration, and independent applied-cryptography review remain open. No production writer/reader or migration is authorized.
 
 
 ## 12. Mathematics, physics, and research track
@@ -276,15 +289,36 @@ This decision authorizes only a throwaway/isolated compatibility and benchmark s
 
 ## 17. Prototype acceptance gates
 
-The next engineering task must demonstrate:
+### Completed on the isolated prototype branch (must be revalidated on the exact current head)
 
-1. `cryptography>=46.0.7` installation and AESGCMSIV availability on each supported CI runner, including the actual linked OpenSSL backend.
-2. RFC 8452 known-answer vectors for AES-256-GCM-SIV, plus empty, boundary, and maximum-size tests.
-3. Modified nonce, AAD, ciphertext, and tag rejection.
-4. Documented behavior for repeated nonce tests: decryption compatibility and expected misuse-resistance properties, without treating reuse as acceptable operation.
-5. Cross-platform benchmark results against AES-256-GCM for representative WAL record sizes.
-6. Dependency pinning/upgrade policy and a fail-closed error when the primitive is unavailable.
-7. No imports or runtime behavior changes in `core/wal.py`; the prototype remains isolated until the format and lifecycle ADR is approved.
+1. Exact `cryptography==46.0.7` development pin and AESGCMSIV availability check.
+2. RFC 8452 AES-256 Appendix C.2 vectors (24/24) and Appendix C.3 counter-wrap vectors (2/2), including encrypt/decrypt comparison to published outputs.
+3. Modified key, nonce, AAD, ciphertext and tag rejection, plus the empty-ciphertext/all-zero-tag forgery canary.
+4. Exact 12-byte nonce validation on both API paths, including 11-byte and 13-byte rejection; short ciphertext rejection before backend invocation.
+5. Repeated-nonce characterization, explicitly not a nonce reuse policy.
+6. Primitive-only AES-GCM-SIV/AES-GCM benchmark artifacts on hosted Linux and Windows runners.
+7. Adapter remains isolated; `core/wal.py`, `TransactionalWAL`, and legacy v1/v2/v3 behavior are unchanged.
+
+### Workflow hardening in this PR update
+
+- Install dependencies from `requirements-dev.txt`, not a separately hard-coded cryptography version.
+- Fail if the exact cryptography pin is missing or duplicated, if the installed version differs, or if AES-GCM-SIV is unavailable.
+- Record Python, platform, cryptography and actual linked OpenSSL versions in CI logs and benchmark output.
+- Run the full adapter and environment-verifier test suites on Linux and Windows before benchmarking.
+- Require exact-head green CI; earlier workflow runs are superseded by any new commit.
+
+### Still open — not prototype acceptance claims
+
+- Define application-level frame/AAD size limits and parser pre-allocation bounds.
+- Approve a durable nonce lifecycle and per-key invocation/byte budget.
+- Specify key provisioning, derivation, storage, rotation, backup, restore and revocation.
+- Specify anti-rollback/freshness anchoring and atomicity with transaction commit/fsync.
+- Specify canonical byte-exact framing/AAD and complete-frame golden vectors.
+- Define tail truncation, torn-write and committed-prefix recovery semantics.
+- Complete migration/rollback design and crash-injection tests.
+- Obtain an attributable independent applied-cryptography review and resolve its findings.
+
+Passing the prototype tests is evidence of API conformance on tested environments, not proof of protocol security or production readiness.
 
 
 ## 18. Internal assessment checkpoint — 2026-12-26
@@ -298,3 +332,14 @@ The replacement prototype PR #223 expands the primitive known-answer suite with 
 ### Conformance suite completion and safe floor — 2026-12-27
 
 The committed suite now covers 24/24 AES-256 vectors from Appendix C.2 (parsed programmatically from the RFC text, not hand-copied) and 2/2 Appendix C.3 counter-wrap vectors, and adds a regression canary rejecting the empty-ciphertext/all-zero-tag forgery class (CVE-2026-45446). The development pin is raised to `cryptography==46.0.7` to clear CVE-2026-39892 (fixed in 46.0.7); verify the OpenSSL version bundled with each wheel on all supported platforms rather than relying on the Python package version alone. These additions advance the F-06 primitive-conformance gate only; the Critical/High protocol findings remain open.
+
+## 19. Linked OpenSSL backend and advisory handling — 2026-12-28
+
+The Python package version alone is not a complete backend identity. CI must record the actual linked OpenSSL version on every supported runner. The compatibility workflow now runs the environment verifier and full adapter tests before benchmarking; do not infer a fixed OpenSSL version from the `cryptography` pin.
+
+Two advisory classes require separate treatment:
+
+- The empty-ciphertext/all-zero-tag behavior is guarded by a negative regression canary. A passing canary establishes the tested high-level API behavior on that runner; it does not establish that every OpenSSL EVP path or every deployment backend is patched.
+- The AES-GCM-SIV IV-length advisory concerns malformed nonce lengths. HELIOS' adapter validates exactly 12 bytes before invoking the backend on both encrypt and decrypt. The 11-byte and 13-byte regression cases exercise that application boundary. This is defense in depth for this adapter, not evidence that the linked OpenSSL build itself contains the upstream fix.
+
+Do not claim that a Python package pin clears every vulnerability in its bundled or linked OpenSSL. Assess exposure against the actual API path, validated inputs, runner backend version, and deployment build. Any deployment using a different system or dynamically linked OpenSSL must repeat the backend verification and tests.
